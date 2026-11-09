@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/MyTheatre/__init__.py
 #
@@ -62,7 +61,7 @@ eg.RegisterPlugin(
 #     * increased version to 1.1
 
 
-import _winreg
+import winreg
 from eg.WinApi import FindWindow, SendMessageTimeout
 from win32api import ShellExecute
 
@@ -267,13 +266,23 @@ class MyTheatre(eg.PluginClass):
 
 
     def __start__(self):
-        try:
-            key = _winreg.OpenKey(
-                _winreg.HKEY_LOCAL_MACHINE,
-                "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MyTheatre"
-            )
-            self.myTheatrePath, dummy = _winreg.QueryValueEx(key, "InstallLocation")
-        except WindowsError:
+        self.myTheatrePath = ""
+        # MyTheatre is a 32-bit application; on 64-bit Python its uninstall
+        # key lives in the 32-bit registry view.
+        for view in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+            try:
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MyTheatre",
+                    0,
+                    winreg.KEY_READ | view
+                ) as key:
+                    self.myTheatrePath, dummy = winreg.QueryValueEx(
+                        key, "InstallLocation"
+                    )
+                break
+            except OSError:
+                pass
+        else:
             self.PrintError("MyTheatre installation path not found!")
-            self.myTheatrePath = ""
 

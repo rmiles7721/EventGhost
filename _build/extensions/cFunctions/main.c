@@ -1,5 +1,6 @@
+#define PY_SSIZE_T_CLEAN
 #include "Python.h"
-
+#include <windows.h>
 
 #include "registry_funcs.h"
 #include "hooks.h"
@@ -8,26 +9,36 @@
 #include "win_funcs.h"
 
 
-static PyMethodDef example_methods[] = {
-	{"RegEnumKeysAndValues", RegEnumKeysAndValues, 1, ""},
-	{"StartHooks", StartHooks, 1, ""},
-	{"StopHooks", StopHooks, 1, ""},
-	{"ResetIdleTimer", ResetIdleTimer, 1, ""},
-	{"SetIdleTime", SetIdleTime, 1, ""},
-	{"SetKeyboardCallback", SetKeyboardCallback, 1, ""},
-	{"SetMouseCallback", SetMouseCallback, 1, ""},
-	{"GetTopLevelWindowList", GetTopLevelWindowList, 1, ""},
-	{"GetWindowChildsList", GetWindowChildsList, 1, ""},
-	{"GetProcessName", GetProcessName, 1, ""},
-	{"GetProcessDict", GetProcessDict, 1, ""},
-	{"GetWindowText", PyWin_GetWindowText, 1, ""},
-	{"GetClassName", PyWin_GetClassName, 1, ""},
-	{NULL, NULL}
+static PyMethodDef cFunctions_methods[] = {
+	{"RegEnumKeysAndValues", RegEnumKeysAndValues, METH_VARARGS, ""},
+	{"StartHooks", StartHooks, METH_VARARGS, ""},
+	{"StopHooks", StopHooks, METH_VARARGS, ""},
+	{"ResetIdleTimer", ResetIdleTimer, METH_VARARGS, ""},
+	{"SetIdleTime", SetIdleTime, METH_VARARGS, ""},
+	{"SetKeyboardCallback", SetKeyboardCallback, METH_VARARGS, ""},
+	{"SetMouseCallback", SetMouseCallback, METH_VARARGS, ""},
+	{"GetTopLevelWindowList", GetTopLevelWindowList, METH_VARARGS, ""},
+	{"GetWindowChildsList", GetWindowChildsList, METH_VARARGS, ""},
+	{"GetProcessName", GetProcessName, METH_VARARGS, ""},
+	{"GetProcessDict", GetProcessDict, METH_VARARGS, ""},
+	{"GetWindowText", PyWin_GetWindowText, METH_VARARGS, ""},
+	{"GetClassName", PyWin_GetClassName, METH_VARARGS, ""},
+	{NULL, NULL, 0, NULL}
+};
+
+
+static struct PyModuleDef cFunctions_module = {
+	PyModuleDef_HEAD_INIT,
+	"cFunctions",
+	"Native helper functions for EventGhost (window enumeration, "
+	"low-level keyboard/mouse hooks, idle detection, registry).",
+	-1,
+	cFunctions_methods
 };
 
 
 PyMODINIT_FUNC
-initcFunctions(void)
+PyInit_cFunctions(void)
 {
-	Py_InitModule("cFunctions", example_methods);
+	return PyModule_Create(&cFunctions_module);
 }

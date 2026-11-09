@@ -106,11 +106,13 @@ class FS20PCS(eg.PluginClass):
         self.AddNewAction(group, "ProgramDimDownRampTimer", TimerValueAction, 0x3d, "Program dim down ramp timer value", "Program dim down ramp timer value", "Program dim down ramp timer value for {0} to {1}")
 
     def RawCallback(self, data):
+        data = bytes(data)
         if eg.debugLevel:
-            print "FS20PCS RawCallBack", binascii.hexlify(data)
+            print("FS20PCS RawCallBack", binascii.hexlify(data).decode())
 
-        if len(data) != 5 or data[0:3] != "\x02\x03\xA0":
+        if len(data) != 5 or data[0:3] != b"\x02\x03\xA0":
             self.PrintError("data must have a length of 5 and start with 02 03 A0")
+            return
         errorId = ord(data[3:4])
         if errorId == 0:
             pass
@@ -133,9 +135,9 @@ class FS20PCS(eg.PluginClass):
     def PrintVersion(self):
         #create the following Python command to show version number
         #eg.plugins.FS20PCS.plugin.PrintVersion()
-        versionMajor = self.version / 16
+        versionMajor = self.version // 16
         versionMinor = self.version % 16
-        print "Firmware version %d.%d" % (versionMajor, versionMinor)
+        print("Firmware version %d.%d" % (versionMajor, versionMinor))
 
     def StopCallback(self):
         self.TriggerEvent("Stopped")
@@ -158,15 +160,15 @@ class FS20PCS(eg.PluginClass):
             return
         dataLength = len(data)
         if eg.debugLevel:
-            print "FS20PCS SendRawCommand", binascii.hexlify(data)
-        newData = data + ((11 - dataLength) * '\x00')
+            print("FS20PCS SendRawCommand", binascii.hexlify(data).decode())
+        newData = data + ((11 - dataLength) * b'\x00')
         self.thread.Write(newData, timeout + 1000)#extra second to wait for response
 
     def Abort(self):
-        self.SendRawCommand("\x01\x01\xf3")
+        self.SendRawCommand(b"\x01\x01\xf3")
 
     def RequestVersion(self):
-        data = '\x01\x01\xf0'
+        data = b'\x01\x01\xf0'
         self.SendRawCommand(data)
 
     def SetupHidThread(self, newDevicePath):
@@ -215,7 +217,7 @@ class FS20PCS(eg.PluginClass):
 def GetAddressBytes(address):
     x, a0 = divmod(address, 256)
     a2, a1 = divmod(x, 256)
-    return chr(a2) + chr(a1) + chr(a0)
+    return bytes([a2]) + bytes([a1]) + bytes([a0])
 
 def GetStringFromAddress(address, formatted = False):
     valueStr = ""
@@ -239,15 +241,15 @@ def GetAddressFromString(addressString):
 def GetTimeCodeByIndex(index):
     if index < 16:
         return index
-    return index + ((index / 8) - 1) * 8
+    return index + ((index // 8) - 1) * 8
 
 def GetTimeCodeIndex(timeCode):
     if timeCode < 16:
         return timeCode
-    return timeCode - (timeCode / 16) * 8
+    return timeCode - (timeCode // 16) * 8
 
 def GetTimeValue(timeCode):
-    return (2**(timeCode / 16)) * 0.25 * (timeCode % 16)
+    return (2**(timeCode // 16)) * 0.25 * (timeCode % 16)
 
 def FormatTimeValue(timeValue):
     if timeValue >= 3600:
@@ -343,7 +345,7 @@ class SimpleAction(ActionBase):
     """
 
     def __call__(self, address):
-        self.plugin.SendRawCommand("\x01\x06\xf1" + GetAddressBytes(address) + chr(self.funcCode))
+        self.plugin.SendRawCommand(b"\x01\x06\xf1" + GetAddressBytes(address) + bytes([self.funcCode]))
 
     def GetLabel(self, address):
         return self.text.labelFormat.format(GetStringFromAddress(address, True))
@@ -364,7 +366,7 @@ class RepeatAction(ActionBase):
     """
 
     def __call__(self, address, repeatCount):
-        self.plugin.SendRawCommand("\x01\x07\xf2" + GetAddressBytes(address) +  chr(self.funcCode) + "\x00" + chr(repeatCount), repeatCount * TIME_OUT)
+        self.plugin.SendRawCommand(b"\x01\x07\xf2" + GetAddressBytes(address) +  bytes([self.funcCode]) + b"\x00" + bytes([repeatCount]), repeatCount * TIME_OUT)
 
     def GetLabel(self, address, repeatCount):
         label = self.text.labelFormat.format(GetStringFromAddress(address, True))
@@ -388,7 +390,7 @@ class RepeatTimerValueAction(ActionBase):
     """
 
     def __call__(self, address, timeCode, repeatCount):
-        self.plugin.SendRawCommand("\x01\x07\xf2" + GetAddressBytes(address) +  chr(self.funcCode) + chr(timeCode) + chr(repeatCount), repeatCount * TIME_OUT)
+        self.plugin.SendRawCommand(b"\x01\x07\xf2" + GetAddressBytes(address) +  bytes([self.funcCode]) + bytes([timeCode]) + bytes([repeatCount]), repeatCount * TIME_OUT)
 
     def GetLabel(self, address, timeCode, repeatCount):
         label = self.text.labelFormat.format(GetStringFromAddress(address, True), FormatTimeValue(GetTimeValue(timeCode)))
@@ -415,7 +417,7 @@ class TimerValueAction(ActionBase):
     """
 
     def __call__(self, address, timeCode):
-        self.plugin.SendRawCommand("\x01\x06\xf1" + GetAddressBytes(address) +  chr(self.funcCode) + chr(timeCode))
+        self.plugin.SendRawCommand(b"\x01\x06\xf1" + GetAddressBytes(address) +  bytes([self.funcCode]) + bytes([timeCode]))
 
     def GetLabel(self, address, timeCode):
         return self.text.labelFormat.format(GetStringFromAddress(address, True), FormatTimeValue(GetTimeValue(timeCode)))
@@ -440,7 +442,7 @@ class Dim(ActionBase):
     text = Text
 
     def __call__(self, address, level):
-        self.plugin.SendRawCommand("\x01\x06\xf1" + GetAddressBytes(address) + chr(level))
+        self.plugin.SendRawCommand(b"\x01\x06\xf1" + GetAddressBytes(address) + bytes([level]))
 
     def GetLabel(self, address, level):
         return self.text.labelFormat.format(GetStringFromAddress(address, True), (level * 100.00 / 16))
@@ -464,7 +466,7 @@ class DimTimer(ActionBase):
     text = Text
 
     def __call__(self, address, level, timeCode):
-        self.plugin.SendRawCommand("\x01\x06\xf1" + GetAddressBytes(address) + chr(level + 32) + chr(timeCode))
+        self.plugin.SendRawCommand(b"\x01\x06\xf1" + GetAddressBytes(address) + bytes([level + 32]) + bytes([timeCode]))
 
     def GetLabel(self, address, level, timeCode):
         return self.text.labelFormat.format(GetStringFromAddress(address, True), (level * 100.00 / 16), FormatTimeValue(GetTimeValue(timeCode)))

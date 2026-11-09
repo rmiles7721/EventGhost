@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -19,12 +18,12 @@
 import ctypes
 import sys
 from comtypes import GUID
-from cPickle import dumps, loads
+from pickle import dumps, loads
 from os.path import abspath, dirname, join
 
 # Local imports
 import eg
-from Dynamic import (
+from .Dynamic import (
     byref,
     cast,
     CloseHandle,
@@ -33,7 +32,9 @@ from Dynamic import (
     CreateEvent,
     CreateNamedPipe,
     DisconnectNamedPipe,
+    c_void_p,
     DWORD,
+    ERROR_MORE_DATA,
     ERROR_NOT_CONNECTED,
     FILE_FLAG_OVERLAPPED,
     FlushFileBuffers,
@@ -74,6 +75,9 @@ MESSAGE_EXCEPTION = 4
 
 BUFSIZE = 4096
 
+# HANDLE results from ctypes are unsigned; accept both spellings
+INVALID_HANDLE_VALUES = (INVALID_HANDLE_VALUE, c_void_p(-1).value)
+
 def ExecAs(scriptPath, asAdministrator, funcName, *args, **kwargs):
     pipeName = "\\\\.\\pipe\\" + str(GUID.create_new())
     Msg("creating named pipe")
@@ -87,14 +91,14 @@ def ExecAs(scriptPath, asAdministrator, funcName, *args, **kwargs):
         0,
         None
     )
-    if hPipe == INVALID_HANDLE_VALUE:
+    if hPipe is None or hPipe in INVALID_HANDLE_VALUES:
         raise Exception("Error in creating Named Pipe")
     overlapped = OVERLAPPED()
     overlapped.hEvent = CreateEvent(None, 1, 0, None)
     try:
         Msg("calling ConnectNamedPipe")
         ConnectNamedPipe(hPipe, byref(overlapped))
-        localPath = dirname(__file__.decode('mbcs'))
+        localPath = dirname(__file__)
         Msg("starting subprocess")
         hProcess = RunAs(
             abspath(join(localPath, "..", "..", "EventGhost.exe")),
@@ -125,10 +129,22 @@ def ExecAs(scriptPath, asAdministrator, funcName, *args, **kwargs):
         )
         chBuf = create_string_buffer(BUFSIZE)
         cbRead = DWORD(0)
+        message = b""
         while True:
             fSuccess = ReadFile(hPipe, chBuf, BUFSIZE, byref(cbRead), None)
-            if ((fSuccess == 1) or (cbRead.value != 0)):
-                code, data = loads(chBuf.value)
+            if not fSuccess:
+                err = GetLastError()
+                if err == ERROR_MORE_DATA:
+                    # message is larger than the buffer, keep reading
+                    message += chBuf.raw[:cbRead.value]
+                    continue
+                if cbRead.value == 0:
+                    raise OSError(err, "ReadFile: %s" % FormatError(err))
+            # pickled data is binary, so never use chBuf.value here
+            message += chBuf.raw[:cbRead.value]
+            if message:
+                code, data = loads(message)
+                message = b""
                 if code == MESSAGE_STDERR:
                     sys.stderr.write(data)
                 elif code == MESSAGE_STDOUT:
@@ -180,7 +196,7 @@ def GetUncPathOf(filePath):
     elif err == ERROR_NOT_CONNECTED:
         pass
     else:
-        print "GetUncPathOf Error:", err, FormatError(err)
+        print("GetUncPathOf Error:", err, FormatError(err))
     return filePath
 
 
@@ -198,9 +214,9 @@ def RunAs(filePath, asAdministrator, *args):
         SEE_MASK_FLAG_DDEWAIT | SEE_MASK_FLAG_NO_UI | SEE_MASK_NOCLOSEPROCESS
     )
     if asAdministrator:
-        sei.lpVerb = u"runas"
+        sei.lpVerb = "runas"
     else:
-        sei.lpVerb = u""
+        sei.lpVerb = ""
     sei.lpFile = GetUncPathOf(filePath)
     sei.lpParameters = " ".join(
         ['"%s"' % arg.replace('"', '""') for arg in args]
@@ -208,7 +224,7 @@ def RunAs(filePath, asAdministrator, *args):
     sei.nShow = SW_SHOWNORMAL
     if not ctypes.windll.shell32.ShellExecuteExW(byref(sei)):
         err = GetLastError()
-        raise WindowsError(err, "ShellExecuteEx: %s" % FormatError(err))
+        raise OSError(err, "ShellExecuteEx: %s" % FormatError(err))
     return sei.hProcess
 
 def RunAsAdministrator(filePath, *args):

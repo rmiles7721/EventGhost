@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -308,9 +307,9 @@ class X10(eg.PluginBase):
         remoteTypeCtrl = panel.Choice(selection, fbtypes)
         prefixCtrl = panel.TextCtrl(prefix)
 
-        btnsizer = wx.FlexGridSizer(4, 4)
+        btnsizer = wx.FlexGridSizer(rows=0, cols=4, vgap=0, hgap=0)
         idBtns = []
-        for i in xrange(16):
+        for i in range(16):
             btn = wx.ToggleButton(panel, -1, size=(35, 35), label=str(i + 1))
             if (ids is None) or ((i+1) in ids):
                 btn.SetValue(True)

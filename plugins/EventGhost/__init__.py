@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -26,11 +25,11 @@ import eg
 from eg import FolderItem, MacroItem
 from eg.WinApi.Utils import BringHwndToFront
 from eg.WinApi.Dynamic import GetForegroundWindow
-from JumpIfElse import JumpIfElse
-from NewJumpIf import NewJumpIf
-from PythonScript import PythonScript
-from ShowMessageBox import ShowMessageBox
-from ShowOSD import ShowOSD
+from .JumpIfElse import JumpIfElse
+from .NewJumpIf import NewJumpIf
+from .PythonScript import PythonScript
+from .ShowMessageBox import ShowMessageBox
+from .ShowOSD import ShowOSD
 
 eg.RegisterPlugin(
     name = "EventGhost",
@@ -108,7 +107,7 @@ class EnableItem(eg.ActionBase):
         while panel.Affirmed():
             treeItem = tree.GetSelection()
             if treeItem.IsOk():
-                obj = tree.GetPyData(treeItem)
+                obj = tree.GetItemData(treeItem)
                 if self.IsSelectableItem(obj):
                     link.SetTarget(obj)
                     panel.SetResult(link)
@@ -148,9 +147,10 @@ class AutoRepeat(eg.ActionBase):
         sweepTime=3.0
     ):
         event = eg.event
-        if event.shouldEnd.isSet():
+        if event.shouldEnd.is_set():
             return
-        elapsed = time.clock() - event.time
+        # eg.EventGhostEvent.time is taken from time.perf_counter()
+        elapsed = time.perf_counter() - event.time
         if elapsed < firstDelay * 0.90:
             delay = firstDelay
         elif sweepTime > 0.0:
@@ -165,7 +165,7 @@ class AutoRepeat(eg.ActionBase):
         else:
             delay = endDelay
         event.shouldEnd.wait(delay)
-        if not event.shouldEnd.isSet():
+        if not event.shouldEnd.is_set():
             eg.programCounter = (eg.currentItem.parent.childs[0], 0)
 
     def Configure(
@@ -239,7 +239,7 @@ class DumpResult(eg.ActionBase):
 
     def __call__(self):
         result = eg.result
-        print str(result)
+        print(str(result))
         return result
 
 
@@ -368,7 +368,7 @@ class JumpIfDoubleEvent(eg.ActionBase):
         eg.eventThread.AddFilter(firstEvent.source, EventFilter)
         waitEvent.wait(interval)
         eg.eventThread.RemoveFilter(firstEvent.source, EventFilter)
-        if waitEvent.isSet() and waitEvent.wasSameEvent:
+        if waitEvent.is_set() and waitEvent.wasSameEvent:
             nextItem = link.target
             nextIndex = nextItem.parent.GetChildIndex(nextItem)
             eg.programCounter = (nextItem, nextIndex)
@@ -391,7 +391,7 @@ class JumpIfDoubleEvent(eg.ActionBase):
             (intervalCtrl, 0, wx.LEFT | wx.RIGHT, 5),
             (panel.StaticText(text.text2), 0, wx.ALIGN_CENTER_VERTICAL),
         )
-        mySizer = wx.FlexGridSizer(2, 3, 5, 5)
+        mySizer = wx.FlexGridSizer(rows=0, cols=3, vgap=5, hgap=5)
         mySizer.AddGrowableCol(1, 1)
         mySizer.Add(panel.StaticText(text.text3), 0, wx.ALIGN_CENTER_VERTICAL)
         mySizer.Add(macroCtrl, 1, wx.EXPAND)
@@ -425,7 +425,7 @@ class JumpIfLongPress(eg.ActionBase):
 
     def __call__(self, interval, link):
         eg.event.shouldEnd.wait(interval)
-        if not eg.event.shouldEnd.isSet():
+        if not eg.event.shouldEnd.is_set():
             nextItem = link.target
             nextIndex = nextItem.parent.GetChildIndex(nextItem)
             eg.programCounter = (nextItem, nextIndex)
@@ -447,7 +447,7 @@ class JumpIfLongPress(eg.ActionBase):
             (intervalCtrl, 0, wx.LEFT | wx.RIGHT, 5),
             (panel.StaticText(text.text2), 0, wx.ALIGN_CENTER_VERTICAL),
         )
-        mySizer = wx.FlexGridSizer(2, 3, 5, 5)
+        mySizer = wx.FlexGridSizer(rows=0, cols=3, vgap=5, hgap=5)
         mySizer.AddGrowableCol(1, 1)
         mySizer.Add(panel.StaticText(text.text3), 0, wx.ALIGN_CENTER_VERTICAL)
         mySizer.Add(macroCtrl, 1, wx.EXPAND)
@@ -500,7 +500,7 @@ class OpenConfig(eg.ActionBase):
             text.text2,
             link
         )
-        mySizer = wx.FlexGridSizer(2, 2, 5, 5)
+        mySizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         mySizer.AddGrowableCol(1)
         mySizer.Add(panel.StaticText(text.text0), 0, wx.ALIGN_CENTER_VERTICAL)
         mySizer.Add(actionCtrl, 1, wx.EXPAND)
@@ -511,7 +511,7 @@ class OpenConfig(eg.ActionBase):
 
     def GetLabel(self, link):
         label = link.target.GetLabel() if link else ""
-        return "%s: %s" % (self.name, label)
+        return f"{self.name}: {label}"
 
 
 class OpenEventGhost(eg.ActionBase):
@@ -848,7 +848,7 @@ class TriggerEvent(eg.ActionBase):
 
         def HBoxSizer(lbl, ctrl, suf=None, prop=0):
             sizer = wx.BoxSizer(wx.HORIZONTAL)
-            style = wx.EXPAND | wx.ALL | wx.ALIGN_BOTTOM
+            style = wx.EXPAND | wx.ALL
 
             lbl = panel.StaticText(lbl)
             lbl_sizer = wx.BoxSizer(wx.VERTICAL)

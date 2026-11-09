@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/HauppaugeIR/__init__.py
 #
@@ -53,7 +52,7 @@ import os
 from threading import Timer, Lock
 from time import sleep, time
 from msvcrt import get_osfhandle
-import _winreg
+import winreg
 from threading import Event
 
 from eg.WinApi.Dynamic import (
@@ -80,12 +79,15 @@ from eg.WinApi.Dynamic import (
     RegisterClass,
     WS_OVERLAPPEDWINDOW,
     CW_USEDEFAULT,
-    WM_TIMER,
     pointer,
     DestroyWindow,
     UnregisterClass,
     GetTickCount,
     DWORD,
+    UINT_PTR,
+    BOOL,
+    GetModuleHandle,
+    DefWindowProc,
 
 )
 
@@ -290,6 +292,11 @@ HauppaugeIRTable = {
 
 
 
+_KillTimer = WinDLL("user32").KillTimer
+_KillTimer.argtypes = [HWND, UINT_PTR]
+_KillTimer.restype = BOOL
+
+
 class HauppaugeIRMessageReceiver(eg.ThreadWorker):
     """
     A thread with a hidden window to receive win32 messages from the driver
@@ -338,23 +345,24 @@ class HauppaugeIRMessageReceiver(eg.ThreadWorker):
         # load irremote.dll
 
         try:
-            regHandle = _winreg.OpenKey(
-                           _winreg.HKEY_LOCAL_MACHINE,
-                           'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Hauppauge WinTV Infrared Remote',
+            regHandle = winreg.OpenKey(
+                           winreg.HKEY_LOCAL_MACHINE,
+                           'SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Hauppauge WinTV Infrared Remote',
                            0,
-                           _winreg.KEY_READ
+                           winreg.KEY_READ
                         )
 
-            InstallString = _winreg.QueryValueEx(regHandle, 'UninstallString')[0]
+            InstallString = winreg.QueryValueEx(regHandle, 'UninstallString')[0]
 
-            _winreg.CloseKey( regHandle )
+            winreg.CloseKey( regHandle )
 
             irremoteDir = InstallString.partition(' ')[0].rsplit('\\',1)[0]
 
             dllPath = os.path.join(irremoteDir, "irremote.DLL")
 
 
-            self.dll = windll.LoadLibrary(dllPath)
+            # NOTE: irremote.dll is a 32-bit vendor DLL; it cannot be loaded
+            # into a 64-bit EventGhost process (OSError -> DeviceNotFound).
             self.dll = WinDLL(dllPath)
 
         except:
@@ -363,17 +371,18 @@ class HauppaugeIRMessageReceiver(eg.ThreadWorker):
                   )
             raise self.plugin.Exceptions.DeviceNotFound
 
-        self.IR_Open             = WINFUNCTYPE( c_int, HWND, c_int, c_byte, c_int )
-        self.IR_Close            = WINFUNCTYPE( c_int, HWND, c_int )
-        self.IR_GetSystemKeyCode = WINFUNCTYPE( c_int, POINTER( c_int), POINTER( c_int), POINTER( c_int) )
-        self.TIMERPROC           = WINFUNCTYPE( None, HWND, c_uint, c_uint, DWORD )
-
         self.IR_Open             = self.dll.IR_Open
+        self.IR_Open.argtypes    = [HWND, c_int, c_byte, c_int]
+        self.IR_Open.restype     = c_int
         self.IR_Close            = self.dll.IR_Close
+        self.IR_Close.argtypes   = [HWND, c_int]
+        self.IR_Close.restype    = c_int
         self.IR_GetSystemKeyCode = self.dll.IR_GetSystemKeyCode
+        self.IR_GetSystemKeyCode.argtypes = [POINTER(c_int)] * 3
+        self.IR_GetSystemKeyCode.restype  = c_int
 
         wc = WNDCLASS()
-        wc.hInstance = GetDesktopWindow()
+        wc.hInstance = GetModuleHandle(None)
         wc.lpszClassName = "HaupPluginEventSinkWndClass"
         wc.lpfnWndProc = WNDPROC(self.MyWndProc)
         if not RegisterClass(byref(wc)):
@@ -412,7 +421,7 @@ class HauppaugeIRMessageReceiver(eg.ThreadWorker):
         self.lock.acquire()
 
         if self.dll:
-            self.dll.IR_Close(self.hwnd, 0);
+            self.IR_Close(self.hwnd, 0)
 
         #print "Irremote is stopped"
 
@@ -421,23 +430,23 @@ class HauppaugeIRMessageReceiver(eg.ThreadWorker):
             #print "Init aborted"
 
         if self.hwnd:
-            windll.user32.KillTimer(self.hwnd, 1)
+            _KillTimer(self.hwnd, 1)
             DestroyWindow(self.hwnd)
             UnregisterClass(self.wc.lpszClassName, self.hinst)
 
 
         if self.defaultPollTime != -1 :
 
-            regHandle = _winreg.OpenKey(
-                            _winreg.HKEY_LOCAL_MACHINE,
-                            'SOFTWARE\hauppauge\IR',
+            regHandle = winreg.OpenKey(
+                            winreg.HKEY_LOCAL_MACHINE,
+                            r'SOFTWARE\hauppauge\IR',
                             0,
-                            _winreg.KEY_WRITE | _winreg.KEY_READ
+                            winreg.KEY_WRITE | winreg.KEY_READ
             )
 
-            _winreg.SetValueEx( regHandle, 'PollRate', 0, _winreg.REG_DWORD, int(self.defaultPollTime) )
+            winreg.SetValueEx( regHandle, 'PollRate', 0, winreg.REG_DWORD, int(self.defaultPollTime) )
 
-            _winreg.CloseKey( regHandle )
+            winreg.CloseKey( regHandle )
 
         self.lock.release()
 
@@ -471,7 +480,8 @@ class HauppaugeIRMessageReceiver(eg.ThreadWorker):
 
                 self.timerKey = Timer(releaseTime, self.OnTimeOut)
                 self.timerKey.start()
-        return 1
+            return 0
+        return DefWindowProc(hwnd, mesg, wParam, lParam)
 
 
 
@@ -496,22 +506,22 @@ class HauppaugeIRMessageReceiver(eg.ThreadWorker):
 
         if ( not self.useDefaultPollTime ) :
 
-            regHandle = _winreg.OpenKey(
-                            _winreg.HKEY_LOCAL_MACHINE,
-                            'SOFTWARE\hauppauge\IR',
+            regHandle = winreg.OpenKey(
+                            winreg.HKEY_LOCAL_MACHINE,
+                            r'SOFTWARE\hauppauge\IR',
                             0,
-                            _winreg.KEY_WRITE | _winreg.KEY_READ
+                            winreg.KEY_WRITE | winreg.KEY_READ
             )
 
-            self.defaultPollTime = int( _winreg.QueryValueEx(regHandle, 'PollRate')[0] )
+            self.defaultPollTime = int( winreg.QueryValueEx(regHandle, 'PollRate')[0] )
 
-            _winreg.SetValueEx( regHandle, 'PollRate', 0, _winreg.REG_DWORD, int(self.pollTime) )
+            winreg.SetValueEx( regHandle, 'PollRate', 0, winreg.REG_DWORD, int(self.pollTime) )
 
             returnVal = self.IR_Open(self.hwnd, 0, 0, 0);
 
-            _winreg.SetValueEx( regHandle, 'PollRate', 0, _winreg.REG_DWORD, int(self.defaultPollTime) )
+            winreg.SetValueEx( regHandle, 'PollRate', 0, winreg.REG_DWORD, int(self.defaultPollTime) )
 
-            _winreg.CloseKey( regHandle )
+            winreg.CloseKey( regHandle )
 
             self.defaultPollTime = -1
 
@@ -629,9 +639,9 @@ class HauppaugeIR(eg.PluginClass):
 
 
 
-    def __stop__(self ):
+    def __stop__(self, timeout = 10.0):
         self.started = False
-        self.Finish()
+        self.Finish(timeout)
 
 
 

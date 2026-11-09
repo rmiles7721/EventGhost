@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 version = "3.13.3"
 #
 # This file is part of EventGhost.
@@ -112,7 +111,7 @@ eg.RegisterPlugin(
     ),
     version = version,
     guid = "{E4305D8E-A3D3-4672-B06E-4EA1F0F6C673}",
-    description = ur'''<rst>
+    description = r'''<rst>
 Implements a small webserver, that you can use to generate events
 through HTML-pages and WebSocket.
 
@@ -151,24 +150,23 @@ Plugin version: %s
 import wx
 import socket
 from os import curdir, pardir
-from sys import path
-from ssl import wrap_socket, CERT_NONE
+from ssl import SSLContext, PROTOCOL_TLS_SERVER, CERT_NONE
 from posixpath import splitext, normpath
-from time import sleep, strftime
+from time import sleep, time
 from datetime import datetime as dt
-from urllib import unquote, unquote_plus
-from urllib2 import urlopen, Request as urlRequest
-from httplib import HTTPResponse
+from urllib.parse import unquote, unquote_plus
+from urllib.request import urlopen, Request as urlRequest
+from http.client import HTTPResponse
 from jinja2 import BaseLoader, TemplateNotFound, Environment
 from json import dumps, loads
 from re import IGNORECASE, compile as re_compile
 from struct import pack, unpack
-from base64 import b64encode, encodestring as b64_encStr
+from base64 import b64encode
 from hashlib import sha1, md5
 from threading import Thread, Event
-from BaseHTTPServer import HTTPServer
-from SimpleHTTPServer import SimpleHTTPRequestHandler
-from SocketServer import ThreadingMixIn
+from http.server import HTTPServer
+from http.server import SimpleHTTPRequestHandler
+from socketserver import ThreadingMixIn
 from os.path import getmtime, isfile, isdir, join, exists, splitdrive, split
 from wx.lib.mixins.listctrl import TextEditMixin
 try:
@@ -179,13 +177,21 @@ SYS_VSCROLL_X = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X)
 ACV = wx.ALIGN_CENTER_VERTICAL
 
 CLOSE_CODE = {
-    "\x03\xe8":"NORMAL_CLOSURE",
-    "\x03\xe9":"GOING_AWAY",
-    "\x03\xea":"PROTOCOL_ERROR",
-    "\x03\xee":"ABNORMAL_CLOSURE",
-    "\x03\xf3":"SERVER_ERROR",
-    "\x03\x00":"UNKNOWN_ERROR",
+    b"\x03\xe8":"NORMAL_CLOSURE",
+    b"\x03\xe9":"GOING_AWAY",
+    b"\x03\xea":"PROTOCOL_ERROR",
+    b"\x03\xee":"ABNORMAL_CLOSURE",
+    b"\x03\xf3":"SERVER_ERROR",
+    b"\x03\x00":"UNKNOWN_ERROR",
 }
+
+# WinSock errors meaning "connection gone"
+CONN_LOST_ERRORS = (10053, 10054, 10060)
+
+
+def _errno(exc):
+    """Return the (Win)socket error number of an exception, or None."""
+    return getattr(exc, "winerror", None) or getattr(exc, "errno", None)
 
 
 true = True
@@ -208,6 +214,15 @@ METHODS = (
     "Ping"
 )
 #===============================================================================
+
+def _decodeText(data):
+    if isinstance(data, (bytes, bytearray)):
+        try:
+            return bytes(data).decode("utf-8")
+        except UnicodeDecodeError:
+            return bytes(data).decode("latin-1")
+    return data
+
 
 def replInstVal(strng):
     return strng.replace("eg.event","eg_event").replace("eg.result","eg_result")
@@ -251,7 +266,8 @@ class WebSocketClient(WebSocketApp):
         }
         if login is not None:
             password = password if password is not None else ""
-            kwargs['header']=["Authorization:Basic " + b64encode(login+":"+password)]
+            cred = b64encode(f"{login}:{password}".encode("utf-8")).decode("ascii")
+            kwargs['header'] = ["Authorization:Basic " + cred]
         WebSocketApp.__init__(self, url, **kwargs)
         self.url = url
         self.conTime = None
@@ -262,10 +278,11 @@ class WebSocketClient(WebSocketApp):
 
     def on_error(self, _, error):
         eg.PrintError(self.plugin.text.wsConError % self.title)
-        eg.PrintError(u"[Error %i] %s" % (
-            error.args[0],
-            error.args[1].decode(eg.systemEncoding)
-        ))
+        errno = getattr(error, "errno", None)
+        if errno is not None:
+            eg.PrintError("[Error %s] %s" % (errno, getattr(error, "strerror", None) or error))
+        else:
+            eg.PrintError(str(error))
 
         try:
             self.close()
@@ -273,13 +290,14 @@ class WebSocketClient(WebSocketApp):
             pass
 
 
-    def on_close(self, _):
+    def on_close(self, _, *args):
+        # websocket-client >= 1.0 passes (close_status_code, close_msg)
         try:
             del self.plugin.wsServers[self.title]
         except:
             pass
         self.plugin.TriggerEvent(
-            "%s.%s" % (self.plugin.text.wsServerDisconn, self.title),
+            f"{self.plugin.text.wsServerDisconn}.{self.title}",
             payload = self.title
         )
 
@@ -306,7 +324,7 @@ class Table(wx.ListCtrl):
                 colLabel,
                 format = wx.LIST_FORMAT_LEFT
             )
-        self.InsertStringItem(0, "dummy")
+        self.InsertItem(0, "dummy")
         rect = self.GetItemRect(0, wx.LIST_RECT_BOUNDS)
         self.minHeight = 4 + rect[1] + minRows * rect[3]
         self.DeleteAllItems()
@@ -331,7 +349,7 @@ class VarTable(wx.ListCtrl, TextEditMixin):
         self.InsertColumn(1, txt.defVal, wx.LIST_FORMAT_LEFT)
         self.SetColumnWidth(0, wx.LIST_AUTOSIZE_USEHEADER)
         self.SetColumnWidth(1, wx.LIST_AUTOSIZE_USEHEADER)
-        self.InsertStringItem(0, "dummy")
+        self.InsertItem(0, "dummy")
         rect = self.GetItemRect(0, wx.LIST_RECT_BOUNDS)
         hh = rect[1] #header height
         hi = rect[3] #item height
@@ -348,8 +366,8 @@ class VarTable(wx.ListCtrl, TextEditMixin):
 
     def SetWidth(self):
         w = (self.GetSize().width - self.wk)
-        w0_ = w/2 + self.w0
-        w1_ = w/2 + self.w1
+        w0_ = w // 2 + self.w0
+        w1_ = w // 2 + self.w1
         self.SetColumnWidth(0, w0_)
         self.SetColumnWidth(1, w1_)
 
@@ -363,9 +381,9 @@ class VarTable(wx.ListCtrl, TextEditMixin):
         self.DeleteAllItems()
         cnt = len(data)
         i = 0
-        for key, value in data.iteritems():
-            self.InsertStringItem(i, key)
-            self.SetStringItem(i, 1, value)
+        for key, value in data.items():
+            self.InsertItem(i, key)
+            self.SetItem(i, 1, value)
             i += 1
         self.Enable(i > 0)
 
@@ -379,7 +397,7 @@ class VarTable(wx.ListCtrl, TextEditMixin):
     def CloseEditor(self, event = None): #Hack of default method
         TextEditMixin.CloseEditor(self, event)
         if not event:
-            self.SetStringItem(*self.edCell) #WORKAROUND !!!
+            self.SetItem(*self.edCell) #WORKAROUND !!!
         elif isinstance(event, wx.CommandEvent):
             row, col, oldVal = self.edCell
             newVal = self.GetItem(row, col).GetText()
@@ -412,7 +430,7 @@ class KeysAsAttrs:
     def __getattr__(self, key):
         try:
             return self._pairSet[key]
-        except KeyError,err:
+        except KeyError as err:
             raise AttributeError(key)
 #===============================================================================
 
@@ -487,13 +505,13 @@ class VariableDialog(wx.Frame):
             data = varTable.GetData()
             if self.pers:
                 pubPerVars = self.plugin.pubPerVars
-                old = list(pubPerVars.iterkeys())
-                new = list(data.iterkeys())
+                old = list(pubPerVars.keys())
+                new = list(data.keys())
                 deleted = list(set(old) - set(new))
                 #renamed = list(set(new)-set(old))
                 for key in deleted:
                     self.plugin.DelPersistentValue(key)
-                for key, value in data.iteritems():
+                for key, value in data.items():
                     if key not in pubPerVars or value != pubPerVars[key]:
                         pubPerVars[key] = value
                         flag = True
@@ -501,13 +519,13 @@ class VariableDialog(wx.Frame):
                     wx.CallAfter(self.plugin.SetDocIsDirty)
             else:
                 pubVars = self.plugin.pubVars
-                old = list(pubVars.iterkeys())
-                new = list(data.iterkeys())
+                old = list(pubVars.keys())
+                new = list(data.keys())
                 deleted = list(set(old) - set(new))
                 #renamed = list(set(new)-set(old))
                 for key in deleted:
                     self.plugin.DelValue(key)
-                for key, value in data.iteritems():
+                for key, value in data.items():
                     if key not in pubVars or value != pubVars[key]:
                         pubVars[key] = value
             self.Close()
@@ -519,7 +537,7 @@ class VariableDialog(wx.Frame):
             size = (20,-1),
             style = wx.LI_HORIZONTAL
         )
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         btn2 = wx.Button(panel, wx.ID_CANCEL)
         btn2.SetLabel(text.cancel)
         btnsizer = wx.StdDialogButtonSizer()
@@ -531,7 +549,7 @@ class VariableDialog(wx.Frame):
         sizer.Fit(self)
 
         def onClose(evt):
-            self.MakeModal(False)
+            self._modalDisabler = None
             self.panel.Enable(True)
             self.panel.dialog.buttonRow.cancelButton.Enable(True)
             self.panel.EnableButtons(True)
@@ -547,7 +565,7 @@ class VariableDialog(wx.Frame):
         self.SetMinSize((500, -1))
         sizer.Layout()
         self.Raise()
-        self.MakeModal(True)
+        self._modalDisabler = wx.WindowDisabler(self)
         self.Show()
 #===============================================================================
 
@@ -585,17 +603,17 @@ class ClientsDialog(wx.Frame):
             3
         )
         #setting cols width
-        clientListCtrl.InsertStringItem(0, " 255.255.255.255")
-        clientListCtrl.SetStringItem(0, 1, "HHHHHHH")
-        clientListCtrl.SetStringItem(0, 2, "0000-00-00 00:00:00")
+        clientListCtrl.InsertItem(0, " 255.255.255.255")
+        clientListCtrl.SetItem(0, 1, "HHHHHHH")
+        clientListCtrl.SetItem(0, 2, "0000-00-00 00:00:00")
         width_c = SYS_VSCROLL_X + clientListCtrl.GetWindowBorderSize()[0]
         for i in range(3):
             clientListCtrl.SetColumnWidth(i, wx.LIST_AUTOSIZE_USEHEADER)
             width_c += clientListCtrl.GetColumnWidth(i)
         clientListCtrl.SetMinSize((width_c, clientListCtrl.minHeight))
         #buttons
-        abCli_Id = wx.NewId()
-        abAllCli_Id = wx.NewId()
+        abCli_Id = wx.NewIdRef()
+        abAllCli_Id = wx.NewIdRef()
         self.buttonIds = (abCli_Id, abAllCli_Id)
         abortButtonCli = wx.Button(panel, abCli_Id, text.abort)
         abortAllButtonCli = wx.Button(panel, abAllCli_Id, text.abortAll)
@@ -621,7 +639,7 @@ class ClientsDialog(wx.Frame):
         abortButtonCli.Bind(wx.EVT_BUTTON, onDelete)
 
         def onClear(evt):
-            clnts = list(self.plugin.wsClients.iterkeys())
+            clnts = list(self.plugin.wsClients.keys())
             for clnt in clnts:
                 self.plugin.wsClients[clnt].on_ws_closed()
             self.RefreshTable()
@@ -654,7 +672,7 @@ class ClientsDialog(wx.Frame):
             size = (20,-1),
             style = wx.LI_HORIZONTAL
         )
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         btn2 = wx.Button(panel, wx.ID_CANCEL)
         btn2.SetLabel(text.cancel)
         btnsizer = wx.StdDialogButtonSizer()
@@ -669,7 +687,7 @@ class ClientsDialog(wx.Frame):
         abortButtonCli.Enable(False)
 
         def onClose(evt):
-            self.MakeModal(False)
+            self._modalDisabler = None
             self.panel.Enable(True)
             self.panel.dialog.buttonRow.cancelButton.Enable(True)
             self.panel.EnableButtons(True)
@@ -684,16 +702,16 @@ class ClientsDialog(wx.Frame):
         self.SetMinSize(self.GetSize())
         sizer.Layout()
         self.Raise()
-        self.MakeModal(True)
+        self._modalDisabler = wx.WindowDisabler(self)
         self.Show()
 
     def RefreshTable(self):
         table = self.table
         table.DeleteAllItems()
-        for i, clnt in enumerate(list(self.plugin.wsClients.iterkeys())):
-            table.InsertStringItem(i, clnt[0])
-            table.SetStringItem(i, 1, str(clnt[1]))
-            table.SetStringItem(i, 2, dt.fromtimestamp(
+        for i, clnt in enumerate(list(self.plugin.wsClients.keys())):
+            table.InsertItem(i, clnt[0])
+            table.SetItem(i, 1, str(clnt[1]))
+            table.SetItem(i, 2, dt.fromtimestamp(
                     self.plugin.wsClientsTime[clnt]
                 ).strftime('%Y-%m-%d %H:%M:%S'))
         cnt = table.GetItemCount()
@@ -735,17 +753,17 @@ class ServersDialog(wx.Frame):
             3
         )
         #setting cols width
-        serverListCtrl.InsertStringItem(0, 16*"H")
-        serverListCtrl.SetStringItem(0, 1, 24*"H")
-        serverListCtrl.SetStringItem(0, 2, "0000-00-00 00:00:00")
+        serverListCtrl.InsertItem(0, 16*"H")
+        serverListCtrl.SetItem(0, 1, 24*"H")
+        serverListCtrl.SetItem(0, 2, "0000-00-00 00:00:00")
         width_c = SYS_VSCROLL_X + serverListCtrl.GetWindowBorderSize()[0]
         for i in range(3):
             serverListCtrl.SetColumnWidth(i, wx.LIST_AUTOSIZE_USEHEADER)
             width_c += serverListCtrl.GetColumnWidth(i)
         serverListCtrl.SetMinSize((width_c, serverListCtrl.minHeight))
         #buttons
-        abSrv_Id = wx.NewId()
-        abAllSrv_Id = wx.NewId()
+        abSrv_Id = wx.NewIdRef()
+        abAllSrv_Id = wx.NewIdRef()
         self.buttonIds = (abSrv_Id, abAllSrv_Id)
         abortButtonSrv = wx.Button(panel, abSrv_Id, text.abort)
         abortAllButtonSrv = wx.Button(panel, abAllSrv_Id, text.abortAll)
@@ -771,7 +789,7 @@ class ServersDialog(wx.Frame):
         abortButtonSrv.Bind(wx.EVT_BUTTON, onDelete)
 
         def onClear(evt):
-            srvrs = list(self.plugin.wsServers.iterkeys())
+            srvrs = list(self.plugin.wsServers.keys())
             for srvr in srvrs:
                 self.plugin.wsServers[srvr].close()
             self.RefreshTable()
@@ -804,7 +822,7 @@ class ServersDialog(wx.Frame):
             size = (20,-1),
             style = wx.LI_HORIZONTAL
         )
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         btn2 = wx.Button(panel, wx.ID_CANCEL)
         btn2.SetLabel(text.cancel)
         btnsizer = wx.StdDialogButtonSizer()
@@ -819,7 +837,7 @@ class ServersDialog(wx.Frame):
         abortButtonSrv.Enable(False)
 
         def onClose(evt):
-            self.MakeModal(False)
+            self._modalDisabler = None
             self.panel.Enable(True)
             self.panel.dialog.buttonRow.cancelButton.Enable(True)
             self.panel.EnableButtons(True)
@@ -834,20 +852,20 @@ class ServersDialog(wx.Frame):
         self.SetMinSize(self.GetSize())
         sizer.Layout()
         self.Raise()
-        self.MakeModal(True)
+        self._modalDisabler = wx.WindowDisabler(self)
         self.Show()
 
     def RefreshTable(self):
         table = self.table
         table.DeleteAllItems()
-        for i, srvr in enumerate(list(self.plugin.wsServers.iterkeys())):
+        for i, srvr in enumerate(list(self.plugin.wsServers.keys())):
             server = self.plugin.wsServers[srvr]
-            table.InsertStringItem(i, server.title)
-            table.SetStringItem(i, 1, str(server.url))
+            table.InsertItem(i, server.title)
+            table.SetItem(i, 1, str(server.url))
             ts = dt.fromtimestamp(
                 server.conTime
             ).strftime('%Y-%m-%d %H:%M:%S') if server.conTime else ""
-            table.SetStringItem(i, 2, ts)
+            table.SetItem(i, 2, ts)
         cnt = table.GetItemCount()
         abortAllButtonSrv = wx.FindWindowById(self.buttonIds[1])
         abortAllButtonSrv.Enable(cnt > 0)
@@ -858,13 +876,10 @@ class FileLoader(BaseLoader):
 
     def get_source(self, environment, filename):
         try:
-            sourceFile = open(filename, "rb")
-        except IOError:
+            with open(filename, "rb") as sourceFile:
+                contents = sourceFile.read().decode("utf-8")
+        except OSError:
             raise TemplateNotFound(filename)
-        try:
-            contents = sourceFile.read().decode("utf-8")
-        finally:
-            sourceFile.close()
 
         mtime = getmtime(filename)
         def uptodate():
@@ -877,6 +892,9 @@ class FileLoader(BaseLoader):
 
 class MyServer(ThreadingMixIn, HTTPServer):
     address_family = getattr(socket, 'AF_INET6', None)
+    # don't let open (WebSocket) connections block EventGhost shutdown
+    daemon_threads = True
+    block_on_close = False
 
     def __init__(self, requestHandler, port, certfile, keyfile):
         self.httpdThread = None
@@ -890,17 +908,21 @@ class MyServer(ThreadingMixIn, HTTPServer):
 
         HTTPServer.__init__(self, address, requestHandler)
         if isfile(certfile) and isfile(keyfile):
-            self.socket = wrap_socket(
+            context = SSLContext(PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(certfile = certfile, keyfile = keyfile)
+            self.socket = context.wrap_socket(
                 self.socket,
-                certfile = certfile,
-                keyfile = keyfile,
                 server_side = True
             )
 
 
     def server_bind(self):
         """Called by constructor to bind the socket."""
-        if socket.has_ipv6 and eg.WindowsVersion >= 'Vista':
+        if (
+            socket.has_ipv6 and
+            self.address_family == socket.AF_INET6 and
+            eg.WindowsVersion >= 'Vista'
+        ):
             # make it a dual-stack socket if OS is Vista/Win7
             IPPROTO_IPV6 = 41
             self.socket.setsockopt(IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
@@ -917,7 +939,13 @@ class MyServer(ThreadingMixIn, HTTPServer):
         try:
             # Handle one request at a time until stopped
             while not self.abort:
-                self.handle_request()
+                try:
+                    self.handle_request()
+                except (OSError, ValueError):
+                    # socket closed by Stop()
+                    if self.abort:
+                        break
+                    raise
         finally:
             self.httpdThread = None
 
@@ -955,10 +983,7 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
 
 
     def on_ws_message(self, message):
-        try:
-            message = message.decode("utf-8")
-        except:
-            pass
+        message = _decodeText(message)
         try:
             data = loads(message)
         except:
@@ -970,12 +995,12 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
                 self.on_ws_closed()
             else:
                 self.plugin.TriggerEvent(
-                    u"ClientMessage.%s" % message,
+                    "ClientMessage.%s" % message,
                     payload = (self.clAddr, message)
                 )
             return
         # JSON request
-        if not isinstance(data, dict) or "method" not in data.iterkeys():
+        if not isinstance(data, dict) or "method" not in data:
             self.plugin.TriggerEvent(
                 "ClientMessage",
                 payload = (self.clAddr, data)
@@ -1038,50 +1063,52 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
         if not self.handshake_done:
             try:
                 SimpleHTTPRequestHandler.handle_one_request(self)
-            except Exception, exc:
+            except Exception as exc:
                 eg.PrintError(
                     "Webserver: Exception on handle_one_request:",
-                    unicode(exc)
+                    str(exc)
                 )
             #SimpleHTTPRequestHandler.handle_one_request(self)
         else: # WebSocket read next message
             try:
                 opcode = self.rfile.read(1)
-#F              if not opcode:
-#F                  return # ??????????
-            except Exception, exc:
-                if exc.args[0] in (10053, 10054, 10060):
-                    return self.on_ws_closed()
-                else:
+            except Exception as exc:
+                if _errno(exc) not in CONN_LOST_ERRORS:
                     eg.PrintTraceback() # debugging ...
+                return self.on_ws_closed()
 ### Filandre
             if self.protocol == 1:
-                decoded = ""
-                next = True
-                while next:
+                decoded = bytearray()
+                while True:
                     try:
                         char = self.rfile.read(1)
-                    except:
+                    except Exception:
                         return self.on_ws_closed()
-                    next = char != chr(255)
-                    if next:
-                        decoded += char
+                    if not char:
+                        return self.on_ws_closed()
+                    if char == b"\xff":
+                        break
+                    decoded += char
+                decoded = bytes(decoded)
             else:
 ###
-                length = self.rfile.read(1)
+                length = self.rfile.read(1) if opcode else b""
                 if length:
-                    length = ord(length) & 127
+                    length = length[0] & 127
                     if length == 126:
                         length = unpack(">H", self.rfile.read(2))[0]
                     elif length == 127:
                         length = unpack(">Q", self.rfile.read(8))[0]
-                    masks = [ord(byte) for byte in self.rfile.read(4)]
-                    decoded = ""
-                    for char in self.rfile.read(length):
-                        decoded += chr(ord(char) ^ masks[len(decoded) % 4])
+                    masks = self.rfile.read(4)
+                    payload = self.rfile.read(length)
+                    decoded = bytes(
+                        byte ^ masks[i % 4] for i, byte in enumerate(payload)
+                    )
                 else:
-                    opcode = "\x08"
-                    decoded = "\x03\xe9"
+                    opcode = b"\x08"
+                    decoded = b"\x03\xe9"
+            if not opcode:
+                opcode = b"\x08"
 
             _stream = 0x0
             _text = 0x1
@@ -1090,14 +1117,15 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
             _ping = 0x9
             _pong = 0xa
 
-            opcode = ord(opcode) & 0x0F
+            opcode = opcode[0] & 0x0F
 
 ### krambriw
             # close
             if opcode == _close:
-               decoded = decoded if decoded in CLOSE_CODE else "\x03\x00"
-               eg.PrintNotice('Websocket closing: ' + CLOSE_CODE[decoded])
-               self.on_ws_closed()
+                code = decoded[:2]
+                code = code if code in CLOSE_CODE else b"\x03\x00"
+                eg.PrintNotice('Websocket closing: ' + CLOSE_CODE[code])
+                self.on_ws_closed()
             # ping
             elif opcode == _ping:
                 #print 'ping'
@@ -1113,25 +1141,27 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
 
 
     def write_message(self, message):
+        if isinstance(message, str):
+            message = message.encode("utf-8")
+        elif not isinstance(message, (bytes, bytearray)):
+            message = str(message).encode("utf-8")
         try:
 ### Filandre
-          if self.protocol == 1:
-            self.request.send(chr(0))
-            self.request.send(message)
-            self.request.send(chr(255))
-          else:
-###
-            self.request.send(chr(129))
-            length = len(message)
-            if length <= 125:
-                self.request.send(chr(length))
-            elif length >= 126 and length <= 65535:
-                self.request.send(chr(126))
-                self.request.send(pack(">H", length))
+            if self.protocol == 1:
+                self.request.sendall(b"\x00" + bytes(message) + b"\xff")
             else:
-                self.request.send(chr(127))
-                self.request.send(pack(">Q", length))
-            self.request.send(message)
+###
+                header = bytearray([0x81])  # FIN + text frame
+                length = len(message)
+                if length <= 125:
+                    header.append(length)
+                elif length <= 65535:
+                    header.append(126)
+                    header += pack(">H", length)
+                else:
+                    header.append(127)
+                    header += pack(">Q", length)
+                self.request.sendall(bytes(header) + bytes(message))
         except:
             pass
 
@@ -1141,18 +1171,15 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
         if str(headers.get("Upgrade", None)).lower() != "websocket":
             return
 ### Filandre
-        key = ''
-        try: # RFC 6455
-            key = headers['Sec-WebSocket-Key']
-        except: # Hixie-76
+        key = headers.get('Sec-WebSocket-Key') # RFC 6455
+        if not key: # Hixie-76
             key1 = headers['Sec-WebSocket-Key1']
             key2 = headers['Sec-WebSocket-Key2']
             key3 = self.rfile.read(8)
-        if key == '':
             spaces1 = key1.count(" ")
             spaces2 = key2.count(" ")
-            num1 = int("".join([c for c in key1 if c.isdigit()])) / spaces1
-            num2 = int("".join([c for c in key2 if c.isdigit()])) / spaces2
+            num1 = int("".join([c for c in key1 if c.isdigit()])) // spaces1
+            num2 = int("".join([c for c in key2 if c.isdigit()])) // spaces2
             digest = md5(pack('>II8s', num1, num2, key3)).digest()
             self.send_response(101, 'WebSocket Protocol Handshake')
             self.send_header('Upgrade', 'WebSocket')
@@ -1165,22 +1192,21 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
             self.protocol = 1
         else:
 ###
-            try:
-                digest = b64encode(sha1(key + self.magic).hexdigest().decode('hex'))
-            except:
-                eg.PrintTraceback()
+            digest = b64encode(
+                sha1((key.strip() + self.magic).encode("ascii")).digest()
+            ).decode("ascii")
             self.protocol_version = 'HTTP/1.1'
             self.send_response(101, 'Switching Protocols')
             self.send_header('Upgrade', 'websocket')
             self.send_header('Connection', 'Upgrade')
-            self.send_header('Sec-WebSocket-Accept', str(digest))
+            self.send_header('Sec-WebSocket-Accept', digest)
             self.end_headers()
             self.protocol = 0
         self.handshake_done = True
         self.close_connection = 0
 #  ws_connected
         self.plugin.wsClients[self.clAddr] = self
-        self.plugin.wsClientsTime[self.clAddr] = eg.Utils.time.time()
+        self.plugin.wsClientsTime[self.clAddr] = time()
         self.plugin.TriggerEvent(
             self.plugin.text.wsClientConn,
             payload = [self.clAddr]
@@ -1226,7 +1252,11 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
                     fsPath = index
                     break
             else:
-                return self.list_directory(path)
+                f = self.list_directory(fsPath)
+                if f:
+                    self.wfile.write(f.read())
+                    f.close()
+                return
         extension = splitext(fsPath)[1].lower()
         if extension not in (".htm", ".html"):
             f = self.send_head()
@@ -1250,10 +1280,11 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
         content=content.encode("UTF-8")
         self.send_response(200)
         self.send_header("Content-type", case)
-        self.send_header("Content-Length", len(content))
+        self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
-        self.wfile.close()
+        self.wfile.flush()
+        self.close_connection = True
 
 
     def do_POST(self):
@@ -1263,8 +1294,7 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
             return
         self.clAddr = self.getClientAddress()
         contentLength = int(self.headers.get('content-length'))
-        content = self.rfile.read(contentLength)
-        plugin = self.plugin
+        content = self.rfile.read(contentLength).decode("utf-8", "replace")
         try:
             data = loads(content)
         except:
@@ -1282,7 +1312,7 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
                     content = ""
                     while i<len(data):
                         try:
-                            content += unicode(self.environment.globals[data[i]])
+                            content += str(self.environment.globals[data[i]])
                         except:
                             content += "None"
                         i+=1
@@ -1293,14 +1323,14 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
                     while i < len(data):
                         try:
                             output = eval(data[i])
-                            if isinstance(output, str) or isinstance(output, unicode) or isinstance(output, int) or isinstance(output, float) or isinstance(output, long):
-                                content += unicode(output)
+                            if isinstance(output, (str, int, float)):
+                                content += str(output)
                             elif isinstance(output, list):
-                                content += self.plugin.listSplitter.join(unicode(x) for x in output)
+                                content += self.plugin.listSplitter.join(str(x) for x in output)
                             else:
                                 content += "True"
                         except:
-                            print "Webserver: ExecuteScript Error: data[i] = ", data[i]
+                            print("Webserver: ExecuteScript Error: data[i] = ", data[i])
                             content += "False"
                             raise
                         i += 1
@@ -1408,7 +1438,7 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
         path, dummy, remaining = self.path.partition("?")
         if remaining:
             queries = remaining.split("#", 1)[0].split("&")
-            queries = [unquote_plus(part).decode("utf-8") for part in queries]
+            queries = [unquote_plus(part) for part in queries]
             if len(queries) > 0:
                 event = queries.pop(0).strip()
                 if "withoutRelease" in queries:
@@ -1424,13 +1454,12 @@ class MyHTTPRequestHandler(SimpleHTTPRequestHandler):
                         sleep(0.05)
         try:
             self.SendContent(path)
-        except Exception, exc:
+        except Exception as exc:
             self.plugin.EndLastEvent()
             eg.PrintError("Webserver error", self.path)
-            eg.PrintError("Exception", unicode(exc))
-            if exc.args[0] == 10053: # Software caused connection abort
-                pass
-            elif exc.args[0] == 10054: # Connection reset by peer
+            eg.PrintError("Exception", str(exc))
+            if _errno(exc) in (10053, 10054):
+                # Software caused connection abort / Connection reset by peer
                 pass
             else:
                 raise
@@ -1684,7 +1713,7 @@ class WsBroadcastValue(eg.ActionBase):
         cond,
         period
     ):
-        return "%s: %s" % (self.name, varnames)
+        return f"{self.name}: {varnames}"
 
 
     def Configure(
@@ -2128,7 +2157,7 @@ class WsBroadcastCommand(eg.ActionBase):
         arg3Ctrl = wx.TextCtrl(panel, -1, arg3)
         othCtrl = wx.TextCtrl(panel, -1, othArgs)
         kwCtrl = wx.TextCtrl(panel, -1, kwArgs)
-        mainSizer = wx.FlexGridSizer(7, 2, 2, 10)
+        mainSizer = wx.FlexGridSizer(0, 2, 2, 10)
         mainSizer.AddGrowableCol(1)
         mainSizer.Add(nameLabel, 0, ACV)
         mainSizer.Add(nameCtrl,0,wx.EXPAND)
@@ -2294,7 +2323,7 @@ class WsBroadcastUniversal(eg.ActionBase):
         onlyChange,
         period
     ):
-        return "%s: %s" % (self.name, method)
+        return f"{self.name}: {method}"
 
 
     def Configure(
@@ -2323,7 +2352,7 @@ class WsBroadcastUniversal(eg.ActionBase):
         condCtrl = wx.TextCtrl(panel, -1, cond)
         othCtrl = wx.TextCtrl(panel, -1, othArgs)
         kwCtrl = wx.TextCtrl(panel, -1, kwArgs)
-        mainSizer = wx.FlexGridSizer(5, 2, 8, 10)
+        mainSizer = wx.FlexGridSizer(0, 2, 8, 10)
         mainSizer.AddGrowableCol(1)
         mainSizer.Add(methodLabel, 0, ACV)
         mainSizer.Add(methodCtrl,0,wx.EXPAND)
@@ -2453,9 +2482,9 @@ class WsSendMessage(eg.ActionBase):
     ):
         if modeClient:
             client = "{eg.event.payload[0]}"
-            return "%s: %s: %s" % (self.name, client, message)
+            return f"{self.name}: {client}: {message}"
         else:
-            return "%s: %s:%s: %s" % (self.name, cl_ip, cl_port, message)
+            return f"{self.name}: {cl_ip}:{cl_port}: {message}"
 
 
     def Configure(
@@ -2471,9 +2500,9 @@ class WsSendMessage(eg.ActionBase):
     ):
         text = self.text
         panel = eg.ConfigPanel()
-        id2 = wx.NewId()
-        id3 = wx.NewId()
-        id4 = wx.NewId()
+        id2 = wx.NewIdRef()
+        id3 = wx.NewIdRef()
+        id4 = wx.NewIdRef()
         radioBoxModeClient = wx.RadioBox(
             panel,
             -1,
@@ -2675,9 +2704,9 @@ class WsSendValue(eg.ActionBase):
     ):
         if modeClient:
             client = "{eg.event.payload[0]}"
-            return "%s: %s: %s" % (self.name, client, varnames)
+            return f"{self.name}: {client}: {varnames}"
         else:
-            return "%s: %s:%s: %s" % (self.name, cl_ip, cl_port, varnames)
+            return f"{self.name}: {cl_ip}:{cl_port}: {varnames}"
 
 
     def Configure(
@@ -2692,9 +2721,9 @@ class WsSendValue(eg.ActionBase):
     ):
         text = self.text
         panel = eg.ConfigPanel()
-        id2 = wx.NewId()
-        id3 = wx.NewId()
-        id4 = wx.NewId()
+        id2 = wx.NewIdRef()
+        id3 = wx.NewIdRef()
+        id4 = wx.NewIdRef()
         radioBoxModeClient = wx.RadioBox(
             panel,
             -1,
@@ -2856,9 +2885,9 @@ class WsSendAllValues(eg.ActionBase):
     ):
         if modeClient:
             client = "{eg.event.payload[0]}"
-            return "%s: %s: %s" % (self.name, client)
+            return "{}: {}: {}".format(self.name, client)
         else:
-            return "%s: %s:%s: %s" % (self.name, cl_ip, cl_port)
+            return "{}: {}:{}: {}".format(self.name, cl_ip, cl_port)
 
 
     def Configure(
@@ -2872,9 +2901,9 @@ class WsSendAllValues(eg.ActionBase):
     ):
         text = self.text
         panel = eg.ConfigPanel()
-        id2 = wx.NewId()
-        id3 = wx.NewId()
-        id4 = wx.NewId()
+        id2 = wx.NewIdRef()
+        id3 = wx.NewIdRef()
+        id4 = wx.NewIdRef()
         radioBoxModeClient = wx.RadioBox(
             panel,
             -1,
@@ -3051,9 +3080,9 @@ class WsSendData(eg.ActionBase):
     ):
         if modeClient:
             client = "{eg.event.payload[0]}"
-            return "%s: %s: %s" % (self.name, client, dataName)
+            return f"{self.name}: {client}: {dataName}"
         else:
-            return "%s: %s:%s: %s" % (self.name, cl_ip, cl_port, dataName)
+            return f"{self.name}: {cl_ip}:{cl_port}: {dataName}"
 
 
     def Configure(
@@ -3069,9 +3098,9 @@ class WsSendData(eg.ActionBase):
     ):
         text = self.text
         panel = eg.ConfigPanel()
-        id2 = wx.NewId()
-        id3 = wx.NewId()
-        id4 = wx.NewId()
+        id2 = wx.NewIdRef()
+        id3 = wx.NewIdRef()
+        id4 = wx.NewIdRef()
         radioBoxModeClient = wx.RadioBox(
             panel,
             -1,
@@ -3327,7 +3356,7 @@ class WsSendCommand(eg.ActionBase):
     ):
         if modeClient:
             client = "{eg.event.payload[0]}"
-            return "%s: %s: %s: (%s, %s)" % (
+            return "{}: {}: {}: ({}, {})".format(
                 self.name,
                 client,
                 cmdName,
@@ -3335,7 +3364,7 @@ class WsSendCommand(eg.ActionBase):
                 arg2
             )
         else:
-            return "%s: %s:%s: %s: (%s, %s)" % (
+            return "{}: {}:{}: {}: ({}, {})".format(
                 self.name,
                 cl_ip,
                 cl_port,
@@ -3362,9 +3391,9 @@ class WsSendCommand(eg.ActionBase):
     ):
         panel = eg.ConfigPanel(self)
         text = self.text
-        id2 = wx.NewId()
-        id3 = wx.NewId()
-        id4 = wx.NewId()
+        id2 = wx.NewIdRef()
+        id3 = wx.NewIdRef()
+        id4 = wx.NewIdRef()
         radioBoxModeClient = wx.RadioBox(
             panel,
             -1,
@@ -3420,7 +3449,7 @@ class WsSendCommand(eg.ActionBase):
         arg3Ctrl = wx.TextCtrl(panel, -1, arg3)
         othCtrl = wx.TextCtrl(panel, -1, othArgs)
         kwCtrl = wx.TextCtrl(panel, -1, kwArgs)
-        mainSizer = wx.FlexGridSizer(7, 2, 2, 10)
+        mainSizer = wx.FlexGridSizer(0, 2, 2, 10)
         mainSizer.AddGrowableCol(1)
         mainSizer.Add(nameLabel, 0, ACV)
         mainSizer.Add(nameCtrl,0,wx.EXPAND)
@@ -3610,13 +3639,13 @@ class WsSendUniversal(eg.ActionBase):
     ):
         if modeClient:
             client = "{eg.event.payload[0]}"
-            return "%s: %s: %s" % (
+            return "{}: {}: {}".format(
                 self.name,
                 client,
                 method,
             )
         else:
-            return "%s: %s:%s: %s" % (
+            return "{}: {}:{}: {}".format(
                 self.name,
                 cl_ip,
                 cl_port,
@@ -3638,9 +3667,9 @@ class WsSendUniversal(eg.ActionBase):
     ):
         panel = eg.ConfigPanel(self)
         text = self.text
-        id2 = wx.NewId()
-        id3 = wx.NewId()
-        id4 = wx.NewId()
+        id2 = wx.NewIdRef()
+        id3 = wx.NewIdRef()
+        id4 = wx.NewIdRef()
         radioBoxModeClient = wx.RadioBox(
             panel,
             -1,
@@ -3697,7 +3726,7 @@ class WsSendUniversal(eg.ActionBase):
         condCtrl = wx.TextCtrl(panel, -1, cond)
         othCtrl = wx.TextCtrl(panel, -1, othArgs)
         kwCtrl = wx.TextCtrl(panel, -1, kwArgs)
-        mainSizer = wx.FlexGridSizer(7, 2, 2, 10)
+        mainSizer = wx.FlexGridSizer(0, 2, 2, 10)
         mainSizer.AddGrowableCol(1)
         mainSizer.Add(methodLabel, 0, ACV)
         mainSizer.Add(methodCtrl,0,wx.EXPAND)
@@ -3771,9 +3800,9 @@ class WsStopClientPeriodicTasks(eg.ActionBase):
     def GetLabel(self, cl_ip, cl_port, modeClient, taskName):
         if modeClient:
             client = "{eg.event.payload[0]}"
-            return "%s: %s: %s" % (self.name, client, taskName)
+            return f"{self.name}: {client}: {taskName}"
         else:
-            return "%s: %s:%s: %s" % (self.name, cl_ip, cl_port, taskName)
+            return f"{self.name}: {cl_ip}:{cl_port}: {taskName}"
 
     def Configure(
         self,
@@ -3786,9 +3815,9 @@ class WsStopClientPeriodicTasks(eg.ActionBase):
         panel = eg.ConfigPanel()
         label = wx.StaticText(panel,-1,self.text.label)
         taskCtrl = wx.TextCtrl(panel,-1,taskName)
-        id2 = wx.NewId()
-        id3 = wx.NewId()
-        id4 = wx.NewId()
+        id2 = wx.NewIdRef()
+        id3 = wx.NewIdRef()
+        id4 = wx.NewIdRef()
         radioBoxModeClient = wx.RadioBox(
             panel,
             -1,
@@ -3999,7 +4028,7 @@ class SetValue(eg.ActionBase):
             eg.PrintError(self.text.err % (str(varname), str(value)))
 
     def GetLabel(self, varname, value, pars1, pars2, mode):
-        return "%s: %s: %s" % (self.name, varname, value)
+        return f"{self.name}: {varname}: {value}"
 
     def Configure(
         self,
@@ -4096,35 +4125,40 @@ class SendEvent(eg.ActionBase):
             if len(kwargs):
                 data["kwargs"] = kwargs
             content = dumps(data)
-            authString = b64_encStr(user + ':' + password).strip()
+            authString = b64encode(
+                f"{user}:{password}".encode("utf-8")
+            ).decode("ascii")
+            content = content.encode("utf-8")
             sock = None
             for af, socktype, proto, canonname, sa in socket.getaddrinfo(
                 host, port, socket.AF_UNSPEC, socket.SOCK_STREAM
             ):
                 try:
                     sock = socket.socket(af, socktype, proto)
-                except socket.error:
+                except OSError:
                     sock = None
                     continue
                 sock.settimeout(2)
                 try:
                     sock.connect(sa)
-                except socket.error:
+                except OSError:
                     sock.close()
                     sock = None
                     continue
                 break
+            if sock is None:
+                raise OSError(f"Cannot connect to {host}:{port}")
             data = [
                 "POST %s HTTP/1.0" % "/",
-                "Host: %sock:%d" % (host, port),
+                "Host: %s:%d" % (host, port),
                 "User-Agent: EventGhost/%s" % eg.Version.string,
                 "Authorization: Basic %s" % authString,
                 "Content-Length: %d" % len(content),
                 "Content-Type: application/json; charset=UTF-8",
                 "",
-                content
+                ""
             ]
-            sock.send("\r\n".join(data))
+            sock.sendall("\r\n".join(data).encode("latin-1") + content)
 
             response = HTTPResponse(sock)
             response.begin()
@@ -4144,7 +4178,7 @@ class SendEvent(eg.ActionBase):
         def RepeatLoop():
             while True:
                 stopEvent.wait(1.0)
-                if stopEvent.isSet():
+                if stopEvent.is_set():
                     break
                 Request("RepeatEnduringEvent", event)
             Request("EndLastEvent")
@@ -4214,12 +4248,12 @@ class SendEventExt(eg.ActionBase):
     def __call__(self, event="", host="", user="", password=""):
         text = self.text
         if event!="":
-            req = urlRequest(host, event)
+            req = urlRequest(host, event.encode("utf-8"))
         else:
             req = urlRequest(host)
         try:
             handle = urlopen(req)
-        except IOError, e:
+        except OSError as e:
             # If we fail then the page could be protected
             if not hasattr(e, 'code') or e.code != 401:
                 # we got an error - but not a 401 error
@@ -4245,15 +4279,18 @@ class SendEventExt(eg.ActionBase):
             if scheme.lower() != 'basic':
                 eg.PrintError("Webserver: " + text.msg5)
                 return None
-            base64string = b64_encStr('%s:%s' % (user, password))[:-1]
+            base64string = b64encode(
+                f'{user}:{password}'.encode("utf-8")
+            ).decode("ascii")
             authheader =  "Basic %s" % base64string
             req.add_header("Authorization", authheader)
             try:
                 handle = urlopen(req)
-            except IOError, e:
+            except OSError as e:
                 eg.PrintError("Webserver: Error " + str(e.code if hasattr(e, "code") else e) + ": " + text.msg6)
                 return None
-        thepage = unquote(handle.read()) # handle.read()
+        charset = handle.headers.get_content_charset() or "utf-8"
+        thepage = unquote(handle.read().decode(charset, "replace"))
         return thepage
 
 
@@ -4417,7 +4454,9 @@ class Webserver(eg.PluginBase):
         self.port = port
         self.info.eventPrefix = prefix
         if authUsername or authPassword:
-            authString = b64encode(authUsername + ':' + authPassword)
+            authString = b64encode(
+                f"{authUsername}:{authPassword}".encode("utf-8")
+            ).decode("ascii")
         else:
             authString = None
         self.knowlClients = {}
@@ -4433,10 +4472,10 @@ class Webserver(eg.PluginBase):
         self.wsServers = {}
 
         self.autosave = autosave
-        self.listSplitter = unicode(listSplitter)
-        self.valueSplitter = unicode(valueSplitter)
+        self.listSplitter = str(listSplitter)
+        self.valueSplitter = str(valueSplitter)
         self.noAutWs = noAutWs
-        for key in self.pubPerVars.iterkeys():
+        for key in self.pubPerVars.keys():
             self.pubPerClients[key] = []
         class RequestHandler(MyHTTPRequestHandler):
             plugin = self
@@ -4457,7 +4496,7 @@ class Webserver(eg.PluginBase):
 
 
     def __stop__(self):
-        clnts = list(self.wsClients.iterkeys())
+        clnts = list(self.wsClients.keys())
         for clnt in clnts:
             self.wsClients[clnt].on_ws_closed()
         self.StopAllClients()
@@ -4500,7 +4539,7 @@ class Webserver(eg.PluginBase):
 
 
     def ClearValues(self):
-        tmpLst = list(self.pubVars.iterkeys())
+        tmpLst = list(self.pubVars.keys())
         for key in tmpLst:
             del self.pubVars[key]
         self.knowlClients = {}
@@ -4515,7 +4554,7 @@ class Webserver(eg.PluginBase):
 
 
     def ClearPersistentValues(self):
-        tmpLst = list(self.pubPerVars.iterkeys())
+        tmpLst = list(self.pubPerVars.keys())
         for key in tmpLst:
             del self.pubPerVars[key]
         self.pubPerClients = {}
@@ -4536,14 +4575,14 @@ class Webserver(eg.PluginBase):
     def SetValue(self, key, value):
         if key not in self.pubPerVars:
             if key not in self.pubVars or value != self.pubVars[key]:
-                self.pubVars[key] = unicode(value)
+                self.pubVars[key] = str(value)
                 self.knowlClients[key] = []
 
 
     def SetPersistentValue(self, key, value):
         if key not in self.pubVars:
             if key not in self.pubPerVars or value != self.pubPerVars[key]:
-                self.pubPerVars[key] = unicode(value)
+                self.pubPerVars[key] = str(value)
                 self.pubPerClients[key] = []
                 wx.CallAfter(self.SetDocIsDirty)
 
@@ -4556,11 +4595,11 @@ class Webserver(eg.PluginBase):
 
     def GetChangedValues(self, client):
         tmpDict = {}
-        for key, value in self.pubVars.iteritems():
+        for key, value in self.pubVars.items():
             if not client in self.knowlClients[key]:
                 tmpDict[key] = value
                 self.knowlClients[key].append(client)
-        for key, value in self.pubPerVars.iteritems():
+        for key, value in self.pubPerVars.items():
             if not client in self.pubPerClients[key]:
                 tmpDict[key] = value
                 self.pubPerClients[key].append(client)
@@ -4570,12 +4609,12 @@ class Webserver(eg.PluginBase):
     def GetAllValues(self, client = None):
         try:
             tmpDict = {}
-            for key, value in self.pubVars.iteritems():
+            for key, value in self.pubVars.items():
                 if client:
                     if not client in self.knowlClients[key]:
                         self.knowlClients[key].append(client)
                 tmpDict[key] = value
-            for key, value in self.pubPerVars.iteritems():
+            for key, value in self.pubPerVars.items():
                 if client:
                     if not client in self.pubPerClients[key]:
                         self.pubPerClients[key].append(client)
@@ -4586,20 +4625,18 @@ class Webserver(eg.PluginBase):
 
 
     def BroadcastMessage(self, message):
-        tmp = list(self.wsClients.iteritems())
+        tmp = list(self.wsClients.items())
         for key, client in tmp:
             try:
                 client.write_message(message)
-            except Exception, exc:
-                if exc.args[0] in (10053, 10054, 10060):
-                    if client in self.wsClients:
-                        del self.wsClients[client]
-                    if client in self.wsClientsTime:
-                        del self.wsClientsTime[client]
-                    eg.PrintNotice(self.text.forcDel % repr(client))
+            except Exception as exc:
+                if _errno(exc) in CONN_LOST_ERRORS:
+                    self.wsClients.pop(key, None)
+                    self.wsClientsTime.pop(key, None)
+                    eg.PrintNotice(self.text.forcDel % repr(key))
                     self.TriggerEvent(
                         self.text.wsClientDisconn,
-                        payload = [client]
+                        payload = [key]
                     )
                 else:
                     #eg.PrintTraceback() # debugging ...
@@ -4646,7 +4683,7 @@ class Webserver(eg.PluginBase):
         if methodName == "GetGlobalValue":
             if len(args):
                 try:
-                    result = unicode(handler.environment.globals[args[0]])
+                    result = str(handler.environment.globals[args[0]])
                 except:
                     pass
         elif methodName == "GetValue":
@@ -4686,12 +4723,12 @@ class Webserver(eg.PluginBase):
             try:
                 result = eval(args[0])
             except:
-                print "Webserver: ExecuteScript Error: args[0] = ", args[0]
+                print("Webserver: ExecuteScript Error: args[0] = ", args[0])
                 result = None
                 raise
         elif methodName == "TriggerEvent":
             if 'payload' in kwargs:
-                if isinstance(kwargs['payload'], (str, unicode)):
+                if isinstance(kwargs['payload'], str):
                     if kwargs['payload'] == 'client_address':
                         kwargs['payload'] = [handler.clAddr]
                 elif isinstance(kwargs['payload'], (list, tuple)):
@@ -4732,7 +4769,7 @@ class Webserver(eg.PluginBase):
         if methodName == "GetGlobalValue":
             if len(args):
                 try:
-                    result = unicode(eg.globals.__dict__[args[0]])
+                    result = str(eg.globals.__dict__[args[0]])
                 except:
                     pass
         elif methodName == "GetValue":
@@ -4769,7 +4806,7 @@ class Webserver(eg.PluginBase):
             try:
                 result = eval(args[0])
             except:
-                print "Webserver: ExecuteScript Error: args[0] = ", args[0]
+                print("Webserver: ExecuteScript Error: args[0] = ", args[0])
                 result = None
                 raise
         elif methodName == "TriggerEvent":
@@ -4835,8 +4872,8 @@ class Webserver(eg.PluginBase):
         if client in self.wsClients:
             try:
                 self.wsClients[client].write_message(message)
-            except Exception, exc:
-                if exc.args[0] in (10053, 10054, 10060):
+            except Exception as exc:
+                if _errno(exc) in CONN_LOST_ERRORS:
                     del self.wsClients[client]
                     del self.wsClientsTime[client]
                     eg.PrintNotice(self.text.forcDel % repr(client))
@@ -4860,7 +4897,7 @@ class Webserver(eg.PluginBase):
         noCert
     ):
         wsC = WebSocketClient(title, url, login, password, noCert, self)
-        if not title in self.wsServers.iterkeys():
+        if not title in iter(self.wsServers.keys()):
             self.wsServers[title] = wsC
             ct = Thread(target = wsC.start)
             ct.start()
@@ -4881,30 +4918,27 @@ class Webserver(eg.PluginBase):
 
 
     def StopAllClients(self):
-        clients = list(self.wsServers.iteritems())
+        clients = list(self.wsServers.items())
         for title, client in clients:
             client.close()
             del self.wsServers[title]
 
 
     def on_open(self, server):
-        server.conTime = eg.Utils.time.time()
+        server.conTime = time()
         self.TriggerEvent(
-            "%s.%s" % (self.text.wsServerConn, server.title),
+            f"{self.text.wsServerConn}.{server.title}",
             payload = server.title
         )
 
 
     def on_message(self, server, message):
-        try:
-            message = message.decode('utf-8')
-        except Exception as e:
-            pass
+        message = _decodeText(message)
         try:
             data = loads(message)
         except:
             self.TriggerEvent(
-                u"ServerMessage.%s" % message,
+                "ServerMessage.%s" % message,
                 payload=(server.title, message)
             )
             return
@@ -4941,7 +4975,7 @@ class Webserver(eg.PluginBase):
     def ClientSendMessage(self, title, message):
         if title in self.wsServers:
             try:
-                self.wsServers[title].send(message.encode("utf-8"))
+                self.wsServers[title].send(message)
             except:
                 eg.PrintError(self.text.sendFail % title)
         else:
@@ -5024,12 +5058,12 @@ class Webserver(eg.PluginBase):
             panel.StaticText(text.keyfile + ":")
         )
         eg.EqualizeWidths(labels)
-        labels[8].SetToolTipString(text.sslTool)
-        labels[9].SetToolTipString(text.sslTool)
+        labels[8].SetToolTip(text.sslTool)
+        labels[9].SetToolTip(text.sslTool)
         noAutWsCtrl = wx.CheckBox(panel, -1, self.text.noAutWs)
         noAutWsCtrl.SetValue(noAutWs)
 
-        sizer = wx.FlexGridSizer(5, 2, 5, 5)
+        sizer = wx.FlexGridSizer(0, 2, 5, 5)
         sizer.AddGrowableCol(1)
         sizer.Add(labels[0], 0, ACV)
         sizer.Add(portCtrl)
@@ -5046,7 +5080,7 @@ class Webserver(eg.PluginBase):
         staticBoxSizer.Add(sizer, 0, wx.LEFT|wx.RIGHT|wx.BOTTOM|wx.EXPAND, 5)
         panel.sizer.Add(staticBoxSizer, 0, wx.EXPAND)
 
-        sizer = wx.FlexGridSizer(3, 2, 5, 5)
+        sizer = wx.FlexGridSizer(0, 2, 5, 5)
         sizer.Add(labels[3], 0, ACV)
         sizer.Add(authRealmCtrl)
         sizer.Add(labels[4], 0, ACV)
@@ -5059,7 +5093,7 @@ class Webserver(eg.PluginBase):
         staticBoxSizer.Add(noAutWsCtrl,0,wx.LEFT|wx.TOP|wx.BOTTOM,5)
         panel.sizer.Add(staticBoxSizer, 0, wx.EXPAND|wx.TOP, 10)
 
-        sizer = wx.FlexGridSizer(3, 2, 5, 5)
+        sizer = wx.FlexGridSizer(0, 2, 5, 5)
         sizer.Add(labels[6], 0, ACV)
         sizer.Add(listSplitterCtrl)
         sizer.Add(labels[7], 0, ACV)
@@ -5175,7 +5209,7 @@ class ConfigureTargetsDialog(eg.Dialog):
         self.listCtrl.Bind(wx.EVT_LIST_ITEM_DESELECTED, self.OnDeselectItem)
         self.listCtrl.InsertColumn(0, "Target")
         for i in range(10):
-            self.listCtrl.InsertStringItem(i, "Test %d" % i)
+            self.listCtrl.InsertItem(i, "Test %d" % i)
 
         addButton = self.Button("Add")
         editButton = self.Button("Edit")
@@ -5248,7 +5282,7 @@ class StartClient(eg.ActionBase):
 
 
         titleCtrl = wx.TextCtrl(panel,-1,title)
-        titleCtrl.SetToolTipString(text.uniq)
+        titleCtrl.SetToolTip(text.uniq)
         titleSizer = wx.StaticBoxSizer(
             wx.StaticBox(panel, -1, pext.serverTitle),
             wx.HORIZONTAL
@@ -5371,7 +5405,7 @@ class ClSendMessage(eg.ActionBase):
 
 
     def GetLabel(self, title, message, pars, cond):
-        return "%s: %s: %s" % (self.name, title, message[:24])
+        return f"{self.name}: {title}: {message[:24]}"
 
 
     def Configure(
@@ -5461,7 +5495,7 @@ class ClSendValue(eg.ActionBase):
 
 
     def GetLabel(self, title, varnames, cond):
-        return "%s: %s: %s" % (self.name, title, varnames)
+        return f"{self.name}: {title}: {varnames}"
 
 
     def Configure(
@@ -5594,7 +5628,7 @@ class ClSendData(eg.ActionBase):
 
 
     def GetLabel(self, title, dataName, data2send, cond):
-        return "%s: %s: %s" % (self.name, title, dataName)
+        return f"{self.name}: {title}: {dataName}"
 
 
     def Configure(
@@ -5729,7 +5763,7 @@ class ClSendCommand(eg.ActionBase):
         othArgs,
         kwArgs
     ):
-        return "%s: %s: %s" % (
+        return "{}: {}: {}".format(
             self.name,
             title,
             cmdName
@@ -5776,7 +5810,7 @@ class ClSendCommand(eg.ActionBase):
         arg3Ctrl = wx.TextCtrl(panel, -1, arg3)
         othCtrl = wx.TextCtrl(panel, -1, othArgs)
         kwCtrl = wx.TextCtrl(panel, -1, kwArgs)
-        mainSizer = wx.FlexGridSizer(7, 2, 2, 10)
+        mainSizer = wx.FlexGridSizer(0, 2, 2, 10)
         mainSizer.AddGrowableCol(1)
         mainSizer.Add(nameLabel, 0, ACV)
         mainSizer.Add(nameCtrl,0,wx.EXPAND)
@@ -5876,7 +5910,7 @@ class ClSendUniversal(eg.ActionBase):
         othArgs,
         kwArgs
     ):
-        return "%s: %s: %s" % (self.name, title, method)
+        return f"{self.name}: {title}: {method}"
 
 
     def Configure(
@@ -5916,7 +5950,7 @@ class ClSendUniversal(eg.ActionBase):
         condCtrl = wx.TextCtrl(panel, -1, cond)
         othCtrl = wx.TextCtrl(panel, -1, othArgs)
         kwCtrl = wx.TextCtrl(panel, -1, kwArgs)
-        mainSizer = wx.FlexGridSizer(5, 2, 8, 10)
+        mainSizer = wx.FlexGridSizer(0, 2, 8, 10)
         mainSizer.AddGrowableCol(1)
         mainSizer.Add(methodLabel, 0, ACV)
         mainSizer.Add(methodCtrl,0,wx.EXPAND)
@@ -6037,7 +6071,7 @@ class JumpIf(eg.ActionBase):
         var,
         val
     ):
-        cond = '%s %s "%s"' % (var, self.text.choices[kind], val)
+        cond = f'{var} {self.text.choices[kind]} "{val}"'
         labels = self.text.treeLabels
         target = link.target if link is not None else None
         target2 = link2.target if link2 is not None else None
@@ -6067,9 +6101,9 @@ class JumpIf(eg.ActionBase):
         lbl2 = wx.StaticText(panel, -1, self.text.text2)
         lbl4 = wx.StaticText(panel, -1, self.text.text4)
         ctrl1 = wx.TextCtrl(panel, -1, var)
-        ctrl1.SetToolTipString(text.tooltip1)
+        ctrl1.SetToolTip(text.tooltip1)
         ctrl2 = wx.TextCtrl(panel, -1, val)
-        ctrl2.SetToolTipString(text.tooltip2)
+        ctrl2.SetToolTip(text.tooltip2)
         kindCtrl = panel.Choice(kind, choices=self.text.choices)
         linkCtrl = panel.MacroSelectButton(
             eg.text.General.choose,
@@ -6077,8 +6111,8 @@ class JumpIf(eg.ActionBase):
             text.mesg2,
             link
         )
-        linkCtrl.textBox.textCtrl.SetToolTipString(text.mesg2)
-        linkCtrl.button.SetToolTipString(text.mesg2)
+        linkCtrl.textBox.textCtrl.SetToolTip(text.mesg2)
+        linkCtrl.button.SetToolTip(text.mesg2)
         gosubCtrl = panel.CheckBox(gosub, text.text3)
         linkCtrl2 = panel.MacroSelectButton(
             eg.text.General.choose,
@@ -6086,11 +6120,11 @@ class JumpIf(eg.ActionBase):
             text.mesg3,
             link2
         )
-        linkCtrl2.textBox.textCtrl.SetToolTipString(text.mesg3)
-        linkCtrl2.button.SetToolTipString(text.mesg3)
+        linkCtrl2.textBox.textCtrl.SetToolTip(text.mesg3)
+        linkCtrl2.button.SetToolTip(text.mesg3)
         gosubCtrl2 = panel.CheckBox(gosub2, text.text3)
         eg.EqualizeWidths((lbl1,lbl2,lbl4))
-        topSizer = wx.FlexGridSizer(1, 4, 15, 5)
+        topSizer = wx.FlexGridSizer(0, 4, 15, 5)
         topSizer.AddGrowableCol(1)
         topSizer.AddGrowableCol(3)
         topSizer.Add(lbl1, 0, wx.ALIGN_CENTER_VERTICAL)
@@ -6098,7 +6132,7 @@ class JumpIf(eg.ActionBase):
         topSizer.Add(kindCtrl, 0, wx.EXPAND)
         topSizer.Add(ctrl2, 0, wx.EXPAND)
 
-        sizer = wx.FlexGridSizer(4, 2, 3, 5)
+        sizer = wx.FlexGridSizer(0, 2, 3, 5)
         sizer.AddGrowableCol(1)
         sizer.Add(lbl2, 0, wx.ALIGN_CENTER_VERTICAL)
         sizer.Add(linkCtrl, 1, wx.EXPAND)

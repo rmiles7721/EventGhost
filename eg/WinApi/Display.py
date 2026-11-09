@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,7 +16,7 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 # Local imports
-from Dynamic import (
+from .Dynamic import (
     CDS_NORESET, CDS_SET_PRIMARY, CDS_UPDATEREGISTRY, ChangeDisplaySettingsEx,
     DEVMODE, DISPLAY_DEVICE, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP,
     DISPLAY_DEVICE_MIRRORING_DRIVER, DISPLAY_DEVICE_PRIMARY_DEVICE,
@@ -26,7 +25,7 @@ from Dynamic import (
     EnumDisplayDevices, EnumDisplaySettingsEx, pointer, sizeof,
 )
 
-class Display(object):
+class Display:
     def __init__(self, iDevNum, displayDevice):
         self.iDevNum = iDevNum
         self.deviceName = displayDevice.DeviceName
@@ -198,4 +197,4 @@ def SetDisplayModes(*args):
     ChangeDisplaySettingsEx(None, None, 0, 0, 0)
 
 if __name__ == "__main__":
-    print GetDisplayModes()
+    print(GetDisplayModes())

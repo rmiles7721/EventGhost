@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 version="0.1.6"
 
 # plugins/ScreamerRadio/__init__.py
@@ -122,9 +120,9 @@ SC_RESTORE    = 61728
 
 def FindWindowFunction(key,case,match):
     return eg.WindowMatcher(
-                u'screamer.exe',
+                'screamer.exe',
                 None,
-                u'#32770',
+                '#32770',
                 key,
                 case,
                 match,
@@ -224,9 +222,9 @@ class ScreamerRadio(eg.PluginClass):
         self.path2 = path2
         xmltoparse = ScreamerPath+'\\screamer.xml'
         self.dh = my_xml_handler1()
-        sax.parse(xmltoparse.encode(eg.systemEncoding), self.dh)
+        sax.parse(xmltoparse, self.dh)
         xmltoparse = self.dh.document['LanguageFile']
-        sax.parse(xmltoparse.encode(eg.systemEncoding), self.dh)
+        sax.parse(xmltoparse, self.dh)
 
     def Configure(self, ScreamerPath=None, path2 = None):
         panel = eg.ConfigPanel(self)
@@ -360,6 +358,7 @@ class Run(eg.ActionClass):
         alt_ret = "No autostart"
 
     def __call__(self, play=False, fav = 1):
+        fav = int(fav)
         flag = self.plugin.Execute('screamer.exe',self.plugin.ScreamerPath)
         if self.plugin.path2:
             self.plugin.Execute('Start_SR_Events.exe',self.plugin.path2)
@@ -379,7 +378,7 @@ class Run(eg.ActionClass):
                         ScreamerPath = self.plugin.ScreamerPath
                         xmltoparse = ScreamerPath+'\\favorites.xml'
                         self.dh2 = my_xml_handler2()
-                        sax.parse(xmltoparse.encode(eg.systemEncoding), self.dh2)
+                        sax.parse(xmltoparse, self.dh2)
                         if fav <= len(self.plugin.favList):
                             self.plugin.fav_num=fav-1
                             PostMessage(hwnds[0], WM_COMMAND, 9216+fav, 0)
@@ -456,7 +455,7 @@ class Close(eg.ActionClass):
 class PlayStop(eg.ActionClass):
     def __call__(self):
         key = self.plugin.dh.document['NotPlaying']
-        FindWindow = FindWindowFunction(key,u'Static',1)
+        FindWindow = FindWindowFunction(key,'Static',1)
         hwnds = FindWindow()
         if len(hwnds) > 0: #Not playing
             key = eval("self.plugin.dh.document[self.value[0]]")
@@ -464,7 +463,7 @@ class PlayStop(eg.ActionClass):
         else:              #Playing
             key = eval("self.plugin.dh.document[self.value[1]]")
             ret = "0"
-        FindWindow = FindWindowFunction(key,u'Button',1)
+        FindWindow = FindWindowFunction(key,'Button',1)
         hwnds = FindWindow()
         if len(hwnds) != 0:
             SendMessageTimeout(hwnds[0], BM_CLICK, 0, 0)
@@ -478,13 +477,13 @@ class PlayStop(eg.ActionClass):
 class OtherActions(eg.ActionClass):
     def __call__(self):
         key = eval("self.plugin.dh.document[self.value[0]]")
-        FindWindow = FindWindowFunction(key,u'Button',1)
+        FindWindow = FindWindowFunction(key,'Button',1)
         hwnds = FindWindow()
         if self.value[1] != "": #for toggle actions
             ret = "0"
             if len(hwnds) == 0:
                 key = eval("self.plugin.dh.document[self.value[1]]")
-                FindWindow = FindWindowFunction(key,u'Button',1)
+                FindWindow = FindWindowFunction(key,'Button',1)
                 hwnds = FindWindow()
                 ret = "1"
         else:
@@ -499,7 +498,7 @@ class OtherActions(eg.ActionClass):
 #===============================================================================
 class VolumeUpDown(eg.ActionClass):
     def __call__(self):
-        FindWindow = FindWindowFunction(u'Slider1',u'msctls_trackbar32',1)
+        FindWindow = FindWindowFunction('Slider1','msctls_trackbar32',1)
         hwnds = FindWindow()
         if len(hwnds) != 0:
             volume=SendMessageTimeout(hwnds[0], TBM_GETPOS, 0, 0)
@@ -519,13 +518,13 @@ class SetVolume(eg.ActionClass):
         label="Set volume (0-100%):"
 
     def __call__(self,volume):
-        FindWindow = FindWindowFunction(u'Slider1',u'msctls_trackbar32',1)
+        FindWindow = FindWindowFunction('Slider1','msctls_trackbar32',1)
         hwnds = FindWindow()
         if len(hwnds) != 0:
             vol=SendMessageTimeout(hwnds[0], TBM_GETPOS, 0, 0)
-            step = -20+vol+volume/5
-            if step<>0:
-                key = u'{Up}' if step>0 else u'{Down}'
+            step = int(-20+vol+volume//5)
+            if step!=0:
+                key = '{Up}' if step>0 else '{Down}'
                 for n in range(abs(step)):
                     eg.SendKeys(hwnds[0], key, False)
         else:
@@ -555,7 +554,7 @@ class SetVolume(eg.ActionClass):
 #===============================================================================
 class GetVolume(eg.ActionClass):
     def __call__(self):
-        FindWindow = FindWindowFunction(u'Slider1',u'msctls_trackbar32',1)
+        FindWindow = FindWindowFunction('Slider1','msctls_trackbar32',1)
         hwnds = FindWindow()
         if len(hwnds) != 0:
             return 100-5*SendMessageTimeout(hwnds[0], TBM_GETPOS, 0, 0)
@@ -570,12 +569,13 @@ class SelectFav(eg.ActionClass):
         label="Select favorite:"
         over = "Too large number (%s > %s) !"
     def __call__(self,fav=1):
+        fav = int(fav)
         hwnds = Handle()
         if len(hwnds) > 0:
             ScreamerPath = self.plugin.ScreamerPath
             xmltoparse = ScreamerPath+'\\favorites.xml'
             self.dh2 = my_xml_handler2()
-            sax.parse(xmltoparse.encode(eg.systemEncoding), self.dh2)
+            sax.parse(xmltoparse, self.dh2)
             if fav <= len(self.plugin.favList):
                 self.plugin.fav_num=fav-1
                 PostMessage(hwnds[0], WM_COMMAND, 9216+fav, 0)
@@ -616,7 +616,7 @@ class NextPrevFav(eg.ActionClass):
             ScreamerPath = self.plugin.ScreamerPath
             xmltoparse = ScreamerPath+'\\favorites.xml'
             self.dh2 = my_xml_handler2()
-            sax.parse(xmltoparse.encode(eg.systemEncoding), self.dh2)
+            sax.parse(xmltoparse, self.dh2)
             if eval(self.value[2]):
                 self.plugin.fav_num += self.value[0]
             else:
@@ -682,7 +682,7 @@ class ShowMenu(eg.ActionClass):
             colourDlg.SetTitle(self.name)
             if colourDlg.ShowModal() == wx.ID_OK:
                 colourData = colourDlg.GetColourData()
-                colour=colourData.GetColour().Get()
+                colour=colourData.GetColour().Get(False)
                 self.SetValue(colour)
                 listBoxCtrl = event.GetEventObject().GetParent().GetSizer().\
                     GetChildren()[0].GetSizer(). GetChildren()[1].GetWindow()
@@ -695,7 +695,7 @@ class ShowMenu(eg.ActionClass):
                     listBoxCtrl.Refresh()
                 event.Skip()
             eg.config.colourPickerCustomColours = [
-                colourData.GetCustomColour(n).Get() for n in range(16)
+                colourData.GetCustomColour(n).Get(False) for n in range(16)
             ]
             colourDlg.Destroy()
 
@@ -707,7 +707,7 @@ class ShowMenu(eg.ActionClass):
         def SetValue(self, value):
             self.value = value
             w, h = self.GetSize()
-            image = wx.EmptyImage(w-10, h-10)
+            image = wx.Image(w-10, h-10)
             image.SetRGBRect((1, 1, w-12, h-12), *value)
             self.SetBitmapLabel(image.ConvertToBitmap())
 
@@ -743,11 +743,11 @@ class ShowMenu(eg.ActionClass):
         def OnButton(self, event):
             data = wx.FontData()
             if self.fontInfo is not None:
-                font = wx.FontFromNativeInfoString(self.fontInfo)
+                font = wx.Font(self.fontInfo)
                 data.SetInitialFont(font)
             else:
                 data.SetInitialFont(
-                    wx.SystemSettings_GetFont(wx.SYS_ANSI_VAR_FONT )
+                    wx.SystemSettings.GetFont(wx.SYS_ANSI_VAR_FONT )
                 )
             dlg = wx.FontDialog(self.window, data)
             if dlg.ShowModal() == wx.ID_OK:
@@ -800,7 +800,7 @@ class ShowMenu(eg.ActionClass):
         ScreamerPath = self.plugin.ScreamerPath
         xmltoparse = ScreamerPath+'\\favorites.xml'
         self.dh2 = my_xml_handler2()
-        sax.parse(xmltoparse.encode(eg.systemEncoding), self.dh2)
+        sax.parse(xmltoparse, self.dh2)
         choices = self.plugin.favList
 
         self.plugin.menuDlg = wx.Frame(
@@ -818,12 +818,12 @@ class ShowMenu(eg.ActionClass):
             font.SetPointSize(36)
             fontInfo = font.GetNativeFontInfoDesc()
         else:
-            font = wx.FontFromNativeInfoString(fontInfo)
+            font = wx.Font(fontInfo)
         favChoiceCtrl.SetFont(font)
         # menu height calculation:
         h=favChoiceCtrl.GetCharHeight()
         height0 = len(choices)*h+5
-        height1 = h*((GetSystemMetrics (1)-20)/h)+5
+        height1 = h*((GetSystemMetrics (1)-20)//h)+5
         height = min(height0,height1)
         # menu width calculation:
         width_lst=[]
@@ -834,7 +834,7 @@ class ShowMenu(eg.ActionClass):
             width += 20 #for vertical scrollbar
         width = min((width,GetSystemMetrics (0)-50))
         self.plugin.menuDlg.SetSize((width+6,height+6))
-        favChoiceCtrl.SetDimensions(2,2,width,height,wx.SIZE_AUTO)
+        favChoiceCtrl.SetSize(2,2,width,height,wx.SIZE_AUTO)
         mainSizer =wx.BoxSizer(wx.VERTICAL)
         self.plugin.menuDlg.SetSizer(mainSizer)
         favChoiceCtrl.SetSelection(self.plugin.fav_num)
@@ -869,9 +869,12 @@ class ShowMenu(eg.ActionClass):
 
         def run(self):
             sleep(5)
+            wx.CallAfter(self.CloseDlg)
+
+        def CloseDlg(self):
             try:
                 self.dlg.Close() #
-            except:
+            except Exception:
                 pass
 
 #===============================================================================
@@ -895,7 +898,7 @@ class ShowMenu(eg.ActionClass):
         ScreamerPath = self.plugin.ScreamerPath
         xmltoparse = ScreamerPath+'\\favorites.xml'
         self.dh2 = my_xml_handler2()
-        sax.parse(xmltoparse.encode(eg.systemEncoding), self.dh2)
+        sax.parse(xmltoparse, self.dh2)
         choices = self.plugin.favList
         self.fore = fore
         self.back = back
@@ -920,7 +923,7 @@ class ShowMenu(eg.ActionClass):
             font.SetPointSize(36)
             fontInfo = font.GetNativeFontInfoDesc()
         else:
-            font = wx.FontFromNativeInfoString(fontInfo)
+            font = wx.Font(fontInfo)
         for n in range(10,20):
             font.SetPointSize(n)
             listBoxCtrl.SetFont(font)
@@ -946,7 +949,7 @@ class ShowMenu(eg.ActionClass):
             self.text.background
         )
 
-        bottomSizer = wx.FlexGridSizer(3,3,hgap=0,vgap=3)
+        bottomSizer = wx.FlexGridSizer(rows=0, cols=3, vgap=3, hgap=0)
         bottomSizer.Add((140,10))
         bottomSizer.Add((140,10))
         bottomSizer.Add((140,10))
@@ -1028,8 +1031,8 @@ Actions = (
     (OtherActions,"MuteOff","Mute on","Mute on.",("MuteOff","")),
     (OtherActions,"MuteOn","Mute off","Mute off.",("MuteOn","")),
     (OtherActions,"MuteOnOff","Mute On/Off","Mute On/Off.",("MuteOn","MuteOff")),
-    (VolumeUpDown,"VolumeUp","Volume up","Volume up.", ('volume > 0',u'{Up}',1,-1)),
-    (VolumeUpDown,"VolumeDown","Volume down","Volume down.", ('volume < 20',u'{Down}',19,1)),
+    (VolumeUpDown,"VolumeUp","Volume up","Volume up.", ('volume > 0','{Up}',1,-1)),
+    (VolumeUpDown,"VolumeDown","Volume down","Volume down.", ('volume < 20','{Down}',19,1)),
     (SetVolume,"SetVolume","Set volume","Set volume.", None),
     (GetVolume,"GetVolume","Get volume","Get volume.", None),
     ( eg.ActionGroup, 'Favorites', 'Favorites', 'Favorites',(

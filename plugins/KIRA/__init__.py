@@ -139,8 +139,8 @@ class KIRA(eg.PluginClass):
         if (self.svr):
             try:
                 self.server = Server(self.port, self)
-            except socket.error, exc:
-                raise self.Exception(exc[1])
+            except OSError as exc:
+                raise self.Exception(exc.strerror or str(exc))
         else:
             self.server = None
 
@@ -204,8 +204,9 @@ class KIRA(eg.PluginClass):
             )
 
     def Send(self, mesg):
+        mesg = mesg.encode("latin-1")
         if (self.server):
-            self.server.sendto(mesg, (self.host, self.port))
+            self.server.socket.sendto(mesg, (self.host, self.port))
         else:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -282,7 +283,7 @@ class Server(asyncore.dispatcher):
         self.handler = handler
         asyncore.dispatcher.__init__(self)
         self.create_socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.bind(('', port))
         self.add_channel()
         eg.RestartAsyncore()
@@ -290,6 +291,7 @@ class Server(asyncore.dispatcher):
     def handle_read(self):
         try:
             rawdata, client_addr = self.socket.recvfrom(1024)
+            rawdata = rawdata.decode("latin-1")
 
             codes = rawdata.split()
             if (codes[0] == 'K'):
@@ -314,7 +316,7 @@ class Server(asyncore.dispatcher):
                         codes[len(codes) - 1] == '2000'
                     ):
                         self.socket.sendto(
-                            'ACK',
+                            b'ACK',
                             (client_addr[0], client_addr[1])
                         )
                         self.handler.irDecoder.Decode(data, len(data))
@@ -323,7 +325,7 @@ class Server(asyncore.dispatcher):
                     else:
                         raise self.handler.Exception()
                 except:
-                    print 'Malformed incoming IR code'
+                    print('Malformed incoming IR code')
 
             elif (codes[0] == 'ACK'):
                 print(
@@ -331,11 +333,11 @@ class Server(asyncore.dispatcher):
                     '.Acknowledgement'
                 )
 
-        except socket.timeout:
+        except TimeoutError:
             pass
 
-        except socket.error, (errno, strerror):
-            if (errno == 10054):
+        except OSError as exc:
+            if exc.winerror == 10054 or exc.errno == 10054:
                 # this happens when we transmit from the server socket
                 pass
             else:

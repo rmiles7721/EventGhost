@@ -29,7 +29,7 @@ class Text:
 
 class OnkyoISCP(eg.PluginBase):
     text       = Text
-    header     = 'ISCP'
+    header     = b'ISCP'
     headersize = 16
     version    = 1
     unittype   = 1 # receiver
@@ -52,7 +52,7 @@ class OnkyoISCP(eg.PluginBase):
     def Receive(self):
         while not self.stopThreadEvent.is_set():
             try:
-                ready = select.select([self.socket], [], [])
+                ready = select.select([self.socket], [], [], 1.0)
                 # the first element of the returned list is a list of readable sockets
                 if ready[0]:
                     # 1024 bytes should be enough for every received event
@@ -76,7 +76,9 @@ class OnkyoISCP(eg.PluginBase):
                     #print "Version: " + str(version)
 
                     # message ends in EOL CR LF, is three chars shorter than data size
-                    message = reply[headersize:headersize+datasize].rstrip('\x1a\r\n')
+                    message = reply[headersize:headersize+datasize].rstrip(
+                        b'\x1a\r\n'
+                    ).decode('utf-8', 'replace')
                     #print "Message: " + message
                     messagesize = len(message)
 
@@ -103,7 +105,7 @@ class OnkyoISCP(eg.PluginBase):
         except Exception as e:
             self.PrintError("OnkyoISCP: Failed to connect to " + ip + ":" + str(port) + ": " + str(e))
         else:
-            print "Connected to " + ip + ":" + str(port)
+            print("Connected to " + ip + ":" + str(port))
         self.stopThreadEvent = Event()
         thread = Thread(
             target = self.Receive,
@@ -115,7 +117,7 @@ class OnkyoISCP(eg.PluginBase):
         text = self.text
         panel = eg.ConfigPanel()
         wx_ip = panel.TextCtrl(ip)
-        wx_port = panel.SpinIntCtrl(port, max=65535)
+        wx_port = panel.SpinIntCtrl(int(port), max=65535)
         wx_timeout = panel.TextCtrl(timeout)
 
         st_ip = panel.StaticText(text.ip)
@@ -142,7 +144,9 @@ class OnkyoISCP(eg.PluginBase):
 class SendCommand(eg.ActionBase):
 
     def __call__(self, Command):
-        message = '!' + str(self.plugin.unittype) + Command + '\x0d'
+        message = (
+            '!' + str(self.plugin.unittype) + Command + '\r'
+        ).encode('utf-8')
         # unlike specified the datasize needs to include the headersize
         # to make it work for some models (Integra DHC-9.9)
         # while others (Onkyo PR-SC5507) work fine without it
@@ -157,8 +161,8 @@ class SendCommand(eg.ActionBase):
         try:
             self.plugin.socket.sendall(line)
             sleep(0.1)
-        except socket.error, msg:
-            self.PrintError("OnkyoISCP: Error sending command, retrying: " + msg)
+        except OSError as msg:
+            self.PrintError("OnkyoISCP: Error sending command, retrying: " + str(msg))
             # try to reopen the socket on error
             # happens if no commands are sent for a long time
             # and the tcp connection got closed because
@@ -166,8 +170,8 @@ class SendCommand(eg.ActionBase):
             self.plugin.Connect()
             try:
                 self.plugin.socket.sendall(line)
-            except socket.error, msg:
-                self.PrintError("OnkyoISCP: Error sending command: " + msg)
+            except OSError as msg:
+                self.PrintError("OnkyoISCP: Error sending command: " + str(msg))
 
     def Configure(self, Command=""):
         panel = eg.ConfigPanel()

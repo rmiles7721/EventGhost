@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -37,7 +36,7 @@ import colorsys
 from math import sqrt, sin, cos
 import math
 from threading import Timer
-import cStringIO
+import io
 from base64 import b64decode
 from eg.WinApi.Utils import GetMonitorDimensions, BringHwndToFront
 
@@ -87,7 +86,7 @@ FOCUS_PATTERN = b64decode(
     "7wDEgFt9VLehNwAAAABJRU5ErkJggg=="
 )
 
-FOCUS_IMAGE = wx.ImageFromStream(cStringIO.StringIO(FOCUS_PATTERN))
+FOCUS_IMAGE = wx.Image(io.BytesIO(FOCUS_PATTERN))
 
 ASPECT_RATIOS = [
     # aspectRatio, isCCIR601
@@ -100,7 +99,7 @@ ASPECT_RATIOS = [
 
 
 def AddColon(txt):
-    return "%s%s" % (txt, ":")
+    return "{}{}".format(txt, ":")
 
 class DrawingFrame(wx.Frame):
 
@@ -133,14 +132,14 @@ class DrawingFrame(wx.Frame):
     def SetDrawing(self, drawFunc, args):
         self.drawing = drawFunc
         d = GetMonitorDimensions()[self.displayNum]
-        self.SetDimensions(d.x, d.y, d.width, d.height)
-        self._buffer = wx.EmptyBitmap(d.width, d.height)
+        self.SetSize(d.x, d.y, d.width, d.height)
+        self._buffer = wx.Bitmap(d.width, d.height)
         dc = wx.BufferedDC(wx.ClientDC(self), self._buffer)
         self.drawing(dc, *args)
         #self.Refresh(eraseBackground=False)
         wx.Frame.Show(self, True)
         BringHwndToFront(self.GetHandle(), False)
-        self.SetCursor(wx.StockCursor(wx.CURSOR_BLANK))
+        self.SetCursor(wx.Cursor(wx.CURSOR_BLANK))
 
 
     def LeftDblClick(self, event):
@@ -157,7 +156,7 @@ class DrawingFrame(wx.Frame):
 
 
     def HideCursor(self):
-        wx.CallAfter(self.SetCursor, wx.StockCursor(wx.CURSOR_BLANK))
+        wx.CallAfter(self.SetCursor, wx.Cursor(wx.CURSOR_BLANK))
 
 
 
@@ -196,7 +195,7 @@ class TestPatternAction(eg.ActionBase):
 
 
     def Draw(self, *args):
-        raise NotImplemented
+        raise NotImplementedError
 
 
     def GetLabel(self, *dummyArgs):
@@ -236,12 +235,12 @@ class Focus(TestPatternAction):
     ):
         image = FOCUS_IMAGE.Copy()
         image.ConvertToMono(255, 255, 255)
-        bmp = wx.BitmapFromImage(image, 1)
+        bmp = wx.Bitmap(image, 1)
         bmpWidth, bmpHeight = bmp.GetSize()
         #bmp.SetMask(None)
 
         mdc = wx.MemoryDC()
-        bmp2 = wx.EmptyBitmap(bmpWidth, bmpHeight, 1)
+        bmp2 = wx.Bitmap(bmpWidth, bmpHeight, 1)
         mdc.SelectObject(bmp2)
         mdc.SetTextForeground((255, 255, 255))
         mdc.SetTextBackground((0, 0, 0))
@@ -251,9 +250,9 @@ class Focus(TestPatternAction):
 
         dc.SetTextForeground(backgroundColour)
         dc.SetTextBackground(foregroundColour)
-        w, h = dc.GetSizeTuple()
-        startX = (bmpWidth - (w % bmpWidth)) / 2
-        startY = (bmpHeight - (h % bmpHeight)) / 2
+        w, h = dc.GetSize()
+        startX = (bmpWidth - (w % bmpWidth)) // 2
+        startY = (bmpHeight - (h % bmpHeight)) // 2
         for x in range(-startX, w, bmpWidth):
             for y in range(-startY, h, bmpHeight):
                 dc.DrawBitmap(bmp, x, y, False)
@@ -304,10 +303,10 @@ class IreWindow(TestPatternAction):
         dc.SetBrush(wx.Brush(foregroundColour))
         dc.SetPen(wx.Pen(foregroundColour, 1))
         dc.SetBrush(wx.Brush(foregroundColour))
-        w, h = dc.GetSizeTuple()
-        area = (w * h) * coverage / 100
-        width = height = sqrt(area)
-        dc.DrawRectangle((w - width) / 2, (h - height) / 2, width, height)
+        w, h = dc.GetSize()
+        area = (w * h) * coverage // 100
+        width = height = int(sqrt(area))
+        dc.DrawRectangle((w - width) // 2, (h - height) // 2, width, height)
 
 
     def Configure(
@@ -362,7 +361,7 @@ class Checkerboard(TestPatternAction):
         dc.Clear()
         dc.SetPen(wx.Pen(foregroundColour, 1))
         dc.SetBrush(wx.Brush(foregroundColour))
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
         width = 1.0 * w / hCount
         height = 1.0 * h / vCount
         for x in range(0, hCount):
@@ -430,7 +429,7 @@ class Grid(TestPatternAction):
         dc.Clear()
         dc.SetPen(wx.Pen(foregroundColour, 1))
         dc.SetBrush(wx.Brush(foregroundColour))
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
         width = 1.0 * w / hCount
         height = 1.0 * h / vCount
         for i in range(1, hCount):
@@ -509,7 +508,7 @@ class Dots(TestPatternAction):
             d = diameter + 2
         gc.SetPen(wx.Pen(backgroundColour, 0))
         gc.SetBrush(wx.Brush(foregroundColour))
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
         if hCount == 1:
             xOffset = (w - diameter) / 2.0  - 1
             width = 0
@@ -525,7 +524,17 @@ class Dots(TestPatternAction):
 
         for y in range(vCount):
             for x in range(hCount):
-                gc.DrawEllipse(x * width + xOffset, y * height + yOffset, d, d)
+                if gc is dc:
+                    gc.DrawEllipse(
+                        int(x * width + xOffset),
+                        int(y * height + yOffset),
+                        int(d),
+                        int(d)
+                    )
+                else:
+                    gc.DrawEllipse(
+                        x * width + xOffset, y * height + yOffset, d, d
+                    )
 
 
     def Configure(
@@ -575,14 +584,14 @@ class ZonePlate(TestPatternAction):
 
     def Draw(self, dc, scale=128):
         dc.Clear()
-        width, height = dc.GetSizeTuple()
+        width, height = dc.GetSize()
         sineTab = [
             int(127.5 * sin(math.pi * (i - 127.5) / 127.5) + 127.5)
             for i in range(256)
         ]
-        cx = width / 2
-        cy = height / 2
-        bmp = wx.EmptyBitmap(width, height, 24)
+        cx = width // 2
+        cy = height // 2
+        bmp = wx.Bitmap(width, height, 24)
         pixelData = wx.NativePixelData(bmp)
         pixels = pixelData.GetPixels()
         y = -cy
@@ -624,7 +633,7 @@ class Lines(TestPatternAction):
         dc.Clear()
         dc.SetPen(wx.Pen(foregroundColour, lineSize))
         dc.SetBrush(wx.Brush(foregroundColour))
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
         if orientation == 0:
             for y in range(0, h, lineSize * 2):
                 dc.DrawLine(0, y, w, y)
@@ -680,21 +689,21 @@ class Bars(TestPatternAction):
         orientation=0,
         makeDoubleBars=False,
         showNumbers=True,
-        fontStr=u'0;-19;0;0;0;400;0;0;0;0;3;2;1;34;Arial',
+        fontStr='0;-19;0;0;0;400;0;0;0;0;3;2;1;34;Arial',
     ):
         dc.SetBackground(wx.Brush(firstColour))
         dc.Clear()
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
         if orientation == 0:
             barSize = int(w * 1.0 / barCount)
         else:
             barSize = int(h * 1.0 / barCount)
         r1, g1, b1 = firstColour
         r2, g2, b2 = lastColour
-        dc.SetFont(wx.FontFromNativeInfoString(fontStr))
+        dc.SetFont(wx.Font(fontStr))
         if makeDoubleBars:
-            w1 = w / 2
-            h1 = h / 2
+            w1 = w // 2
+            h1 = h // 2
         else:
             w1 = w
             h1 = h
@@ -703,30 +712,31 @@ class Bars(TestPatternAction):
             r = r1 + (1.0 * (r2 - r1) / (barCount - 1)) * n1
             g = g1 + (1.0 * (g2 - g1) / (barCount - 1)) * n1
             b = b1 + (1.0 * (b2 - b1) / (barCount - 1)) * n1
-            dc.SetPen(wx.Pen((r, g, b), 1))
-            dc.SetBrush(wx.Brush((r, g, b)))
+            colour = wx.Colour(int(r), int(g), int(b))
+            dc.SetPen(wx.Pen(colour, 1))
+            dc.SetBrush(wx.Brush(colour))
             numberStr = str(n1 + 1)
             tw, th = dc.GetTextExtent(numberStr)
             if orientation == 0:
                 dc.DrawRectangle(n1 * barSize, 0, barSize, h1)
                 if makeDoubleBars:
                     dc.DrawRectangle(n2 * barSize, h1, barSize, h)
-                    ty1 = h / 2 * 0.95 - th
-                    ty2 = h / 2 * 1.05
+                    ty1 = int(h // 2 * 0.95 - th)
+                    ty2 = int(h // 2 * 1.05)
                 else:
-                    ty1 = (h * 0.66 - th)
-                tx1 = n1 * barSize + ((barSize - tw) / 2)
-                tx2 = n2 * barSize + ((barSize - tw) / 2)
+                    ty1 = int(h * 0.66 - th)
+                tx1 = n1 * barSize + ((barSize - tw) // 2)
+                tx2 = n2 * barSize + ((barSize - tw) // 2)
             else:
                 dc.DrawRectangle(0, n1 * barSize, w1, barSize)
                 if makeDoubleBars:
                     dc.DrawRectangle(w1, n2 * barSize, w1, barSize)
-                    tx1 = w / 2 * 0.95 - tw
-                    tx2 = w / 2 * 1.05
+                    tx1 = int(w // 2 * 0.95 - tw)
+                    tx2 = int(w // 2 * 1.05)
                 else:
-                    tx1 = w * 0.66 - tw
-                ty1 = n1 * barSize + ((barSize - th) / 2)
-                ty2 = n2 * barSize + ((barSize - th) / 2)
+                    tx1 = int(w * 0.66 - tw)
+                ty1 = n1 * barSize + ((barSize - th) // 2)
+                ty2 = n2 * barSize + ((barSize - th) // 2)
             if showNumbers:
                 v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)[2]
                 if v < 0.5:
@@ -748,7 +758,7 @@ class Bars(TestPatternAction):
         orientation=0,
         makeDoubleBars=False,
         showNumbers=True,
-        fontStr=u'0;-19;0;0;0;400;0;0;0;0;3;2;1;34;Arial',
+        fontStr='0;-19;0;0;0;400;0;0;0;0;3;2;1;34;Arial',
     ):
         text = self.plugin.text
         panel = eg.ConfigPanel()
@@ -804,7 +814,7 @@ class SiemensStar(TestPatternAction):
     ):
         dc.SetBackground(wx.Brush(backgroundColour))
         dc.Clear()
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
         gc = wx.GraphicsContext.Create(dc)
         gc.Translate(w / 2.0, h / 2.0)
         gc.Scale(1.0, 1.0)
@@ -818,12 +828,12 @@ class SiemensStar(TestPatternAction):
             phi1 = (n-0.25) * beamSize
             phi2 = (n+0.25) * beamSize
             path.MoveToPoint(0, 0)
-            path.AddArc(0, 0, r, phi1, phi2)
+            path.AddArc(0, 0, r, phi1, phi2, True)
             path.AddLineToPoint(0, 0)
             path.CloseSubpath()
         path2 = gc.CreatePath()
-        path2.AddArc(0, 0, r, 0, math.pi * 2.0)
-        gc.SetPen(wx.Pen("white", 1, style=wx.TRANSPARENT))
+        path2.AddArc(0, 0, r, 0, math.pi * 2.0, True)
+        gc.SetPen(wx.Pen("white", 1, style=wx.PENSTYLE_TRANSPARENT))
         gc.SetBrush(wx.Brush(firstColour))
         gc.FillPath(path2)
         gc.SetBrush(wx.Brush(secondColour))
@@ -883,16 +893,16 @@ class Burst(TestPatternAction):
     ):
         dc.SetBackground(wx.Brush("black"))
         dc.Clear()
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
         numBars = numBeams
         r1, g1, b1 = firstColour
         r2, g2, b2 = secondColour
         k = numBars * math.pi / w
-        rgbTuples = zip(firstColour, secondColour)
+        rgbTuples = list(zip(firstColour, secondColour))
         for x in range(w):
             factor = 0.5 + cos(x * k) / 2
-            rgb = [c1 * factor + c2 * (1.0 - factor) for c1, c2 in rgbTuples]
-            dc.SetPen(wx.Pen(rgb, 1))
+            rgb = [int(c1 * factor + c2 * (1.0 - factor)) for c1, c2 in rgbTuples]
+            dc.SetPen(wx.Pen(wx.Colour(*rgb), 1))
             dc.DrawLine(x, 0, x, h)
 
 
@@ -936,10 +946,10 @@ class Geometry(TestPatternAction):
     ):
         dc.SetBackground(wx.Brush("black"))
         dc.Clear()
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
         gc = wx.GraphicsContext.Create(dc)
         gc.PushState()
-        gc.SetPen(wx.Pen("white", 3.0))
+        gc.SetPen(wx.Pen("white", 3))
         gc.SetBrush(wx.TRANSPARENT_BRUSH)
 
         aspectRatio, isCCIR601 = ASPECT_RATIOS[aspectRatioIndex]
@@ -960,8 +970,8 @@ class Geometry(TestPatternAction):
 
         dc.SetBrush(wx.TRANSPARENT_BRUSH)
         dc.DrawRectangle(1, 1, w-1, h-1)
-        dc.DrawLine(0, h/2, w, h/2)
-        dc.DrawLine(w/2, 0, w/2, h)
+        dc.DrawLine(0, h//2, w, h//2)
+        dc.DrawLine(w//2, 0, w//2, h)
 
 
     def GetLabel(self, aspektRatio):
@@ -989,14 +999,14 @@ class PixelCropping(TestPatternAction):
         numLines = 40
         textColour = (255, 255, 255)
 
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
 
         xMax = w - 1
         yMax = h - 1
 
-        space = w / 200 # separation between connecting lines and text
-        minConnectionLineLength = w / 100
-        cornerLength = w / 50
+        space = w // 200 # separation between connecting lines and text
+        minConnectionLineLength = w // 100
+        cornerLength = w // 50
 
         lineLength = space + numLines + minConnectionLineLength
         textOffset = lineLength + space
@@ -1006,7 +1016,7 @@ class PixelCropping(TestPatternAction):
         dc.SetTextForeground(textColour)
         dc.SetBrush(wx.TRANSPARENT_BRUSH)
         font = wx.Font(
-            w / 65.0,
+            int(w / 65.0),
             wx.FONTFAMILY_SWISS,
             wx.FONTSTYLE_NORMAL,
             wx.FONTWEIGHT_BOLD
@@ -1021,10 +1031,10 @@ class PixelCropping(TestPatternAction):
         hBarLength = int((w - hBoxWidth * 3.0) / numLines)
         vBarLength = int((h - vBoxWidth * 2.0) / numLines)
 
-        hOffset = (w - (hBarLength * numLines)) / 2
-        vOffset = (h - (vBarLength * numLines)) / 2
+        hOffset = (w - (hBarLength * numLines)) // 2
+        vOffset = (h - (vBarLength * numLines)) // 2
 
-        numPositions = [0] + range(4, numLines, 5)
+        numPositions = [0] + list(range(4, numLines, 5))
         dc.SetPen(wx.Pen((128, 128, 128), 1))
         dc.DrawRectangle(0, 0, w, h)
         dc.SetPen(wx.Pen("white", 1))
@@ -1064,19 +1074,19 @@ class PixelCropping(TestPatternAction):
                 descent,
                 externalLeading
             ) = dc.GetFullTextExtent(numStr)
-            vCenterTextOffset = (textHeight - descent) / 2
+            vCenterTextOffset = (textHeight - descent) // 2
 
-            x1 = hOffset + (n * hBarLength) + (hBarLength / 2)
+            x1 = hOffset + (n * hBarLength) + (hBarLength // 2)
             y1 = n + space
             dc.DrawLine(x1, y1, x1, lineLength)
             dc.DrawLine(x1, yMax - y1 , x1, yMax - lineLength)
 
-            x2 = x1 - (textWidth / 2)
+            x2 = x1 - (textWidth // 2)
             dc.DrawText(numStr, x2, textOffset - descent)
             dc.DrawText(numStr, x2, yMax - (textOffset + textHeight - descent))
 
             x1 = n + space
-            y1 = vOffset + (n * vBarLength) + (vBarLength / 2)
+            y1 = vOffset + (n * vBarLength) + (vBarLength // 2)
             dc.DrawLine(x1, y1, lineLength, y1)
             dc.DrawLine(xMax - x1, y1, xMax - lineLength, y1)
 
@@ -1086,7 +1096,7 @@ class PixelCropping(TestPatternAction):
 
         # draw centered description
         font = wx.Font(
-            w / 40.0,
+            int(w / 40.0),
             wx.FONTFAMILY_SWISS,
             wx.FONTSTYLE_NORMAL,
             wx.FONTWEIGHT_BOLD
@@ -1097,10 +1107,10 @@ class PixelCropping(TestPatternAction):
         data = []
         for line in text.splitlines():
             textWidth, textHeight = dc.GetTextExtent(line)
-            x = (w - textWidth) / 2
+            x = (w - textWidth) // 2
             data.append((line, x, y))
             y += textHeight
-        offset = (h - y) / 2
+        offset = (h - y) // 2
         for line, x, y in data:
             dc.DrawText(line, x, offset + y)
 
@@ -1120,13 +1130,13 @@ class Readability(TestPatternAction):
         dc.SetBackground(wx.Brush(backgroundColour))
         dc.Clear()
         dc.SetTextForeground(textColour)
-        dc.SetFont(wx.FontFromNativeInfoString(fontStr))
+        dc.SetFont(wx.Font(fontStr))
         tw, th, descent, externalLeading = dc.GetFullTextExtent(testText)
         if offsetLines:
-            offset = -(tw / 2)
+            offset = -(tw // 2)
         else:
             offset = 0
-        w, h = dc.GetSizeTuple()
+        w, h = dc.GetSize()
         lineNum = 0
         y = 0
         while y < h:

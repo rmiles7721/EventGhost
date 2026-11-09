@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -54,10 +53,10 @@ class ColourSelectButton(wx.BitmapButton):
         dialog.SetTitle(self.title)
         if dialog.ShowModal() == wx.ID_OK:
             colourData = dialog.GetColourData()
-            self.SetValue(colourData.GetColour().Get())
+            self.SetValue(colourData.GetColour().Get(False))
             event.Skip()
         eg.config.colourPickerCustomColours = [
-            colourData.GetCustomColour(i).Get() for i in range(16)
+            colourData.GetCustomColour(i).Get(False) for i in range(16)
         ]
         dialog.Destroy()
         evt = eg.ValueChangedEvent(self.GetId(), value = self.value)
@@ -66,6 +65,9 @@ class ColourSelectButton(wx.BitmapButton):
     def SetValue(self, value):
         self.value = value
         width, height = self.GetSize()
-        image = wx.EmptyImage(width - 10, height - 10)
-        image.SetRGBRect((1, 1, width - 12, height - 12), *value)
+        image = wx.Image(max(width - 10, 3), max(height - 10, 3))
+        image.SetRGB(
+            wx.Rect(1, 1, max(width - 12, 1), max(height - 12, 1)),
+            *tuple(value)[:3]
+        )
         self.SetBitmapLabel(image.ConvertToBitmap())

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -98,16 +97,36 @@ BAUDRATES = [
 
 
 def MyHexDecoder(input):
-    return (binascii.b2a_hex(input).upper(), len(input))
+    return (binascii.b2a_hex(input).upper().decode("ascii"), len(input))
 
 
+def _MakeDecoder(encoding):
+    def Decoder(input):
+        return (input.decode(encoding, "replace"), len(input))
+    return Decoder
+
+
+def MyEscapeDecoder(input):
+    # bytes -> Python string escape representation (Py2 "string_escape")
+    return (codecs.escape_encode(input)[0].decode("ascii"), len(input))
+
+
+def ParseEscapes(data):
+    """
+    Converts a text with Python string escapes (\\r, \\x0B, ...) into the
+    bytes that should go over the wire.
+    """
+    return codecs.escape_decode(data.encode("utf-8"))[0]
+
+
+# The decoders take the received bytes and return (text, length)
 DECODING_FUNCS = [
-    codecs.getdecoder(eg.systemEncoding),
+    _MakeDecoder("mbcs"),
     MyHexDecoder,
-    codecs.getdecoder("latin1"),
-    codecs.getdecoder("utf8"),
-    codecs.getdecoder("utf16"),
-    codecs.getencoder("string_escape"),
+    _MakeDecoder("latin-1"),
+    _MakeDecoder("utf-8"),
+    _MakeDecoder("utf-16"),
+    MyEscapeDecoder,
 ]
 
 
@@ -119,7 +138,7 @@ class Serial(eg.RawReceiverPlugin):
         self.AddAction(Write)
         self.AddAction(Read)
         self.serial = None
-        self.buffer = ""
+        self.buffer = b""
 
 
     def __start__(
@@ -159,9 +178,8 @@ class Serial(eg.RawReceiverPlugin):
         self.serial.setRTS()
         if generateEvents:
             self.decoder = DECODING_FUNCS[encodingNum]
-            self.terminator = eg.ParseString(
-                terminator
-            ).decode('string_escape')
+            self.terminator = ParseEscapes(eg.ParseString(terminator))
+            self.buffer = b""
             self.info.eventPrefix = prefix
             self.stopEvent = win32event.CreateEvent(None, 1, 0, None)
             self.receiveThread = threading.Thread(
@@ -184,7 +202,10 @@ class Serial(eg.RawReceiverPlugin):
 
     def HandleChar(self, ch):
         self.buffer += ch
-        pos = self.buffer.find(self.terminator)
+        if not self.terminator:
+            pos = len(self.buffer)
+        else:
+            pos = self.buffer.find(self.terminator)
         if pos != -1:
             eventstring = self.buffer[:pos]
             if eventstring:
@@ -223,7 +244,7 @@ class Serial(eg.RawReceiverPlugin):
                     #self.HandleChar(str(buf))
                 else:
                     self.PrintError("error")
-                    raise
+                    raise OSError("ReadFile failed with code %d" % hr)
 
             rc = MsgWaitForMultipleObjects(
                 (hEvent, stopEvent),
@@ -234,7 +255,7 @@ class Serial(eg.RawReceiverPlugin):
             if rc == WAIT_OBJECT_0:
                 n = GetOverlappedResult(hComPort, overlapped, 1)
                 if n:
-                    self.HandleChar(str(buf))
+                    self.HandleChar(bytes(buf[:n]))
                 #else:
                 #    print "WAIT_OBJECT_0", n, str(buf[:n])
                 waitingOnRead = False
@@ -336,8 +357,8 @@ class Write(eg.ActionWithStringParameter):
 
     def __call__(self, data):
         data = eg.ParseString(data, self.replaceFunc)
-        data = data.decode('string_escape')
-        self.plugin.serial.write(str(data))
+        data = ParseEscapes(data)
+        self.plugin.serial.write(data)
         return self.plugin.serial
 
 

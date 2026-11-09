@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/MediaPlayerClassic/__init__.py
 #
@@ -110,8 +109,7 @@ eg.RegisterPlugin(
 
 import eg
 import wx
-import _winreg
-from os import environ
+import winreg
 from os.path import join, exists, isfile, split, isabs
 from subprocess import Popen
 from eg.WinApi import SendMessageTimeout, WM_COMMAND
@@ -126,12 +124,11 @@ from win32gui import GetDlgItem, SendMessage, FindWindow, IsWindow
 from copy import deepcopy as cpy
 from time import sleep, strftime, gmtime
 from winsound import PlaySound, SND_ASYNC
-from ctypes import create_unicode_buffer, addressof, windll, c_int, c_buffer, sizeof
+from ctypes import create_unicode_buffer, addressof, WinDLL, c_int, sizeof
+from ctypes.wintypes import HMENU, LPWSTR, UINT
 import wx.grid as gridlib
 from eg.WinApi.Dynamic import COPYDATASTRUCT, PCOPYDATASTRUCT, WM_COPYDATA
 from ctypes import Structure, cast, wstring_at, c_wchar, c_void_p
-from sys import getfilesystemencoding
-FSE = getfilesystemencoding()
 from eg.Classes.MainFrame.TreeCtrl import DropTarget as EventDropTarget
 
 GWL_EXSTYLE      = -20
@@ -145,13 +142,24 @@ SYS_VSCROLL_X    = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X)
 SYS_HSCROLL_Y    = wx.SystemSettings.GetMetric(wx.SYS_HSCROLL_Y)
 arialInfoString  = "0;-35;0;0;0;700;0;0;0;0;3;2;1;34;Arial"
 WM_CLOSE         = 16
+
+_user32 = WinDLL("user32")
+_GetMenuString = _user32.GetMenuStringW
+_GetMenuString.argtypes = [HMENU, UINT, LPWSTR, c_int, UINT]
+_GetMenuString.restype = c_int
+_GetMenuState = _user32.GetMenuState
+_GetMenuState.argtypes = [HMENU, UINT, UINT]
+_GetMenuState.restype = UINT
+_GetMenuItemID = _user32.GetMenuItemID
+_GetMenuItemID.argtypes = [HMENU, c_int]
+_GetMenuItemID.restype = c_int  # -1 for submenus
 #===============================================================================
 
 def Find_MPC():
     mpchc = eg.WindowMatcher(
-        u'mpc-hc{*}.exe',
+        'mpc-hc{*}.exe',
         None,
-        u'MediaPlayerClassicW',
+        'MediaPlayerClassicW',
         None,
         None,
         None,
@@ -339,6 +347,7 @@ class FixedWidth(wx.FontEnumerator):
     def OnFacename(self, fontname):
         if not fontname.startswith("@"):
             self.fontList.append(fontname)
+        return True
 #===============================================================================
 
 def GetSec(timeStr):
@@ -355,18 +364,12 @@ def GetSec(timeStr):
 def GetItemList(menu, hWnd):
     SendMessage(hWnd, WM_INITMENUPOPUP, menu, 0) #REFRESH MENU STATE !!!
     itemList = []
-    itemName = c_buffer("\000" * 128)
+    itemName = create_unicode_buffer(128)
     count = GetMenuItemCount(menu)
     for i in range(count):
-        windll.user32.GetMenuStringA(c_int(menu),
-                                     c_int(i),
-                                     itemName,
-                                     c_int(len(itemName)),
-                                     MF_BYPOSITION)
-        menuState = windll.user32.GetMenuState(c_int(menu),
-                                               c_int(i),
-                                               MF_BYPOSITION)
-        id = windll.user32.GetMenuItemID(c_int(menu), c_int(i))
+        _GetMenuString(menu, i, itemName, len(itemName), MF_BYPOSITION)
+        menuState = _GetMenuState(menu, i, MF_BYPOSITION)
+        id = _GetMenuItemID(menu, i)
         if menuState & (MF_GRAYED|MF_DISABLED):
             continue
         item = itemName.value.replace("&","").split("\t")[0]
@@ -401,7 +404,7 @@ class MenuGrid(gridlib.Grid):
         attr = gridlib.GridCellAttr()
         attr.SetAlignment(wx.ALIGN_LEFT, wx.ALIGN_CENTRE)
         self.SetColAttr(1,attr)
-        self.SetSelectionMode(gridlib.Grid.wxGridSelectRows)
+        self.SetSelectionMode(gridlib.Grid.GridSelectRows)
         self.Bind(gridlib.EVT_GRID_CMD_SELECT_CELL, self.onGridSelectCell, self)
 
 
@@ -430,10 +433,10 @@ class MenuGrid(gridlib.Grid):
         elif oldLen < newLen:
             self.AppendRows(newLen-oldLen, False)
         for i in range(len(choices)):
-            chr = u"\u25a0" if choices[i][2] else ""
+            chr = "\u25a0" if choices[i][2] else ""
             self.SetCellValue(i,0,chr)
             self.SetCellValue(i,1," "+choices[i][0])
-            chr = u"\u25ba" if choices[i][3] == -1 else ""
+            chr = "\u25ba" if choices[i][3] == -1 else ""
             self.SetCellValue(i,2, chr)
             self.SetRowSize(i,h)
 
@@ -471,7 +474,7 @@ class MyTextDropTarget(EventDropTarget):
 
     def OnData(self, dummyX, dummyY, dragResult):
         if self.GetData() and self.customData.GetDataSize() > 0:
-            txt = self.customData.GetData()
+            txt = bytes(self.customData.GetData()).decode("utf-8")
             ix, evtList = self.object.GetEvtList()
             flag = True
             for lst in evtList:
@@ -479,7 +482,7 @@ class MyTextDropTarget(EventDropTarget):
                     flag = False
                     break
             if flag:
-                self.object.InsertImageStringItem(len(evtList[ix]), txt, 0)
+                self.object.InsertItem(len(evtList[ix]), txt, 0)
                 self.object.UpdateEvtList(ix, txt)
             else:
                 PlaySound('SystemExclamation', SND_ASYNC)
@@ -502,7 +505,7 @@ class EventListCtrl(wx.ListCtrl):
         self.plugin = plugin
         self.sel = -1
         self.il = wx.ImageList(16, 16)
-        self.il.Add(wx.BitmapFromImage(wx.Image(join(eg.imagesDir, "event.png"), wx.BITMAP_TYPE_PNG)))
+        self.il.Add(wx.Bitmap(wx.Image(join(eg.imagesDir, "event.png"), wx.BITMAP_TYPE_PNG)))
         self.SetImageList(self.il, wx.IMAGE_LIST_SMALL)
         self.InsertColumn(0, '')
         self.SetColumnWidth(0, width - 5 - SYS_VSCROLL_X)
@@ -511,7 +514,7 @@ class EventListCtrl(wx.ListCtrl):
         self.Bind(wx.EVT_LIST_INSERT_ITEM, self.OnChange)
         self.Bind(wx.EVT_LIST_ITEM_DESELECTED, self.OnChange)
         self.Bind(wx.EVT_LIST_ITEM_RIGHT_CLICK, self.OnRightClick)
-        self.SetToolTipString(self.plugin.text.toolTip)
+        self.SetToolTip(self.plugin.text.toolTip)
 
 
     def OnSelect(self, event):
@@ -529,8 +532,8 @@ class EventListCtrl(wx.ListCtrl):
 
     def OnRightClick(self, event):
         if not hasattr(self, "popupID1"):
-            self.popupID1 = wx.NewId()
-            self.popupID2 = wx.NewId()
+            self.popupID1 = wx.NewIdRef()
+            self.popupID2 = wx.NewIdRef()
             self.Bind(wx.EVT_MENU, self.OnDeleteButton, id=self.popupID1)
             self.Bind(wx.EVT_MENU, self.OnDeleteAllButton, id=self.popupID2)
         # make a menu
@@ -572,7 +575,7 @@ class EventListCtrl(wx.ListCtrl):
 
     def SetItems(self, evtList):
         for i in range(len(evtList)):
-            self.InsertImageStringItem(i, evtList[i], 0)
+            self.InsertItem(i, evtList[i], 0)
 #===============================================================================
 
 class GoToFrame(wx.Frame):
@@ -718,8 +721,8 @@ class GoToFrame(wx.Frame):
         self.gotoLbl.SetBackgroundColour(self.back)
         self.gotoLbl.SetForegroundColour(self.fore)
         fnt = self.gotoLbl.GetFont()
-        border = fontSize/3
-        fnt.SetPointSize(6*fontSize/10)
+        border = fontSize//3
+        fnt.SetPointSize(6*fontSize//10)
         fnt.SetWeight(wx.FONTWEIGHT_BOLD)
         self.gotoLbl.SetFont(fnt)
         labelSize = self.gotoLbl.GetTextExtent(label)
@@ -734,14 +737,14 @@ class GoToFrame(wx.Frame):
         fnt.SetPointSize(fontSize)
         self.GoToCtrl.SetFont(fnt)
         self.fnt = fnt
-        data = "%s%s" % ("00:00:00"[:8-len(elaps)],elaps)
+        data = "{}{}".format("00:00:00"[:8-len(elaps)],elaps)
         gotoSize = self.GoToCtrl.GetTextExtent(data)
         wx.CallAfter(self.UpdateOSD, data)
         if sizeFlag:
-            gotoSize = (1.4 * gotoSize[0],gotoSize[1])
+            gotoSize = (int(1.4 * gotoSize[0]),gotoSize[1])
         self.GoToCtrl.SetSize(gotoSize)
-        self.GoToCtrl.SetPosition((border, 1.5*border+labelSize[1]))
-        self.SetSize((4+gotoSize[0]+2*border,2+labelSize[1]+gotoSize[1]+2.5*border))
+        self.GoToCtrl.SetPosition((border, int(1.5*border)+labelSize[1]))
+        self.SetSize((4+gotoSize[0]+2*border,2+labelSize[1]+gotoSize[1]+int(2.5*border)))
         self.SetBackgroundColour(self.back)
         self.GoToCtrl.SetBackgroundColour(self.back)
         self.Bind(wx.EVT_CHAR_HOOK, self.onFrameCharHook)
@@ -750,9 +753,9 @@ class GoToFrame(wx.Frame):
             x,y,ws,hs = monDim[monitor]
         except IndexError:
             x,y,ws,hs = monDim[0]
-        width,height = self.GetSizeTuple()
-        x_pos = x + (ws - width)/2
-        y_pos = y + (hs - height)/2
+        width,height = self.GetSize()
+        x_pos = x + (ws - width)//2
+        y_pos = y + (hs - height)//2
         self.SetPosition((x_pos,y_pos) )
         self.Show(True)
         self.gotoLbl.SetFocus()
@@ -875,31 +878,31 @@ class MenuEventsDialog(wx.MiniFrame):
         sizer.SetMinSize((450, 308))
         topSizer=wx.GridBagSizer(2, 20)
         textLbl_0=wx.StaticText(self, -1, labels[0])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_0 = EventListCtrl(self, id, self.evtList, 0, self.plugin)
         eventsCtrl_0.SetItems(self.evtList[0])
         dt0 = MyTextDropTarget(eventsCtrl_0)
         eventsCtrl_0.SetDropTarget(dt0)
         textLbl_1=wx.StaticText(self, -1, labels[1])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_1 = EventListCtrl(self, id, self.evtList, 1, self.plugin)
         eventsCtrl_1.SetItems(self.evtList[1])
         dt1 = MyTextDropTarget(eventsCtrl_1)
         eventsCtrl_1.SetDropTarget(dt1)
         textLbl_2=wx.StaticText(self, -1, labels[2])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_2 = EventListCtrl(self, id, self.evtList, 2, self.plugin)
         eventsCtrl_2.SetItems(self.evtList[2])
         dt2 = MyTextDropTarget(eventsCtrl_2)
         eventsCtrl_2.SetDropTarget(dt2)
         textLbl_3=wx.StaticText(self, -1, labels[3])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_3 = EventListCtrl(self, id, self.evtList, 3, self.plugin)
         eventsCtrl_3.SetItems(self.evtList[3])
         dt3 = MyTextDropTarget(eventsCtrl_3)
         eventsCtrl_3.SetDropTarget(dt3)
         textLbl_4=wx.StaticText(self, -1, labels[4])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_4 = EventListCtrl(self, id, self.evtList, 4, self.plugin)
         eventsCtrl_4.SetItems(self.evtList[4])
         dt4 = MyTextDropTarget(eventsCtrl_4)
@@ -935,7 +938,7 @@ class MenuEventsDialog(wx.MiniFrame):
         btnsizer.AddButton(btn2)
         btnsizer.Realize()
         sizer.Add(topSizer,0,wx.ALL,10)
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         sizer.Add(btnsizer, 0, wx.EXPAND|wx.RIGHT, 10)
         sizer.Add((1,6))
         self.SetSizer(sizer)
@@ -1050,9 +1053,9 @@ class Menu(wx.Frame):
             self.menuGridCtrl.SetRowSize(i,h)
             self.menuGridCtrl.SetCellValue(i,1," "+self.choices[i])
             if self.items[i][3] == -1:
-                self.menuGridCtrl.SetCellValue(i,2, u"\u25ba")
+                self.menuGridCtrl.SetCellValue(i,2, "\u25ba")
         height0 = len(self.choices)*h
-        height1 = h*((hs-20)/h)
+        height1 = h*((hs-20)//h)
         height = min(height0, height1)+6
         # menu width calculation:
         width_lst=[]
@@ -1071,10 +1074,10 @@ class Menu(wx.Frame):
                 height += SYS_HSCROLL_Y
             width = ws-50
         width += 6
-        x_pos = x + (ws - width)/2
-        y_pos = y + (hs - height)/2
-        self.SetDimensions(x_pos,y_pos,width,height)
-        self.menuGridCtrl.SetDimensions(2,2,width-6,height-6,wx.SIZE_AUTO)
+        x_pos = x + (ws - width)//2
+        y_pos = y + (hs - height)//2
+        self.SetSize(x_pos,y_pos,width,height)
+        self.menuGridCtrl.SetSize(2,2,width-6,height-6,wx.SIZE_AUTO)
         self.Show(True)
         self.Raise()
 
@@ -1134,20 +1137,20 @@ class Menu(wx.Frame):
         self.Bind(wx.EVT_CLOSE, self.onClose)
         self.Bind(gridlib.EVT_GRID_CMD_CELL_LEFT_DCLICK, self.onDoubleClick, self.menuGridCtrl)
         self.Bind(wx.EVT_CHAR_HOOK, self.onFrameCharHook)
-        font = wx.FontFromNativeInfoString(fontInfo)
+        font = wx.Font(fontInfo)
         self.menuGridCtrl.SetFont(font)
-        arial = wx.FontFromNativeInfoString(arialInfoString)
+        arial = wx.Font(arialInfoString)
         self.SetFont(font)
         hght = self.GetTextExtent('X')[1]
         for n in range(1,1000):
             arial.SetPointSize(n)
             self.SetFont(arial)
-            h = self.GetTextExtent(u"\u25a0")[1]
+            h = self.GetTextExtent("\u25a0")[1]
             if h > hght:
                 break
-        arial.SetPointSize(2*n/3)
+        arial.SetPointSize(2*n//3)
         self.SetFont(arial)
-        self.w0 = 2 * self.GetTextExtent(u"\u25a0")[0]
+        self.w0 = 2 * self.GetTextExtent("\u25a0")[0]
         attr = gridlib.GridCellAttr()
         attr.SetFont(arial)
         attr.SetAlignment(wx.ALIGN_CENTRE, wx.ALIGN_CENTRE)
@@ -1155,12 +1158,12 @@ class Menu(wx.Frame):
         for n in range(1,1000):
             arial.SetPointSize(n)
             self.SetFont(arial)
-            h = self.GetTextExtent(u"\u25ba")[1]
+            h = self.GetTextExtent("\u25ba")[1]
             if h > hght:
                 break
-        arial.SetPointSize(n/2)
+        arial.SetPointSize(n//2)
         self.SetFont(arial)
-        self.w2 = 2 * self.GetTextExtent(u"\u25ba")[0]
+        self.w2 = 2 * self.GetTextExtent("\u25ba")[0]
         attr = gridlib.GridCellAttr()
         attr.SetFont(arial)
         attr.SetAlignment(wx.ALIGN_RIGHT, wx.ALIGN_CENTRE)
@@ -1339,7 +1342,7 @@ class AfterPlaybackOnce(eg.ActionClass):
 
 
     def GetLabel(self, action):
-        return "%s: %s" % (self.name, self.text.choices[action])
+        return f"{self.name}: {self.text.choices[action]}"
 
 
     def Configure(self, action = -1):
@@ -1380,7 +1383,7 @@ class AfterPlayback(eg.ActionClass):
 
 
     def GetLabel(self, action):
-        return "%s: %s" % (self.name, self.text.choices[action])
+        return f"{self.name}: {self.text.choices[action]}"
 
 
     def Configure(self, action = -1):
@@ -1398,7 +1401,7 @@ class AfterPlayback(eg.ActionClass):
 class UserMessage(eg.ActionClass):
 
     name = "Send user's message"
-    description = u"""<rst>**Sends user's message.**
+    description = """<rst>**Sends user's message.**
 
 If you can not find in the menu of features some of the functions you can get it (maybe) add yourself.
 Go to the menu "**View - Options... - Player - Hotkeys**".
@@ -1769,7 +1772,7 @@ class GoTo_OSD(eg.ActionBase):
         backSelColourButton = eg.ColourSelectButton(panel,backSel, title = self.text.backgroundSel)
         #Button Dialog "Menu control - assignement of events"
         dialogButton = wx.Button(panel,-1,self.text.dialog, size = (w, -1))
-        dialogButton.SetToolTipString(self.text.btnToolTip)
+        dialogButton.SetToolTip(self.text.btnToolTip)
         foreSelLbl.Enable(not inverted)
         foreSelColourButton.Enable(not inverted)
         backSelLbl.Enable(not inverted)
@@ -1857,7 +1860,7 @@ class GoTo_OSD(eg.ActionBase):
                 self.sizeFlag = False
             te = GoToCtrl.GetTextExtent("01:25:30")
             GoToCtrl.SetSize((158, te[1]))
-            GoToCtrl.SetPosition((1, 5+gt[1]+(sz[1]-gt[1]-te[1])/2))
+            GoToCtrl.SetPosition((1, 5+gt[1]+(sz[1]-gt[1]-te[1])//2))
             pos = 3
             GoToCtrl.SetStyle(0, pos, wx.TextAttr(self.fore, self.back, fnt))
             GoToCtrl.SetStyle(pos, pos+1, wx.TextAttr(self.foreSel, self.backSel, fnt))
@@ -1882,7 +1885,7 @@ class GoTo_OSD(eg.ActionBase):
                 self.foreSel = self.back
                 previewPanel.Refresh()
                 OnFontFaceChoice()
-            evt.Skip
+            evt.Skip()
         useInvertedCtrl.Bind(wx.EVT_CHECKBOX, OnInverted)
 
 
@@ -2080,7 +2083,7 @@ class ShowMenu(eg.ActionClass):
         #Font button
         fontLbl=wx.StaticText(panel, -1, self.text.menuFont)
         fontButton = eg.FontSelectButton(panel, value = fontInfo)
-        font = wx.FontFromNativeInfoString(fontInfo)
+        font = wx.Font(fontInfo)
         for n in range(10,20):
             font.SetPointSize(n)
             fontButton.SetFont(font)
@@ -2088,17 +2091,17 @@ class ShowMenu(eg.ActionClass):
             if hght > 20:
                 break
         listBoxCtrl.SetDefaultCellFont(font)
-        arial = wx.FontFromNativeInfoString(arialInfoString)
+        arial = wx.Font(arialInfoString)
         fontButton.SetFont(font)
         for n in range(1,1000):
             arial.SetPointSize(n)
             fontButton.SetFont(arial)
-            h = fontButton.GetTextExtent(u"\u25a0")[1]
+            h = fontButton.GetTextExtent("\u25a0")[1]
             if h > hght:
                 break
-        arial.SetPointSize(2*n/3)
+        arial.SetPointSize(2*n//3)
         fontButton.SetFont(arial)
-        w0 = 2 * fontButton.GetTextExtent(u"\u25a0")[0]
+        w0 = 2 * fontButton.GetTextExtent("\u25a0")[0]
         attr = gridlib.GridCellAttr()
         attr.SetFont(arial)
         attr.SetAlignment(wx.ALIGN_CENTRE, wx.ALIGN_CENTRE)
@@ -2106,12 +2109,12 @@ class ShowMenu(eg.ActionClass):
         for n in range(1,1000):
             arial.SetPointSize(n)
             fontButton.SetFont(arial)
-            h = fontButton.GetTextExtent(u"\u25ba")[1]
+            h = fontButton.GetTextExtent("\u25ba")[1]
             if h > hght:
                 break
-        arial.SetPointSize(n/2)
+        arial.SetPointSize(n//2)
         fontButton.SetFont(arial)
-        w2 = 2 * fontButton.GetTextExtent(u"\u25ba")[0]
+        w2 = 2 * fontButton.GetTextExtent("\u25ba")[0]
         attr = gridlib.GridCellAttr()
         attr.SetFont(arial)
         attr.SetAlignment(wx.ALIGN_RIGHT, wx.ALIGN_CENTRE)
@@ -2136,7 +2139,7 @@ class ShowMenu(eg.ActionClass):
         backSelColourButton = eg.ColourSelectButton(panel,backSel,title = self.text.backgroundSel)
         #Button Dialog "Menu control - assignement of events"
         dialogButton = wx.Button(panel,-1,self.text.dialog)
-        dialogButton.SetToolTipString(self.text.btnToolTip)
+        dialogButton.SetToolTip(self.text.btnToolTip)
         foreSelLbl.Enable(not inverted)
         foreSelColourButton.Enable(not inverted)
         backSelLbl.Enable(not inverted)
@@ -2168,13 +2171,13 @@ class ShowMenu(eg.ActionClass):
         listBoxCtrl.SetColSize(0, w0)
         listBoxCtrl.SetColSize(1, wdth - w0 - w2)
         listBoxCtrl.SetColSize(2, w2)
-        listBoxCtrl.SetGridCursor(-1, 1)
+        # SetGridCursor(-1, 1) crashes wxPython 4.x; no cursor is set instead
         listBoxCtrl.SelectRow(0)
 
 
         def OnMonitor(evt):
             listBoxCtrl.SetFocus()
-            evt.Skip
+            evt.Skip()
         displayChoice.Bind(wx.EVT_CHOICE, OnMonitor)
 
 
@@ -2193,7 +2196,7 @@ class ShowMenu(eg.ActionClass):
                 listBoxCtrl.SetSelectionForeground(self.foreSel)
                 listBoxCtrl.SetSelectionBackground(self.backSel)
             listBoxCtrl.SetFocus()
-            evt.Skip
+            evt.Skip()
         useInvertedCtrl.Bind(wx.EVT_CHECKBOX, OnInverted)
 
 
@@ -2211,7 +2214,7 @@ class ShowMenu(eg.ActionClass):
         def OnFontBtn(evt):
             value = evt.GetValue()
             self.fontInfo = value
-            font = wx.FontFromNativeInfoString(value)
+            font = wx.Font(value)
             for n in range(10,20):
                 font.SetPointSize(n)
                 fontButton.SetFont(font)
@@ -2339,10 +2342,10 @@ class MediaPlayerClassic(eg.PluginBase):
         fltr='"NowPlaying" event is only trigerred when the payload is changed'
 
     def ParseMsg(self, msg):
-        msg = msg.replace(u"\\|", u"\xb0*\u2734*\xb0")
-        msg = msg.split(u"|")
+        msg = msg.replace("\\|", "\xb0*\u2734*\xb0")
+        msg = msg.split("|")
         for i in range(len(msg)):
-            msg[i] = msg[i].replace(u"\xb0*\u2734*\xb0", u"|")
+            msg[i] = msg[i].replace("\xb0*\u2734*\xb0", "|")
         return msg
 
 
@@ -2395,7 +2398,6 @@ class MediaPlayerClassic(eg.PluginBase):
     def ConnectMpcHc(self):
         if not self.runFlg:
             mp = self.mpcPath
-            mp = mp.encode(FSE) if isinstance(mp, unicode) else mp
             if isfile(mp):
                 self.runFlg = True
                 self.strtFlg = False
@@ -2415,7 +2417,7 @@ class MediaPlayerClassic(eg.PluginBase):
 
     def isRunning(self):
         try:
-            return FindWindow(u'MediaPlayerClassicW', None)
+            return FindWindow('MediaPlayerClassicW', None)
         except:
             return False
 
@@ -2547,20 +2549,23 @@ class MediaPlayerClassic(eg.PluginBase):
         Get the path of MPC-HC's installation directory through querying
         the Windows registry.
         """
-        try:
-            if "PROCESSOR_ARCHITEW6432" in environ:
-                args = [_winreg.HKEY_CURRENT_USER,
-                    "Software\MPC-HC\MPC-HC"]
-                args.extend((0, _winreg.KEY_READ | _winreg.KEY_WOW64_64KEY))
-            else:
-                args = [_winreg.HKEY_CURRENT_USER,
-                    "Software\Gabest\Media Player Classic"]
-            mpc = _winreg.OpenKey(*args)
-            mpcPath =_winreg.QueryValueEx(mpc, "ExePath")[0]
-            _winreg.CloseKey(mpc)
-        except WindowsError:
-            mpcPath = None
-        return mpcPath
+        # EventGhost is now a 64-bit process, so PROCESSOR_ARCHITEW6432 is
+        # no longer a usable hint; try the MPC-HC key first, then the old one.
+        for subKey in (
+            r"Software\MPC-HC\MPC-HC",
+            r"Software\Gabest\Media Player Classic",
+        ):
+            try:
+                with winreg.OpenKey(
+                    winreg.HKEY_CURRENT_USER,
+                    subKey,
+                    0,
+                    winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+                ) as mpc:
+                    return winreg.QueryValueEx(mpc, "ExePath")[0]
+            except OSError:
+                pass
+        return None
 
 
     def GetWindowState(self):
@@ -2589,14 +2594,14 @@ class MediaPlayerClassic(eg.PluginBase):
 
 class SendCmd(eg.ActionBase):
     def __call__(self):
-        self.plugin.SendCopydata(self.value, u"")
+        self.plugin.SendCopydata(self.value, "")
 #===============================================================================
 
 class GetInfo(eg.ActionBase):
     def __call__(self):
         self.plugin.result = None
         self.plugin.event = CreateEvent(None, 0, 0, None)
-        if self.plugin.SendCopydata(self.value, u""):
+        if self.plugin.SendCopydata(self.value, ""):
             eg.actionThread.WaitOnEvent(self.plugin.event)
             self.plugin.event = None
             if self.plugin.result:
@@ -2644,7 +2649,7 @@ class GetPosition(eg.ActionBase):
     def __call__(self):
         self.plugin.result = None
         self.plugin.event = CreateEvent(None, 0, 0, None)
-        if self.plugin.SendCopydata(CMD_GETCURRENTPOSITION, u""):
+        if self.plugin.SendCopydata(CMD_GETCURRENTPOSITION, ""):
             eg.actionThread.WaitOnEvent(self.plugin.event)
             self.plugin.event = None
             if self.plugin.result:
@@ -2666,7 +2671,7 @@ class SetInteger(eg.ActionBase):
 
 
     def __call__(self, value=0):
-        value = unicode(value)
+        value = str(value)
         self.plugin.SendCopydata(self.value[0], value)
 
 
@@ -2675,7 +2680,7 @@ class SetInteger(eg.ActionBase):
         label_1 = wx.StaticText(panel,-1,self.text.labels[self.value[1]][0])
         label_2 = wx.StaticText(panel,-1,self.text.labels[self.value[1]][1])
         valueCtrl = eg.SpinIntCtrl(panel, -1, value, max=self.value[3],min=self.value[2])
-        sizer = wx.FlexGridSizer(1, 3, 5, 10)
+        sizer = wx.FlexGridSizer(rows=0, cols=3, vgap=5, hgap=10)
         sizer.Add(label_1,0,wx.TOP,3)
         sizer.Add(valueCtrl)
         sizer.Add(label_2,0,wx.TOP,3)
@@ -2701,10 +2706,10 @@ class SendOSD(eg.ActionBase):
 
     def __call__(self, osd="", dur=3, pos=1):
         if self.plugin.mpcHwnd is not None:
-            osd = eg.ParseString(osd) + "\0"
+            osd = eg.ParseString(osd)[:127]
             OSDDATA.nMsgPos     = pos
-            OSDDATA.nDurationMS = 1000*dur
-            OSDDATA.strMsg      = osd.encode(eg.systemEncoding)
+            OSDDATA.nDurationMS = int(1000*dur)
+            OSDDATA.strMsg      = osd
             cds = COPYDATASTRUCT()
             cds.dwData = CMD_OSDSHOWMESSAGE
             cds.cbData = sizeof(OSDDATA)
@@ -2721,7 +2726,7 @@ class SendOSD(eg.ActionBase):
         durCtrl = eg.SpinIntCtrl(panel, -1, dur, max=99999)
         posCtrl = wx.Choice(panel,-1,choices=self.text.position)
         posCtrl.SetSelection(pos)
-        sizer = wx.FlexGridSizer(3, 2, 5, 10)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=10)
         sizer.Add(osdLabel,0,wx.TOP,3)
         sizer.Add(osdCtrl)
         sizer.Add(durLabel,0,wx.TOP,3)

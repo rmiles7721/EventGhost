@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -22,7 +21,7 @@ import eg
 eg.RegisterPlugin(
     name = "Y.A.R.D.",
     author = (
-        u"André Weber",
+        "André Weber",
         "Bitmonster",
     ),
     version = "1.1.0",
@@ -303,8 +302,8 @@ class YARD(eg.PluginBase):
                 None,
                 STARTUPINFO()
             )[0]
-        except Exception, exc:
-            raise eg.Exception(FormatError(exc[0]))
+        except Exception as exc:
+            raise eg.Exception(FormatError(exc.args[0])) from exc
         WaitForInputIdle(hProcess, 10000)
 
 
@@ -324,8 +323,8 @@ class SendRemoteKey(eg.ActionBase):
             raise eg.Exception("YARD-Error: No connection")
         try:
             self.plugin.comObj.SendRemoteKey(remoteName, keyName, numRepeats)
-        except com_error, err:
-            raise eg.Exception("YARD-Error: " + err[1])
+        except com_error as err:
+            raise eg.Exception("YARD-Error: " + str(err.args[1])) from err
 
 
     def GetLabel(self, remoteName, keyName, numRepeats):
@@ -339,7 +338,7 @@ class SendRemoteKey(eg.ActionBase):
         keyName = keyName or self.keyName or ""
         numRepeats = numRepeats or self.numRepeats or 1
 
-        mySizer = wx.FlexGridSizer(3, 2, 5, 5)
+        mySizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
 
         st1 = wx.StaticText(panel, -1, "Fernbedienung")
         mySizer.Add(st1, 0, wx.ALIGN_CENTER_VERTICAL)
@@ -354,7 +353,7 @@ class SendRemoteKey(eg.ActionBase):
             pass
         else:
             remotes = comObj.GetRemotes()
-            for i in xrange(len(remotes)):
+            for i in range(len(remotes)):
                 rName = remotes.Item(i).Name
                 rchoices.append(rName)
                 if rName == remoteName:
@@ -374,7 +373,7 @@ class SendRemoteKey(eg.ActionBase):
             remoteIndex = remoteCtrl.GetSelection()
             remote = remotes.Item(remoteIndex)
             keyCtrl.Clear()
-            for i in xrange(remote.count):
+            for i in range(remote.count):
                 key = remote.Keys(i).Name
                 keyCtrl.Append(key)
                 if key == keyName:

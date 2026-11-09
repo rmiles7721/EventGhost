@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -66,8 +65,9 @@ class TreeItemBrowseDialog(eg.TaskletDialog):
 
     def OnSelectionChanged(self, event):
         item = event.GetItem()
-        if item.IsOk():
-            obj = self.treeCtrl.GetPyData(item)
+        # the tree can already be gone while the dialog is being destroyed
+        if self.treeCtrl and item.IsOk():
+            obj = self.treeCtrl.GetItemData(item)
             if isinstance(obj, self.resultClasses):
                 self.resultData = obj
                 self.buttonRow.okButton.Enable(True)

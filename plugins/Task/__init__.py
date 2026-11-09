@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -22,11 +21,11 @@ from os.path import abspath, dirname, join, splitext
 import eg
 from eg.WinApi import GetClassName, GetTopLevelWindowList
 from eg.WinApi.Dynamic import (
-    BOOL, byref, CDLL, DeregisterShellHookWindow, DWORD, EnumWindows,
-    FreeLibrary, GA_ROOT, GetAncestor, GetShellWindow, GetWindowLong,
+    byref, CDLL, DeregisterShellHookWindow, DWORD,
+    FreeLibrary, GA_ROOT, GetAncestor, GetShellWindow, GetWindowLongPtr,
     GetWindowThreadProcessId, GWL_HWNDPARENT, HSHELL_WINDOWACTIVATED,
-    HSHELL_WINDOWCREATED, HSHELL_WINDOWDESTROYED, HWND, IsWindowVisible,
-    LPARAM, RegisterShellHookWindow, RegisterWindowMessage, WINFUNCTYPE,
+    HSHELL_WINDOWCREATED, HSHELL_WINDOWDESTROYED, IsWindowVisible,
+    RegisterShellHookWindow, RegisterWindowMessage,
     WM_APP,
 )
 from eg.WinApi.Utils import GetProcessName
@@ -56,9 +55,6 @@ eg.RegisterPlugin(
         "xHv7B+1bEBfnVd8CK6vFrIhZ/w1wBAQrC42uqQAAAABJRU5ErkJggg=="
     ),
 )
-
-ENUM_WINDOWS_PROC_TYPE = WINFUNCTYPE(BOOL, HWND, LPARAM)
-EnumWindows.argtypes = [ENUM_WINDOWS_PROC_TYPE, LPARAM]
 
 WM_SHELLHOOKMESSAGE = RegisterWindowMessage("SHELLHOOK")
 
@@ -100,7 +96,7 @@ class Task(eg.PluginBase):
             return "Desktop", 0
         if hwnd != hwnd2:
             return
-        if GetWindowLong(hwnd, GWL_HWNDPARENT):
+        if GetWindowLongPtr(hwnd, GWL_HWNDPARENT):
             return
         if not IsWindowVisible(hwnd):
             return
@@ -165,7 +161,7 @@ class Task(eg.PluginBase):
             self.lastActivated = ident
 
 
-class ProcessInfo(object):
+class ProcessInfo:
     def __init__(self, name):
         self.name = name
         self.hwnds = set()

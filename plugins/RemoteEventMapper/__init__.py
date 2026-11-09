@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 version="0.0.1"
 
 # plugins/RemoteEventMapper/__init__.py
@@ -42,7 +40,7 @@ eg.RegisterPlugin(
     version = version,
     kind = "other",
     guid = "{FF85940E-9E93-453C-903B-736FCE0863FF}",
-    description = u'''<rst>
+    description = '''<rst>
 **This plugin is designed for easy remapping of events from remote controls.**
 
 Using this plugin has several advantages:
@@ -66,12 +64,11 @@ This greatly facilitates the exchange of such conversion tables between the diff
 )
 #===============================================================================
 
-from codecs import lookup
 from datetime import datetime as dt
 from xml.dom import minidom as miniDom
 from winsound import PlaySound, SND_ASYNC
 from copy import deepcopy as cpy
-from time import clock
+from time import perf_counter as clock
 from threading import Event
 SYS_VSCROLL_X = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X)
 #===============================================================================
@@ -165,14 +162,14 @@ class RemoteEventMapper(eg.PluginBase):
         EventMap = {}
         for item in remotes:
             for suff in item[2]:
-                EventMap["%s.%s" % (item[1], suff[0])] = suff[2]
+                EventMap[f"{item[1]}.{suff[0]}"] = suff[2]
 
         def EventRemap(self, suffix = "", payload = None, prefix = "Main", source = eg):
-            self.string = "%s.%s" % (prefix, suffix)
+            self.string = f"{prefix}.{suffix}"
             if self.string in EventMap:
                 prefix = Prefix
                 suffix = EventMap[self.string]
-                self.string = "%s.%s" % (prefix, suffix)
+                self.string = f"{prefix}.{suffix}"
             self.prefix = prefix
             self.suffix = suffix
             self.payload = payload
@@ -203,7 +200,7 @@ class RemoteEventMapper(eg.PluginBase):
         panel = eg.ConfigPanel(self, resizable = True)
         if not suffixes:
             from eg.Classes.IrDecoder.Rc6 import MCE_REMOTE as MCE
-            suffixes = list(MCE.itervalues())
+            suffixes = list(MCE.values())
         panel.suffixes =  suffixes
 
         def TestUse(val):
@@ -231,7 +228,7 @@ class RemoteEventMapper(eg.PluginBase):
         self.selBack = wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT)
         self.selFore = wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHTTEXT)
         suffText = wx.TextCtrl(panel, -1, "", style = wx.TE_READONLY )
-        suffText.SetToolTipString(text.suffToolTip)
+        suffText.SetToolTip(text.suffToolTip)
         labelText = wx.TextCtrl(panel, -1, "")
         suffChoice = wx.Choice(panel, -1, choices = panel.suffixes)
 
@@ -325,9 +322,9 @@ class RemoteEventMapper(eg.PluginBase):
         def FillButtonsList(item):
             buttonsListCtrl.DeleteAllItems()
             for row in range(len(item[2])):
-                buttonsListCtrl.InsertStringItem(row, item[2][row][0])
-                buttonsListCtrl.SetStringItem(row, 1, item[2][row][1])
-                buttonsListCtrl.SetStringItem(row, 2, item[2][row][2])
+                buttonsListCtrl.InsertItem(row, item[2][row][0])
+                buttonsListCtrl.SetItem(row, 1, item[2][row][1])
+                buttonsListCtrl.SetItem(row, 2, item[2][row][2])
 
 
         def FillRemoteForm(item):
@@ -635,7 +632,7 @@ class RemoteEventMapper(eg.PluginBase):
 
         def EventRemap(self, suffix = "", payload = None, prefix = "Main", source = eg):
             SetSuffix(prefix, suffix)
-            self.string = "%s.%s" % (prefix, suffix)
+            self.string = f"{prefix}.{suffix}"
             self.prefix = prefix
             self.suffix = suffix
             self.payload = payload
@@ -656,9 +653,9 @@ class RemoteEventMapper(eg.PluginBase):
                 self.oldSel = buttonsListCtrl.GetItemCount() - 1
             row = self.oldSel + 1
             self.remotes[listBoxCtrl.GetSelection()][2].insert(row,["", "", ""])
-            buttonsListCtrl.InsertStringItem(row, "")
-            buttonsListCtrl.SetStringItem(row, 1, "")
-            buttonsListCtrl.SetStringItem(row, 2, "")
+            buttonsListCtrl.InsertItem(row, "")
+            buttonsListCtrl.SetItem(row, 1, "")
+            buttonsListCtrl.SetItem(row, 2, "")
             buttonsListCtrl.EnsureVisible(row)
             SelRow(row)
             EnableCtrls(True)
@@ -683,9 +680,9 @@ class RemoteEventMapper(eg.PluginBase):
             strng2 = suffChoice.GetStringSelection()
             row = self.oldSel + 1
             self.remotes[listBoxCtrl.GetSelection()][2].insert(row, ["", strng1, strng2])
-            buttonsListCtrl.InsertStringItem(row, "")
-            buttonsListCtrl.SetStringItem(row, 1, strng1)
-            buttonsListCtrl.SetStringItem(row, 2, strng2)
+            buttonsListCtrl.InsertItem(row, "")
+            buttonsListCtrl.SetItem(row, 1, strng1)
+            buttonsListCtrl.SetItem(row, 2, strng2)
             SelRow(row)
             buttonsListCtrl.EnsureVisible(row)
             evt.Skip()
@@ -695,7 +692,7 @@ class RemoteEventMapper(eg.PluginBase):
         def OnSuffText(evt):
             strng = evt.GetString()
             self.remotes[listBoxCtrl.GetSelection()][2][self.oldSel][0] = strng
-            buttonsListCtrl.SetStringItem(self.oldSel, 0, strng)
+            buttonsListCtrl.SetItem(self.oldSel, 0, strng)
             Validation()
             evt.Skip()
         suffText.Bind(wx.EVT_TEXT, OnSuffText)
@@ -704,7 +701,7 @@ class RemoteEventMapper(eg.PluginBase):
         def OnLabelText(evt):
             strng = labelText.GetValue()
             self.remotes[listBoxCtrl.GetSelection()][2][self.oldSel][1] = strng
-            buttonsListCtrl.SetStringItem(self.oldSel, 1, strng)
+            buttonsListCtrl.SetItem(self.oldSel, 1, strng)
             Validation()
             evt.Skip()
         labelText.Bind(wx.EVT_TEXT, OnLabelText)
@@ -713,7 +710,7 @@ class RemoteEventMapper(eg.PluginBase):
         def OnSuffChoice(evt):
             strng = suffChoice.GetStringSelection()
             self.remotes[listBoxCtrl.GetSelection()][2][self.oldSel][2] = strng
-            buttonsListCtrl.SetStringItem(self.oldSel, 2, strng)
+            buttonsListCtrl.SetItem(self.oldSel, 2, strng)
             duplEvent.Enable(True)
             Validation()
             evt.Skip()
@@ -768,7 +765,7 @@ class RemoteEventMapper(eg.PluginBase):
                 defaultDir = eg.configDir,
                 defaultFile = name,
                 wildcard = text.wildcard,
-                style=wx.SAVE
+                style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT
                 )
             if dlg.ShowModal() == wx.ID_OK:
                 self.dataToXml(self.remotes[ix], dlg.GetPath())
@@ -785,7 +782,7 @@ class RemoteEventMapper(eg.PluginBase):
                 defaultDir = eg.configDir,
                 defaultFile = "",
                 wildcard = text.wildcard,
-                style = wx.OPEN | wx.CHANGE_DIR
+                style = wx.FD_OPEN | wx.FD_CHANGE_DIR
                 )
             if dlg.ShowModal() == wx.ID_OK:
                 filePath = dlg.GetPath()
@@ -918,38 +915,36 @@ class RemoteEventMapper(eg.PluginBase):
 
     def dataToXml(self, data, xmlpath):
         impl = miniDom.getDOMImplementation()
-        dom = impl.createDocument(None, u'Remote', None)
+        dom = impl.createDocument(None, 'Remote', None)
         root = dom.documentElement
         commentNode1 = dom.createComment(self.text.xmlComment1)
         dom.insertBefore(commentNode1, root)
         commentNode2 = dom.createComment(self.text.xmlComment2 % str(dt.now())[:19])
         dom.insertBefore(commentNode2, root)
-        root.setAttribute(u'Name', unicode(data[0]))
-        prefixNode = dom.createElement(u'Prefix')
-        prefixText = dom.createTextNode(unicode(data[1]))
+        root.setAttribute('Name', str(data[0]))
+        prefixNode = dom.createElement('Prefix')
+        prefixText = dom.createTextNode(str(data[1]))
         prefixNode.appendChild(prefixText)
         root.appendChild(prefixNode)
-        suffixesNode = dom.createElement(u'Suffixes')
+        suffixesNode = dom.createElement('Suffixes')
         for item in data[2]:
-            suffixNode = dom.createElement(u'Suffix')
-            natSuffNode = dom.createElement(u'Native_event_suffix')
-            natSuffText = dom.createTextNode(unicode(item[0]))
+            suffixNode = dom.createElement('Suffix')
+            natSuffNode = dom.createElement('Native_event_suffix')
+            natSuffText = dom.createTextNode(str(item[0]))
             natSuffNode.appendChild(natSuffText)
             suffixNode.appendChild(natSuffNode)
-            labelNode = dom.createElement(u'Button_label')
-            labelText = dom.createTextNode(unicode(item[1]))
+            labelNode = dom.createElement('Button_label')
+            labelText = dom.createTextNode(str(item[1]))
             labelNode.appendChild(labelText)
             suffixNode.appendChild(labelNode)
-            newSuffNode = dom.createElement(u'New_event_suffix')
-            newSuffixText = dom.createTextNode(unicode(item[2]))
+            newSuffNode = dom.createElement('New_event_suffix')
+            newSuffixText = dom.createTextNode(str(item[2]))
             newSuffNode.appendChild(newSuffixText)
             suffixNode.appendChild(newSuffNode)
             suffixesNode.appendChild(suffixNode)
         root.appendChild(suffixesNode)
-        f = file(xmlpath, 'wb')
-        writer = lookup('utf-8')[3](f)
-        dom.writexml(writer, encoding = 'utf-8')
-        f.close()
+        with open(xmlpath, 'w', encoding='utf-8') as f:
+            dom.writexml(f, encoding = 'utf-8')
 #===============================================================================
 
     def xmlToData(self, xmlfile):
@@ -1080,7 +1075,7 @@ class SuffixesFrame(wx.Dialog):
         btnsizer.AddButton(btn2)
         btnsizer.Realize()
         sizer.Add((1,5))
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         sizer.Add(btnsizer, 0, wx.EXPAND|wx.RIGHT, 10)
         sizer.Add((1,5))
         self.SetSizer(sizer)
@@ -1136,7 +1131,7 @@ class SuffixesFrame(wx.Dialog):
 
 
         def OnTxtChange(evt):
-            if self.suffixes<>[]:
+            if self.suffixes!=[]:
                 sel = self.oldSel
                 label = labelCtrl.GetValue()
                 self.suffixes[sel] = label
@@ -1150,7 +1145,7 @@ class SuffixesFrame(wx.Dialog):
         def onClick(evt):
             sel = listBoxCtrl.GetSelection()
             label = labelCtrl.GetValue()
-            if label.strip()<>"":
+            if label.strip()!="":
                 if self.suffixes.count(label)==1:
                     self.oldSel=sel
                     labelCtrl.ChangeValue(self.suffixes[sel])
@@ -1269,7 +1264,7 @@ class MessageBox(wx.Dialog):
                 icon2 = (32,32)
         if caption:
             caption = wx.StaticText(self, -1, caption)
-            caption.SetFont(wx.Font(16, wx.SWISS, wx.NORMAL, wx.BOLD))
+            caption.SetFont(wx.Font(16, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD))
         message = wx.StaticText(self, -1, message)
         line = wx.StaticLine(self, -1, size=(1,-1), style = wx.LI_HORIZONTAL)
         bottomSizer = wx.BoxSizer(wx.HORIZONTAL)

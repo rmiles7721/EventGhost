@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/CM11A /__init__.py
 #
@@ -55,7 +54,6 @@ eg.RegisterPlugin(
 )
 
 import binascii
-import string
 import time
 
 class Text:
@@ -185,20 +183,19 @@ class CM11A(eg.PluginClass):
 
     def OnReceive(self, serial):
         ###print "OnReceive"
-        buffer = ""
+        buffer = b""
         while True:
             b = serial.Read(1, 0.1)
-            if b == "\x5A":
+            if b == b"\x5A":
                 # event; send ACK to receive actual event data
                 ###print "x5A received. Sending ACK."
-                serial.Write("\xC3")
+                serial.Write(b"\xC3")
                 return
-            elif b == "\xA5":
+            elif b == b"\xA5":
                 # power failure event; set the clock to clear
                 ###print "xA5 received. Setting clock."
                 self.TriggerEvent("PowerFail")
-                serial.Write("\xFB")
-                clockmsg = "\x9B"
+                serial.Write(b"\xFB")
                 now = time.localtime()
                 secs = now[5]
                 mins = now[4]
@@ -211,49 +208,45 @@ class CM11A(eg.PluginClass):
                     wday = 0
                 if yday != now[7]:
                     wday += 128
-                clockmsg += chr(secs)
-                clockmsg += chr(mins)
-                clockmsg += chr(hrs)
-                clockmsg += chr(yday)
-                clockmsg += chr(wday)
-                clockmsg += "\x00"
+                clockmsg = bytes((0x9B, secs, mins, hrs, yday, wday))
+                clockmsg += b"\x00"
                 serial.Write(clockmsg)
                 serial.Read(1, 5)
                 return
-            elif b == "\x00":
+            elif b == b"\x00":
                 # ACK from the device
                 self.TriggerEvent("ACK")
                 return
-            elif b == "\x5B":
+            elif b == b"\x5B":
                 # EEPROM address
-                self.TriggerEvent("EEPROM", binascii.b2a_hex(buffer[2:]).upper())
+                self.TriggerEvent("EEPROM", binascii.b2a_hex(buffer[2:]).upper().decode("ascii"))
                 return
-            elif b == "":
+            elif b == b"":
                 ###print("Buffer: "+binascii.b2a_hex(buffer).upper(), len(buffer))
                 if len(buffer) == 1:
-                    houseCode = self.Lookup(self.houseCodeMap, ord(buffer[0]) & 0xF0)
-                    deviceCode = self.Lookup(self.deviceCodeMap, ord(buffer[0]) & 0x0F)
+                    houseCode = self.Lookup(self.houseCodeMap, buffer[0] & 0xF0)
+                    deviceCode = self.Lookup(self.deviceCodeMap, buffer[0] & 0x0F)
                     self.LastAddr = houseCode + deviceCode
                     ###print "Unit message: "+self.LastAddr
                     return
-                length = ord(buffer[0])-1
+                length = buffer[0]-1
                 if length>10:
-                    print "CM11A Unknown event: "+binascii.b2a_hex(buffer).upper()
+                    print("CM11A Unknown event: "+binascii.b2a_hex(buffer).upper().decode("ascii"))
                     return
-                mask = ord(buffer[1])
+                mask = buffer[1]
                 lastAddr = self.LastAddr
                 self.LastAddr = None
                 i = 0
                 while i<length:
-                    crtByte = ord(buffer[i+2])
+                    crtByte = buffer[i+2]
                     funFlag = mask & (1 << i)
                     if funFlag:
                         houseCode = self.Lookup(self.houseCodeMap, crtByte & 0xF0)
                         functionCode = self.Lookup(self.functionMap, crtByte & 0x0F)
                         if functionCode in ("Dim", "Bright"):
-                            dimByte = ord(buffer[i+3])
+                            dimByte = buffer[i+3]
                             i = i + 1
-                            dimVal = round(dimByte*100/210)
+                            dimVal = dimByte * 100 // 210
                             functionCode = functionCode + "." + str(dimVal)
                         if lastAddr:
                             self.GenerateEvent(lastAddr + "." + functionCode)
@@ -269,7 +262,7 @@ class CM11A(eg.PluginClass):
             buffer += b
 
     def Lookup(self, map, value):
-        for k in map.keys():
+        for k in list(map.keys()):
             if map[k] == value:
                 return k
         return None
@@ -285,9 +278,9 @@ class ResetCommand(eg.ActionClass):
     def __call__(self):
         text = self.text
         self.plugin.serialThread.SuspendReadEvents()
-        self.plugin.serialThread.Write("\xFB\x00\x00\x00\x03\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF")
+        self.plugin.serialThread.Write(b"\xFB\x00\x00\x00\x03\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF")
         self.plugin.serialThread.Read(1, 5) # read the F5 checksum
-        self.plugin.serialThread.Write("\x00")
+        self.plugin.serialThread.Write(b"\x00")
         self.plugin.serialThread.Read(1, 5) # read the 00 ACK
         self.plugin.serialThread.ResumeReadEvents()
 
@@ -299,22 +292,26 @@ class StatusCommand(eg.ActionClass):
     def __call__(self):
         text = self.text
         self.plugin.serialThread.SuspendReadEvents()
-        self.plugin.serialThread.Write("\x8B")
+        self.plugin.serialThread.Write(b"\x8B")
         buffer = self.plugin.serialThread.Read(14, 5)
         ###print("Status buffer: "+binascii.b2a_hex(buffer).upper(), len(buffer))
-        if buffer[0]=="\xFF" and buffer[1]=="\xFF":
-            print "CM11A status: battery timer=RESET"
+        if len(buffer) < 7:
+            print("CM11A status: no response")
+            self.plugin.serialThread.ResumeReadEvents()
+            return
+        if buffer[0] == 0xFF and buffer[1] == 0xFF:
+            print("CM11A status: battery timer=RESET")
         else:
-            print "CM11A status: battery timer=", ord(buffer[0])*256+ord(buffer[1])
-        secs = ord(buffer[2])
-        mins = ord(buffer[3])
-        hrs = 2*ord(buffer[4])
+            print("CM11A status: battery timer=", buffer[0]*256+buffer[1])
+        secs = buffer[2]
+        mins = buffer[3]
+        hrs = 2*buffer[4]
         if mins>=60:
             mins -= 60
             hrs += 1
-        print "CM11A status: time=", hrs, ":", mins, ":", secs
-        print "CM11A status: day of year=", ord(buffer[5])+2*(ord(buffer[6])&0x80)
-        print "CM11A status: day of week=", text.weekdays[ord(buffer[6])&0x7F]
+        print("CM11A status: time=", hrs, ":", mins, ":", secs)
+        print("CM11A status: day of year=", buffer[5]+2*(buffer[6]&0x80))
+        print("CM11A status: day of week=", text.weekdays[buffer[6]&0x7F])
         self.plugin.serialThread.ResumeReadEvents()
 
     def GetLabel(self):
@@ -327,23 +324,23 @@ class X10Command(eg.ActionClass):
         text = self.text
         houseCode = text.houseCodes[houseIndex]
         deviceCode = text.deviceCodes[deviceIndex]
-        function = string.replace(text.functions[functionIndex], " ", "")
+        function = text.functions[functionIndex].replace(" ", "")
         self.plugin.serialThread.SuspendReadEvents()
         if deviceCode == "":
             header = 0x06 + (dimbrightIndex << 3)
             cmd = self.plugin.houseCodeMap[houseCode] | self.plugin.functionMap[function]
-            self.SendReceive(chr(header)+chr(cmd), chr((header + cmd)&0xFF))
-            self.SendReceive(chr(0), chr(0x55))
+            self.SendReceive(bytes((header, cmd)), bytes(((header + cmd) & 0xFF,)))
+            self.SendReceive(b"\x00", b"\x55")
         else:
             header = 0x04
             cmd = self.plugin.houseCodeMap[houseCode] | self.plugin.deviceCodeMap[deviceCode]
-            self.SendReceive(chr(header)+chr(cmd), chr((header + cmd)&0xFF))
-            self.SendReceive(chr(0), chr(0x55))
+            self.SendReceive(bytes((header, cmd)), bytes(((header + cmd) & 0xFF,)))
+            self.SendReceive(b"\x00", b"\x55")
             time.sleep(0.5)
             header = 0x06 + (dimbrightIndex << 3)
             cmd = self.plugin.houseCodeMap[houseCode] | self.plugin.functionMap[function]
-            self.SendReceive(chr(header)+chr(cmd), chr((header + cmd)&0xFF))
-            self.SendReceive(chr(0), chr(0x55))
+            self.SendReceive(bytes((header, cmd)), bytes(((header + cmd) & 0xFF,)))
+            self.SendReceive(b"\x00", b"\x55")
         time.sleep(0.5)
         self.plugin.serialThread.ResumeReadEvents()
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/ProcessWatcher/__init__.py
 #
@@ -78,15 +77,15 @@ class Process(eg.PluginClass):
         self.startException = None
 
     def ThreadLoop(self):
-        while self.event.isSet():
+        while self.event.is_set():
             pass
 
         oldProcesses = GetProcessDict()
-        oldPids = set(oldProcesses.iterkeys())
+        oldPids = set(oldProcesses.keys())
 
-        while not self.event.isSet():
+        while not self.event.is_set():
             newProcesses = GetProcessDict()
-            newPids = set(newProcesses.iterkeys())
+            newPids = set(newProcesses.keys())
             for pid in newPids.difference(oldPids):
                 name = splitext(newProcesses[pid])[0]
                 eg.TriggerEvent("Created." + name, prefix="Process")

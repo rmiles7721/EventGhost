@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -33,7 +32,7 @@ from eg.WinApi import IsWin64
 from eg.WinApi.Dynamic import (
     AttachThreadInput, byref, CloseHandle, DWORD, FormatError,
     GetCurrentThreadId, GetExitCodeProcess, GetForegroundWindow,
-    GetWindowThreadProcessId, INFINITE, SEE_MASK_NOCLOSEPROCESS,
+    GetWindowThreadProcessId, HANDLE, INFINITE, SEE_MASK_NOCLOSEPROCESS,
     SHELLEXECUTEINFO, sizeof, WaitForSingleObject, windll,
 )
 
@@ -115,7 +114,7 @@ class Execute(eg.ActionBase):
                 self.processInformation.hProcess,
                 byref(exitCode)
             ):
-                raise self.Exception(FormatError())
+                raise eg.Exception(FormatError())
             CloseHandle(self.processInformation.hProcess)
             if hasattr(self.processInformation, "hThread"):
                 CloseHandle(self.processInformation.hThread)
@@ -184,9 +183,11 @@ class Execute(eg.ActionBase):
                 )
                 priorityClass = GetPriorityClass(processInformation.hProcess)
                 if priorityClass != PRIORITY_FLAGS[priority]:
-                    raise
-            except:
-                pid = windll.kernel32.GetProcessId(processInformation.hProcess)
+                    raise OSError("priority not set")
+            except Exception:
+                pid = windll.kernel32.GetProcessId(
+                    HANDLE(processInformation.hProcess)
+                )
                 pi = SHELLEXECUTEINFO()
                 pi.cbSize = sizeof(pi)
                 pi.lpFile = r"C:\Windows\System32\wbem\wmic.exe"
@@ -197,7 +198,7 @@ class Execute(eg.ActionBase):
                 pi.lpVerb = "runas"
                 if not windll.shell32.ShellExecuteExW(byref(pi)):
                     eg.PrintError(self.text.priorityIssue)
-        suffix = "%s.%s" % (
+        suffix = "{}.{}".format(
             self.text.eventSuffix,
             splitext(split(pathname)[1])[0]
         )

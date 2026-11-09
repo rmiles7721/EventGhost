@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -22,8 +21,24 @@ import wx
 
 # Local imports
 import eg
-from ActionItem import ActionItem
-from TreeItem import TreeItem
+from .ActionItem import ActionItem
+from .TreeItem import TreeItem
+
+def LoadPluginArgs(data):
+    """
+    Unpickle the base64 encoded plugin arguments stored in a tree file.
+
+    Trees written by the Python 2 version of EventGhost contain Python 2
+    pickles, whose 8-bit str objects have to be decoded. Try UTF-8 first and
+    fall back to latin-1 (which never fails and is also what Python 3
+    requires for pickled datetime objects).
+    """
+    raw = base64.b64decode(data)
+    try:
+        return pickle.loads(raw, encoding="utf-8")
+    except (UnicodeDecodeError, TypeError, ValueError):
+        return pickle.loads(raw, encoding="latin-1")
+
 
 class PluginItem(ActionItem):
     xmlTag = "Plugin"
@@ -36,8 +51,12 @@ class PluginItem(ActionItem):
         TreeItem.__init__(self, parent, node)
         if node.text:
             try:
-                args = pickle.loads(base64.b64decode(node.text))
-            except AttributeError:
+                args = LoadPluginArgs(node.text)
+            except Exception:
+                eg.PrintTraceback(
+                    "Error while loading plugin arguments of %s"
+                    % node.attrib.get('file', None)
+                )
                 args = ()
         else:
             args = ()
@@ -131,7 +150,8 @@ class PluginItem(ActionItem):
         if guid:
             attr.append(('Guid', guid))
         attr.append(('File', self.pluginName))
-        text = base64.b64encode(pickle.dumps(self.info.args, 2))
+        # protocol 2 keeps the trees readable by older EventGhost versions
+        text = base64.b64encode(pickle.dumps(self.info.args, 2)).decode("ascii")
         return attr, text
 
     def GetLabel(self):
@@ -149,8 +169,8 @@ class PluginItem(ActionItem):
         # if the Configure method of the executable is overriden, we assume
         # the item wants to be configured after creation
         return (
-            self.executable.Configure.im_func !=
-            eg.PluginBase.Configure.im_func
+            self.executable.Configure.__func__ is not
+            eg.PluginBase.Configure
         )
 
     def RefreshAllVisibleActions(self):

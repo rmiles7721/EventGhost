@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,14 +15,13 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import codecs
+import io
 import sys
 import wx
 from collections import deque
-from threading import currentThread
+from threading import current_thread
 from time import strftime, time
 from traceback import extract_tb, format_exception_only, format_stack
-from types import UnicodeType
 from weakref import ref
 
 # Local imports
@@ -32,8 +30,75 @@ import eg
 _oldStdOut = sys.stdout
 _oldStdErr = sys.stderr
 
-oldStdOut = codecs.lookup("ascii").streamwriter(_oldStdOut, 'backslashreplace')
-oldStdErr = codecs.lookup("ascii").streamwriter(_oldStdErr, 'backslashreplace')
+
+class _ConsoleWriter:
+    """
+    Writes text to one of the original console streams. Never raises: under
+    pythonw.exe the streams are None, and the console encoding might not be
+    able to represent every character.
+    """
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, data):
+        stream = self.stream
+        if stream is None:
+            return
+        if isinstance(data, bytes):
+            data = data.decode("utf-8", "replace")
+        try:
+            stream.write(data)
+        except UnicodeEncodeError:
+            encoding = getattr(stream, "encoding", None) or "ascii"
+            stream.write(
+                data.encode(encoding, "backslashreplace").decode(encoding)
+            )
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def flush(self):
+        try:
+            self.stream.flush()
+        except Exception:
+            pass
+
+
+oldStdOut = _ConsoleWriter(_oldStdOut)
+oldStdErr = _ConsoleWriter(_oldStdErr)
+
+
+class _LogStream(io.TextIOBase):
+    """
+    File-like object that replaces sys.stdout / sys.stderr and sends
+    everything written to it to the EventGhost log.
+    """
+    encoding = "utf-8"
+    errors = "replace"
+
+    def __init__(self, log, icon, consoleStream):
+        io.TextIOBase.__init__(self)
+        self._log = log
+        self._icon = icon
+        self._consoleStream = consoleStream
+
+    def write(self, data):
+        if isinstance(data, (bytes, bytearray)):
+            data = bytes(data).decode("utf-8", "replace")
+        elif not isinstance(data, str):
+            data = str(data)
+        self._log.Write(data, self._icon)
+        if eg.debugLevel:
+            self._consoleStream.write(data)
+        return len(data)
+
+    def writable(self):
+        return True
+
+    def isatty(self):
+        return False
+
+    def flush(self):
+        pass
 
 INFO_ICON = eg.Icons.INFO_ICON
 ERROR_ICON = eg.Icons.ERROR_ICON
@@ -45,7 +110,7 @@ WARNING_ICON = eg.Icons.WARNING_ICON
 def _build_notice(icon, args):
     strs = [
         str(eg.Tasklet.GetCurrentId()),
-        str(currentThread().getName()) + ":"
+        str(current_thread().name) + ":"
     ]
 
     for arg in args:
@@ -67,21 +132,18 @@ def _build_notice(icon, args):
     ) + '\n'
     msg += "\n"
 
-    try:
-        oldStdErr.write(std_msg)
-    except:
-        oldStdErr.write(std_msg.decode("mbcs"))
+    oldStdErr.write(std_msg)
 
     return msg
 
 
-class DummyLogCtrl(object):
+class DummyLogCtrl:
     def WriteLine(self, line, icon, wRef, when, indent):
         #oldStdOut.write("%s\n" % line)
         pass
 
 
-class Log(object):
+class Log:
     def __init__(self):
         self.logListeners = []
         self.eventListeners = []
@@ -90,29 +152,9 @@ class Log(object):
         self.data = deque()
         self.maxlength = 5000
         self.ctrl = DummyLogCtrl()
-        log = self
-
-        class StdOut:
-            def write(self, data):
-                log.Write(data, INFO_ICON)
-                if eg.debugLevel:
-                    try:
-                        oldStdOut.write(data)
-                    except:
-                        oldStdOut.write(data.decode("mbcs"))
-
-        class StdErr:
-            def write(self, data):
-                log.Write(data, ERROR_ICON)
-                if eg.debugLevel:
-                    try:
-                        oldStdErr.write(data)
-                    except:
-                        oldStdErr.write(data.decode("mbcs"))
-
         if eg.startupArguments.isMain:
-            sys.stdout = StdOut()
-            sys.stderr = StdErr()
+            sys.stdout = _LogStream(self, INFO_ICON, oldStdOut)
+            sys.stderr = _LogStream(self, ERROR_ICON, oldStdErr)
         if eg.debugLevel == 2:
             if hasattr(_oldStdErr, "_displayMessage"):
                 _oldStdErr._displayMessage = False
@@ -121,7 +163,7 @@ class Log(object):
             import warnings
             warnings.simplefilter('error', UnicodeWarning)
             self.PrintDebugNotice("----------------------------------------")
-            self.PrintDebugNotice("        {0} started".format(eg.APP_NAME))
+            self.PrintDebugNotice(f"        {eg.APP_NAME} started")
             self.PrintDebugNotice("----------------------------------------")
             self.PrintDebugNotice(eg.APP_NAME, "Version:", eg.Version.string)
             self.PrintDebugNotice("Machine type:", platform.machine())
@@ -133,14 +175,14 @@ class Log(object):
                 platform.python_version(),
                 platform.python_implementation(),
                 platform.python_build(),
-                "[{0}]".format(platform.python_compiler())
+                f"[{platform.python_compiler()}]"
             )
             self.PrintDebugNotice("----------------------------------------")
 
         # redirect all wxPython error messages to our log
-        class MyLog(wx.PyLog):
-            def DoLog(self, level, msg, dummyTimestamp):
-                if (level >= 6):
+        class MyLog(wx.Log):
+            def DoLogRecord(self, level, msg, dummyInfo):
+                if (level >= wx.LOG_Debug):
                     return
                 sys.stderr.write("wxError%d: %s\n" % (level, msg))
         wx.Log.SetActiveTarget(MyLog())
@@ -170,8 +212,8 @@ class Log(object):
         payload = event.payload
         eventstring = event.string
         if payload is not None:
-            if type(payload) == UnicodeType:
-                mesg = eventstring + ' u"' + payload + '"'
+            if isinstance(payload, str):
+                mesg = eventstring + ' "' + payload + '"'
             else:
                 mesg = eventstring + ' ' + repr(payload)
         else:
@@ -236,17 +278,16 @@ class Log(object):
             'Traceback (most recent call last) (%s):\n' % eg.Version.string
         ]
         if tbTraceback:
-            decode = codecs.getdecoder('mbcs')
-            for fname, lno, funcName, text in extract_tb(tbTraceback)[skip:]:
+            for frame in extract_tb(tbTraceback)[skip:]:
                 slist.append(
-                    u'  File "%s", line %d, in %s\n' % (
-                        decode(fname)[0], lno, funcName
+                    '  File "%s", line %s, in %s\n' % (
+                        frame.filename, frame.lineno, frame.name
                     )
                 )
-                if text:
-                    slist.append("    %s\n" % text)
+                if frame.line:
+                    slist.append("    %s\n" % frame.line)
         for line in format_exception_only(tbType, tbValue):
-            slist.append(decode(line)[0])
+            slist.append(line)
         error = "".join(slist)
         if source is not None:
             source = ref(source)
@@ -269,10 +310,9 @@ class Log(object):
             self.ctrl = DummyLogCtrl()
 
     def Write(self, text, icon, wRef=None):
-        try:
-            lines = (self.buffer + text).split("\n")
-        except UnicodeDecodeError:
-            lines = (self.buffer + text.decode("mbcs")).split("\n")
+        if isinstance(text, bytes):
+            text = text.decode("utf-8", "replace")
+        lines = (self.buffer + text).split("\n")
         self.buffer = lines[-1]
         data = self.data
         when = time()
@@ -286,7 +326,7 @@ class Log(object):
         if source is not None:
             source = ref(source)
         #strs = [unicode(arg) for arg in args]
-        self.Write(sep.join(args) + end, icon, source)
+        self.Write(sep.join([str(arg) for arg in args]) + end, icon, source)
 
     def _WriteLine(self, line, icon, wRef, when, indent):
         if self.NativeLog:

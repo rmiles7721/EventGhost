@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,10 +15,11 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-from ctypes.wintypes import (
-    BOOL, DWORD, LPCVOID, LPCWSTR, LPVOID, POINTER, byref, c_char, c_uint,
-    cast, pointer, sizeof, Structure, windll, WinError,
+from ctypes import (
+    POINTER, Structure, WinError, byref, c_char, c_uint, cast, pointer,
+    sizeof, windll,
 )
+from ctypes.wintypes import BOOL, DWORD, LPCVOID, LPCWSTR, LPVOID
 
 PUINT = POINTER(c_uint)
 LPDWORD = POINTER(DWORD)
@@ -67,7 +67,7 @@ def GetFileVersion(filename):
     uLen = c_uint()
     lpffi = POINTER(VS_FIXEDFILEINFO)()
     lplpBuffer = cast(pointer(lpffi), POINTER(LPVOID))
-    if not VerQueryValue(lpData, u"\\", lplpBuffer, byref(uLen)):
+    if not VerQueryValue(lpData, "\\", lplpBuffer, byref(uLen)):
         raise WinError()
     ffi = lpffi.contents
     return (

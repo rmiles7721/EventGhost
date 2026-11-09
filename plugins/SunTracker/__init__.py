@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # plugins/SunTracker/__init__.py
@@ -142,9 +141,9 @@ import sys
 import os
 import random
 import calendar
-import Sun
-import pywapi
-import weather_conditions
+from . import Sun
+from . import pywapi
+from . import weather_conditions
 from threading import Thread, Event
 
 
@@ -365,15 +364,15 @@ class SunState(Sun.Sun):
 
 
     def getCivilDayTwilightLength(self, year, month, day, lon, lat):
-        print self.dayCivilTwilightLength(year, month, day, lon, lat)
+        print(self.dayCivilTwilightLength(year, month, day, lon, lat))
 
 
     def getNauticalDayTwilightLength(self, year, month, day, lon, lat):
-        print self.dayNauticalTwilightLength(year, month, day, lon, lat)
+        print(self.dayNauticalTwilightLength(year, month, day, lon, lat))
 
 
     def getAstronomicalDayTwilightLength(self, year, month, day, lon, lat):
-        print self.dayAstronomicalTwilightLength(year, month, day, lon, lat)
+        print(self.dayAstronomicalTwilightLength(year, month, day, lon, lat))
 
 
 
@@ -619,7 +618,7 @@ class SuntrackerThread(Thread):
                 if(
                   (int(trigTime) < int(StrCheck(night_OFF))
                     and int(csSR) >= int(StrCheck(night_OFF))
-                    and int(trigTime) < 0600
+                    and int(trigTime) < 0o600  # NOTE: Py2 octal literal 0600 == 384; kept as-is to preserve behavior
                     and(
                             int(trigTimeSR) < int(csSR)
                             or int(trigTime) < int(csSR)
@@ -660,16 +659,16 @@ class SuntrackerThread(Thread):
             ):
                 if(
                    (int(trigTime) >= int(StrCheck(night_OFF))
-                    and int(StrCheck(night_OFF)) < 0600
+                    and int(StrCheck(night_OFF)) < 0o600  # NOTE: Py2 octal literal 0600 == 384; kept as-is to preserve behavior
                     and int(trigTime) < int(StrCheck(morning_ON)))
                     or self.lastAction[1] == "OFF"
                 ):
                     light = 0
                 if(
                     int(trigTime) >= int(StrCheck(night_OFF))
-                    and int(StrCheck(night_OFF)) < 0600
+                    and int(StrCheck(night_OFF)) < 0o600  # NOTE: Py2 octal literal 0600 == 384; kept as-is to preserve behavior
                     and morning_ON == "----"
-                    and int(trigTime) < 0600
+                    and int(trigTime) < 0o600  # NOTE: Py2 octal literal 0600 == 384; kept as-is to preserve behavior
                 ):
                     light = 0
             if(
@@ -683,7 +682,7 @@ class SuntrackerThread(Thread):
             ):
                 if(
                    (int(trigTime) > 0000
-                    and int(trigTime) < 0600
+                    and int(trigTime) < 0o600  # NOTE: Py2 octal literal 0600 == 384; kept as-is to preserve behavior
                     and(
                         int(trigTime) < int(StrCheck(morning_ON))
                         or morning_ON == "----"
@@ -1234,7 +1233,7 @@ class SuntrackerThread(Thread):
                 bMghost = True
 
             # Set the conditions depending on the weather
-            if self.iWeather <> 0:
+            if self.iWeather != 0:
                 self.currCondition = self.plugin.currCondition
 
                 # Adjust the sunrise/sunset trig times to weather condition
@@ -1575,7 +1574,7 @@ class Suntracker(eg.PluginClass):
         eventPrefix = "Main",
         weatherChange = False
     ):
-        print self.text.started
+        print(self.text.started)
         self.myLongitude = myLongitude
         self.myLatitude = myLatitude
         self.location_id = location_id
@@ -1612,11 +1611,11 @@ class Suntracker(eg.PluginClass):
         if self.restarted:
             self.restarted = False
             self.RestartAllSuntrackers()
-        self.pData = eg.configDir + '\plugins\SunTracker'
+        self.pData = eg.configDir + r'\plugins\SunTracker'
         if not os.path.exists(self.pData) and not os.path.isdir(self.pData):
                 os.makedirs(self.pData)
         if ConfigData.movingGhost:
-            print self.text.lg_movingG_2 + "ON"
+            print(self.text.lg_movingG_2 + "ON")
 
         #Get the various possible weather conditions
         self.dark = weather_conditions.weather_conditions_dark()
@@ -1633,7 +1632,7 @@ class Suntracker(eg.PluginClass):
 
     def __stop__(self):
         self.mainThreadEvent.set()
-        print self.text.closing
+        print(self.text.closing)
         self.AbortAllSuntrackers()
         self.started = False
 
@@ -1655,14 +1654,14 @@ class Suntracker(eg.PluginClass):
 
 
     def SetVar(self, prm):
-        from threading import currentThread
+        from threading import current_thread
         trItem = self.info.treeItem
         args = list(trItem.GetArguments())
         self.restarted = True
         for i in prm:
             arg = prm[i]
             args[int(i)] = arg
-        ct = currentThread()
+        ct = current_thread()
         if ct == eg.actionThread._ThreadWorker__thread:
             trItem.SetArguments(args) # __stop__ / __start__
             eg.document.SetIsDirty()
@@ -1674,7 +1673,7 @@ class Suntracker(eg.PluginClass):
             )
         else:
             eg.scheduler.AddTask(0.5, self.SetVarMain, trItem, args)
-        print 'Vacation/Empty House modes changed for SunTracker: ', prm
+        print('Vacation/Empty House modes changed for SunTracker: ', prm)
 
 
     def LogToFile(self, s, fName):
@@ -1688,14 +1687,11 @@ class Suntracker(eg.PluginClass):
                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
             )
             logStr = timeStamp+"\t"+s+"<br\n>"
-            fileHandle = None
-
-            progData = eg.configDir + '\plugins\SunTracker'
+            progData = eg.configDir + r'\plugins\SunTracker'
             if not os.path.exists(progData) and not os.path.isdir(progData):
                     os.makedirs(progData)
-            fileHandle = open(progData+'/'+fName, 'a')
-            fileHandle.write(logStr)
-            fileHandle.close()
+            with open(progData+'/'+fName, 'a', encoding='utf-8') as fileHandle:
+                fileHandle.write(logStr)
 
 
     def Check_for_daylight_saving(self):
@@ -1800,14 +1796,14 @@ class Suntracker(eg.PluginClass):
         if  currCondition in self.half_bright:
             cFound = True
             trigTimeSR = self.GetOffsetTimeSR(
-                                - iWeather/2
+                                - iWeather//2
                                 + iOffset
                          )
             trigTimeSS = self.GetOffsetTimeSS(
-                                - iWeather/2
+                                - iWeather//2
                                 + iOffset
                          )
-            timeCompensation = - iWeather/2 + iOffset
+            timeCompensation = - iWeather//2 + iOffset
 
         if  currCondition in self.bright:
             cFound = True
@@ -1859,7 +1855,7 @@ class Suntracker(eg.PluginClass):
                                  )
                     timeCompensation = iWeather + iOffset
             else:
-                timeCompensation = iWeather/2 + iOffset
+                timeCompensation = iWeather//2 + iOffset
 
         if currCondition in self.excpt:
             cFound = True
@@ -1888,7 +1884,7 @@ class Suntracker(eg.PluginClass):
         dat1 = str(t1).split(".")
         dat2 = str(t2).split(".")
 
-        if int(strTz[0]) < 0 and strTz[1] <> '00':
+        if int(strTz[0]) < 0 and strTz[1] != '00':
             strTz[1] = '-' + strTz[1]
 
         if int(dat1[0]) < 0 and int(dat1[1]) > 0:
@@ -1947,7 +1943,7 @@ class Suntracker(eg.PluginClass):
     def main(self,mainThreadEvent):
         self.iGetWeatherCntr = 0
         i = 0
-        while not mainThreadEvent.isSet():
+        while not mainThreadEvent.is_set():
             if self.initsynch:
                 mainThreadEvent.wait(1.0)
                 self.currCondition = self.CheckWeatherCondition()
@@ -2045,7 +2041,7 @@ class Suntracker(eg.PluginClass):
                 if self.weatherStatus:
                     if(
                         (self.weatherChange and
-                             self.currCondition <> self.prevcurrCondition)
+                             self.currCondition != self.prevcurrCondition)
                         or not self.weatherChange
                     ):
                         eg.TriggerEvent(
@@ -2100,9 +2096,9 @@ class Suntracker(eg.PluginClass):
         eventPrefix,
         weatherChange
     ):
-        if self.suntrackerThreads.has_key(suntrackerName):
+        if suntrackerName in self.suntrackerThreads:
             t = self.suntrackerThreads[suntrackerName]
-            if t.isAlive():
+            if t.is_alive():
                 t.AbortSuntracker()
             del self.suntrackerThreads[suntrackerName]
         t = SuntrackerThread(
@@ -2150,14 +2146,14 @@ class Suntracker(eg.PluginClass):
 
 
     def AbortSuntracker(self, suntracker):
-        if self.suntrackerThreads.has_key(suntracker):
+        if suntracker in self.suntrackerThreads:
             t = self.suntrackerThreads[suntracker]
             t.AbortSuntracker()
             del self.suntrackerThreads[suntracker]
 
 
     def AbortAllSuntrackers(self):
-        for i, item in enumerate(self.suntrackerThreads):
+        for i, item in enumerate(list(self.suntrackerThreads)):
             t = self.suntrackerThreads[item]
             t.AbortSuntracker()
             del t
@@ -2253,8 +2249,8 @@ class Suntracker(eg.PluginClass):
             suntrackerListCtrl.InsertColumn(i, colLabel)
 
         #setting col width to fit label
-        suntrackerListCtrl.InsertStringItem(0, "Test Suntracker Name")
-        suntrackerListCtrl.SetStringItem(0, 1, "Test EventName On")
+        suntrackerListCtrl.InsertItem(0, "Test Suntracker Name")
+        suntrackerListCtrl.SetItem(0, 1, "Test EventName On")
 
         size = 0
         for i in range(2):
@@ -2373,7 +2369,7 @@ class Suntracker(eg.PluginClass):
             '+14.00'
         ]
         iTimeZoneCtrl.SetInitialSize((60,-1))
-        iTimeZoneCtrl.AppendItems(strings=list)
+        iTimeZoneCtrl.AppendItems(list)
         if list.count(iTimeZone)==0:
             iTimeZoneCtrl.Select(n=0)
         else:
@@ -2398,7 +2394,7 @@ class Suntracker(eg.PluginClass):
 
         unitCtrl = wx.Choice(parent=panel, pos=(10,10))
         list = ['metric', 'non-metric']
-        unitCtrl.AppendItems(strings=list)
+        unitCtrl.AppendItems(list)
         if list.count(unit)==0:
             unitCtrl.Select(n=0)
         else:
@@ -2460,7 +2456,7 @@ class Suntracker(eg.PluginClass):
             '11',
             '12'
         ]
-        summerBeginsCtrl.AppendItems(strings=list)
+        summerBeginsCtrl.AppendItems(list)
         if list.count(summerSeasonBegins)==0:
             summerBeginsCtrl.Select(n=0)
         else:
@@ -2486,7 +2482,7 @@ class Suntracker(eg.PluginClass):
             '11',
             '12'
         ]
-        summerEndsCtrl.AppendItems(strings=list)
+        summerEndsCtrl.AppendItems(list)
         if list.count(summerSeasonEnds)==0:
             summerEndsCtrl.Select(n=0)
         else:
@@ -2532,22 +2528,22 @@ class Suntracker(eg.PluginClass):
         p = font.GetPointSize()
 
         font.SetPointSize(9)
-        font.SetWeight(wx.BOLD)
+        font.SetWeight(wx.FONTWEIGHT_BOLD)
         panel.SetFont(font)
         box = wx.StaticBox(panel,-1, self.text.listhl)
         font.SetPointSize(p)
-        font.SetWeight(wx.NORMAL)
+        font.SetWeight(wx.FONTWEIGHT_NORMAL)
         panel.SetFont(font)
         Sizer_1 = wx.StaticBoxSizer(box,wx.VERTICAL)
         Sizer_1.Add(mySizer_1)
         panel.sizer.Add(Sizer_1, 0, flag = wx.EXPAND)
 
         font.SetPointSize(9)
-        font.SetWeight(wx.BOLD)
+        font.SetWeight(wx.FONTWEIGHT_BOLD)
         panel.SetFont(font)
         box = wx.StaticBox(panel,-1, self.text.pHeading)
         font.SetPointSize(p)
-        font.SetWeight(wx.NORMAL)
+        font.SetWeight(wx.FONTWEIGHT_NORMAL)
         panel.SetFont(font)
         Sizer_2 = wx.StaticBoxSizer(box,wx.VERTICAL)
         Sizer_2.Add(mySizer_2)
@@ -2557,13 +2553,13 @@ class Suntracker(eg.PluginClass):
         def PopulateList(event):
             suntrackerListCtrl.DeleteAllItems()
             row = 0
-            for i, item in enumerate(self.suntrackerThreads):
+            for i, item in enumerate([*self.suntrackerThreads]):
                 t = self.suntrackerThreads[item]
-                if t.isAlive():
-                    suntrackerListCtrl.InsertStringItem(row, t.name)
-                    suntrackerListCtrl.SetStringItem(row,
+                if t.is_alive():
+                    suntrackerListCtrl.InsertItem(row, t.name)
+                    suntrackerListCtrl.SetItem(row,
                         1, t.eventNameOn)
-                    suntrackerListCtrl.SetStringItem(row,
+                    suntrackerListCtrl.SetItem(row,
                         2, t.eventNameOff)
                     row += 1
             ListSelection(wx.CommandEvent())
@@ -2599,7 +2595,7 @@ class Suntracker(eg.PluginClass):
 
         def OnSize(event):
             suntrackerListCtrl.SetColumnWidth(
-                6,
+                suntrackerListCtrl.GetColumnCount() - 1,
                 wx.LIST_AUTOSIZE_USEHEADER
             )
             event.Skip()
@@ -3926,44 +3922,44 @@ class SuntrackerAction(eg.ActionClass):
         p = font.GetPointSize()
 
         font.SetPointSize(9)
-        font.SetWeight(wx.BOLD)
+        font.SetWeight(wx.FONTWEIGHT_BOLD)
         panel.SetFont(font)
         box = wx.StaticBox(panel,-1, self.text.general)
         font.SetPointSize(p)
-        font.SetWeight(wx.NORMAL)
+        font.SetWeight(wx.FONTWEIGHT_NORMAL)
         panel.SetFont(font)
         Sizer_1 = wx.StaticBoxSizer(box,wx.VERTICAL)
         Sizer_1.Add(mySizer_1)
         panel.sizer.Add(Sizer_1, 0, flag = wx.EXPAND)
 
         font.SetPointSize(9)
-        font.SetWeight(wx.BOLD)
+        font.SetWeight(wx.FONTWEIGHT_BOLD)
         panel.SetFont(font)
         box = wx.StaticBox(panel,-1, self.text.daytime)
         font.SetPointSize(p)
-        font.SetWeight(wx.NORMAL)
+        font.SetWeight(wx.FONTWEIGHT_NORMAL)
         panel.SetFont(font)
         Sizer_2 = wx.StaticBoxSizer(box,wx.VERTICAL)
         Sizer_2.Add(mySizer_2)
         panel.sizer.Add(Sizer_2, 0, flag = wx.EXPAND)
 
         font.SetPointSize(9)
-        font.SetWeight(wx.BOLD)
+        font.SetWeight(wx.FONTWEIGHT_BOLD)
         panel.SetFont(font)
         box = wx.StaticBox(panel,-1, self.text.eventrules)
         font.SetPointSize(p)
-        font.SetWeight(wx.NORMAL)
+        font.SetWeight(wx.FONTWEIGHT_NORMAL)
         panel.SetFont(font)
         Sizer_3 = wx.StaticBoxSizer(box,wx.VERTICAL)
         Sizer_3.Add(mySizer_3)
         panel.sizer.Add(Sizer_3, 0, flag = wx.EXPAND)
 
         font.SetPointSize(9)
-        font.SetWeight(wx.BOLD)
+        font.SetWeight(wx.FONTWEIGHT_BOLD)
         panel.SetFont(font)
         box = wx.StaticBox(panel,-1, self.text.mghost)
         font.SetPointSize(p)
-        font.SetWeight(wx.NORMAL)
+        font.SetWeight(wx.FONTWEIGHT_NORMAL)
         panel.SetFont(font)
         Sizer_4 = wx.StaticBoxSizer(box,wx.VERTICAL)
         Sizer_4.Add(mySizer_4)
@@ -4388,10 +4384,10 @@ class SetMovingGhostON(eg.ActionClass):
     def __call__(self):
         if not self.plugin.initsynch:
             if not ConfigData.movingGhost:
-                print self.text.txtMG_ON
+                print(self.text.txtMG_ON)
             ConfigData.movingGhost = True
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
 
@@ -4402,10 +4398,10 @@ class SetMovingGhostOFF(eg.ActionClass):
     def __call__(self):
         if not self.plugin.initsynch:
             if ConfigData.movingGhost:
-                print self.text.txtMG_OFF
+                print(self.text.txtMG_OFF)
             ConfigData.movingGhost = False
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
 
@@ -4417,7 +4413,7 @@ class GetSunState(eg.ActionClass):
         if not self.plugin.initsynch:
             return self.plugin.sunIsUp
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
             return False
 
 
@@ -4433,7 +4429,7 @@ class GetSunStateWithTimeStamp(eg.ActionClass):
             else:
                 return 'Down|'+str(self.plugin.csSS)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
             return "Undefined"
 
 
@@ -4448,7 +4444,7 @@ class GetTimeFor_SunSet_SunRise(eg.ActionClass):
         if not self.plugin.initsynch:
             return 'Up|'+str(self.plugin.csSR), 'Down|'+str(self.plugin.csSS)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
             return "Undefined"
 
 
@@ -4461,7 +4457,7 @@ class GetWeatherCondition(eg.ActionClass):
         if not self.plugin.initsynch:
             return self.plugin.currCondition
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
             return "Undefined"
 
 
@@ -4497,7 +4493,7 @@ class GetSunStatusWeatherCompensated(eg.ActionClass):
             trigTimeSR = self.plugin.GetOffsetTimeSR(0)
             trigTimeSS = self.plugin.GetOffsetTimeSS(0)
 
-            if self.iWeather <> 0:
+            if self.iWeather != 0:
                 currCondition = self.plugin.currCondition
 
                 # Adjust the sunrise/sunset trig times to weather condition
@@ -4526,7 +4522,7 @@ class GetSunStatusWeatherCompensated(eg.ActionClass):
                 sunIsUpW = False
 
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
         return sunIsUpW
 
@@ -4665,7 +4661,7 @@ class IsSunDown(eg.ActionClass):
 
 
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
         return sunIsDown
 
@@ -4789,7 +4785,7 @@ class InsideRangeWeatherCompensated(eg.ActionClass):
                 tlStartType not in list or
                 tlEndType not in list
             ):
-                print "Wrong parameters"
+                print("Wrong parameters")
                 return False
 
             self.iOffset = iOffset
@@ -4883,7 +4879,7 @@ class InsideRangeWeatherCompensated(eg.ActionClass):
                 eg.StopMacro()
 
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
         return isInsideRange
 
@@ -4958,7 +4954,7 @@ class InsideRangeWeatherCompensated(eg.ActionClass):
         mySizer_0.Add(iWeatherCtrl,(2,1))
 
         tlStartTypeCtrl = wx.Choice(parent=panel, pos=(10,10))
-        tlStartTypeCtrl.AppendItems(strings=list)
+        tlStartTypeCtrl.AppendItems(list)
         if list.count(tlStartType)==0:
             tlStartTypeCtrl.Select(n=0)
         else:
@@ -4969,7 +4965,7 @@ class InsideRangeWeatherCompensated(eg.ActionClass):
         mySizer_1.Add(tlStartTypeCtrl,(1,1))
 
         tlEndTypeCtrl = wx.Choice(parent=panel, pos=(10,10))
-        tlEndTypeCtrl.AppendItems(strings=list)
+        tlEndTypeCtrl.AppendItems(list)
         if list.count(tlEndType)==0:
             tlEndTypeCtrl.Select(n=0)
         else:
@@ -5093,7 +5089,7 @@ class InsideRange(eg.ActionClass):
                 tlStartType not in list or
                 tlEndType not in list
             ):
-                print "Wrong parameters"
+                print("Wrong parameters")
                 return False
 
             self.iTimeAhead = iTimeAhead
@@ -5168,7 +5164,7 @@ class InsideRange(eg.ActionClass):
                 eg.StopMacro()
 
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
         return isInsideRange
 
@@ -5230,7 +5226,7 @@ class InsideRange(eg.ActionClass):
         mySizer_0.Add(iTimeAheadCtrl,(1,1))
 
         tlStartTypeCtrl = wx.Choice(parent=panel, pos=(10,10))
-        tlStartTypeCtrl.AppendItems(strings=list)
+        tlStartTypeCtrl.AppendItems(list)
         if list.count(tlStartType)==0:
             tlStartTypeCtrl.Select(n=0)
         else:
@@ -5241,7 +5237,7 @@ class InsideRange(eg.ActionClass):
         mySizer_1.Add(tlStartTypeCtrl,(1,1))
 
         tlEndTypeCtrl = wx.Choice(parent=panel, pos=(10,10))
-        tlEndTypeCtrl.AppendItems(strings=list)
+        tlEndTypeCtrl.AppendItems(list)
         if list.count(tlEndType)==0:
             tlEndTypeCtrl.Select(n=0)
         else:
@@ -5305,7 +5301,7 @@ class GetCurrentCondition(eg.ActionClass):
         if not self.plugin.initsynch:
             return self.plugin.weather_data['condition']
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
             return "Undefined"
 
 
@@ -5318,7 +5314,7 @@ class GetForecasts(eg.ActionClass):
         if not self.plugin.initsynch:
             return self.plugin.weather_data['forecasts']
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
             return "Undefined"
 
 
@@ -5331,7 +5327,7 @@ class GetWindData(eg.ActionClass):
         if not self.plugin.initsynch:
             return self.plugin.weather_data['wind']
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
             return "Undefined"
 
 
@@ -5344,7 +5340,7 @@ class GetAtmosphereData(eg.ActionClass):
         if not self.plugin.initsynch:
             return self.plugin.weather_data['atmosphere']
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
             return "Undefined"
 
 
@@ -5360,7 +5356,7 @@ class SetVacationON(eg.ActionClass):
             }
             self.plugin.SetVar(prm)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
 
@@ -5375,7 +5371,7 @@ class SetVacationOFF(eg.ActionClass):
             }
             self.plugin.SetVar(prm)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
 
@@ -5390,7 +5386,7 @@ class SetEmptyHouseON(eg.ActionClass):
             }
             self.plugin.SetVar(prm)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
 
@@ -5405,7 +5401,7 @@ class SetEmptyHouseOFF(eg.ActionClass):
             }
             self.plugin.SetVar(prm)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
 
@@ -5441,7 +5437,7 @@ class SetLocation(eg.ActionClass):
             }
             self.plugin.SetVar(prm)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
     # Get the choice from dropdown and perform some action
@@ -5576,7 +5572,7 @@ class SetLocation(eg.ActionClass):
             '+14.00'
         ]
         iTimeZoneCtrl.SetInitialSize((60,-1))
-        iTimeZoneCtrl.AppendItems(strings=list)
+        iTimeZoneCtrl.AppendItems(list)
         if list.count(iTimeZone)==0:
             iTimeZoneCtrl.Select(n=0)
         else:
@@ -5639,7 +5635,7 @@ class SetLocation(eg.ActionClass):
             '11',
             '12'
         ]
-        summerBeginsCtrl.AppendItems(strings=list)
+        summerBeginsCtrl.AppendItems(list)
         if list.count(summerSeasonBegins)==0:
             summerBeginsCtrl.Select(n=0)
         else:
@@ -5665,7 +5661,7 @@ class SetLocation(eg.ActionClass):
             '11',
             '12'
         ]
-        summerEndsCtrl.AppendItems(strings=list)
+        summerEndsCtrl.AppendItems(list)
         if list.count(summerSeasonEnds)==0:
             summerEndsCtrl.Select(n=0)
         else:

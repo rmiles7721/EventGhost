@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -23,6 +22,21 @@ from time import time
 # Local imports
 import eg
 
+
+class _Task(tuple):
+    """
+    A (startTime, func, args, kwargs) tuple, that is ordered by startTime
+    only. (Python 3 can't compare the functions if two tasks have the same
+    start time.)
+    """
+    __slots__ = ()
+
+    def __lt__(self, other):
+        return self[0] < other[0]
+
+    def __gt__(self, other):
+        return self[0] > other[0]
+
 class Scheduler(threading.Thread):
     """
     Sometimes you want to execute some code at a specified time or after a
@@ -36,7 +50,7 @@ class Scheduler(threading.Thread):
         self.keepRunning = True
         self.event = threading.Event()
         self.lock = threading.Lock()
-        self.heap = [(time() + 100000000, None, None, None)]
+        self.heap = [_Task((time() + 100000000, None, None, None))]
         threading.Thread.__init__(
             self,
             target=self.MainLoop,
@@ -44,7 +58,7 @@ class Scheduler(threading.Thread):
         )
 
     def AddShortTask(self, waitTime, func, *args, **kwargs):
-        """
+        r"""
         This function will call the callable `func` after `waitTime`
         seconds (expressed as a floating point number) with optional
         parameters, by adding it to the scheduler's queue. A little example::
@@ -97,7 +111,7 @@ class Scheduler(threading.Thread):
         """
         try:
             self.lock.acquire()
-            task = (startTime, func, args, kwargs)
+            task = _Task((startTime, func, args, kwargs))
             heappush(self.heap, task)
             self.event.set()
         finally:
@@ -155,7 +169,7 @@ class Scheduler(threading.Thread):
                 startTime = self.heap[0][0]
             else:
                 self.lock.release()
-            timeout = startTime - time()
+            timeout = min(max(startTime - time(), 0), threading.TIMEOUT_MAX)
 
     def Stop(self):
         def DoIt():

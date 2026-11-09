@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -63,10 +62,10 @@ class UIR(eg.RawReceiverPlugin):
         time.sleep(0.05)
         serialThread.Flush()
         if init:
-            serialThread.Write("I")
+            serialThread.Write(b"I")
             time.sleep(0.05)
-            serialThread.Write("R")
-            if serialThread.Read(2, 1.0) != "OK":
+            serialThread.Write(b"R")
+            if serialThread.Read(2, 1.0) != b"OK":
                 self.serialThread.Close()
                 raise self.Exceptions.DeviceInitFailed
         serialThread.SetReadEventCallback(self.OnReceive)
@@ -80,7 +79,7 @@ class UIR(eg.RawReceiverPlugin):
         data = serialThread.Read(self.byteCount, 0.1)
         if len(data) < self.byteCount:
             return
-        self.TriggerEvent("".join("%02X" % ord(byte) for byte in data))
+        self.TriggerEvent(data.hex().upper())
 
 
     def Configure(self, port=0, byteCount=6, init=True):

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -23,12 +22,12 @@ import wx
 from ftplib import FTP
 from os.path import basename, getsize
 from threading import Event, Thread
-from time import clock
-from urlparse import urlparse
+from time import perf_counter as clock
+from urllib.parse import urlparse
 
 locale.setlocale(locale.LC_ALL, '')
 
-class ProgressFile(object):
+class ProgressFile:
     """
     A proxy to a file, that also holds progress information.
     """
@@ -83,8 +82,8 @@ class ProgressFile(object):
         """
         self.fileObject.close()
         elapsed = (clock() - self.startTime)
-        print "File uploaded in %0.2f seconds" % elapsed
-        print "Average speed: %0.2f KiB/s" % (self.size / (elapsed * 1024))
+        print("File uploaded in %0.2f seconds" % elapsed)
+        print("Average speed: %0.2f KiB/s" % (self.size / (elapsed * 1024)))
 
     def read(self, size):  #IGNORE:C0103 Invalid name "read"
         """
@@ -103,7 +102,7 @@ class ProgressFile(object):
                 self.pos
             )
             if res is False:
-                return ""
+                return b""
         self.pos += size
         return self.fileObject.read(size)
 
@@ -187,7 +186,7 @@ class UploadDialog(wx.Dialog):
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(self.messageCtrl, 0, wx.EXPAND | wx.ALL, 5)
         sizer.Add(self.gauge, 0, wx.EXPAND | wx.ALL, 5)
-        sizer.Add(sizer2, 0, wx.ALIGN_CENTER | wx.EXPAND | wx.LEFT | wx.RIGHT, 15)
+        sizer.Add(sizer2, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 15)
         sizer.Add((10, 10))
         sizer.Add(self.cancelButton, 0, wx.ALIGN_RIGHT | wx.RIGHT | wx.BOTTOM, 10)
         self.SetSizerAndFit(sizer)
@@ -246,7 +245,7 @@ def FormatBytes(numBytes):
     """
     Returns a formatted string of a byte count value.
     """
-    return locale.format("%d", numBytes, grouping=True)
+    return locale.format_string("%d", numBytes, grouping=True)
 
 def GetTimeStr(seconds):
     """
@@ -333,12 +332,12 @@ def UploadWithSftp(urlComponents, filename, dialog, log):
             urlComponents.username,
             urlComponents.password,
         )
-    except paramiko.SSHException:
-        exit("Error: Couldn't connect to server")
-    except paramiko.AuthenicationException:
+    except paramiko.AuthenticationException:
         exit("Error: Authentication Exception")
     except paramiko.BadHostKeyException:
         exit("Error: Bad Host Key Exception")
+    except (paramiko.SSHException, OSError):
+        exit("Error: Couldn't connect to server")
 
     try:
         client = sshClient.open_sftp()
@@ -377,7 +376,7 @@ def UploadWithSftp(urlComponents, filename, dialog, log):
         log("Upload canceled by user.")
     else:
         if s.st_size != file_size:
-            raise IOError(
+            raise OSError(
                 'size mismatch in put!  %d != %d' % (s.st_size, file_size)
             )
         if basename(filename) in fileList:

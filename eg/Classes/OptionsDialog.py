@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,9 +17,10 @@
 
 import os
 import wx
+import wx.adv
 from os.path import exists, join
 from time import localtime, strftime
-from wx.combo import BitmapComboBox
+from wx.adv import BitmapComboBox
 
 # Local imports
 import eg
@@ -155,9 +155,9 @@ class OptionsDialog(eg.TaskletDialog):
         useFixedFontCtrl.Bind(wx.EVT_CHECKBOX, OnFixedFontBox)
 
         datestampCtrl = page1.TextCtrl(config.datestamp)
-        datestampCtrl.SetToolTipString(text.DatestampHelp)
+        datestampCtrl.SetToolTip(text.DatestampHelp)
         datestampLabel = page1.StaticText(text.Datestamp)
-        datestampLabel.SetToolTipString(text.DatestampHelp)
+        datestampLabel.SetToolTip(text.DatestampHelp)
         datestampSzr = wx.BoxSizer(wx.HORIZONTAL)
         datestampSzr.AddMany((
             (datestampLabel, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 5),
@@ -175,13 +175,18 @@ class OptionsDialog(eg.TaskletDialog):
                 wx.CallAfter(datestampCtrl.SetFocus)
             else:
                 datestampCtrl.SetBackgroundColour(
-                    wx.SystemSettings_GetColour(wx.SYS_COLOUR_WINDOW)
+                    wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOW)
                 )
                 datestampCtrl.Refresh()
 
         datestampCtrl.Bind(wx.EVT_KILL_FOCUS, OnDatestampKillFocus)
 
-        languageChoice = BitmapComboBox(page1, style=wx.CB_READONLY)
+        langGroupSizer = wx.StaticBoxSizer(
+            wx.StaticBox(page1, -1, text.LanguageGroup), wx.VERTICAL
+        )
+        languageChoice = BitmapComboBox(
+            langGroupSizer.GetStaticBox(), style=wx.CB_READONLY
+        )
         for name, code in zip(languageNameList, languageList):
             filename = os.path.join(eg.imagesDir, "flags", "%s.png" % code)
             if os.path.exists(filename):
@@ -193,7 +198,7 @@ class OptionsDialog(eg.TaskletDialog):
                 languageChoice.Append(name)
 
         if config.language not in languageList:
-            config.language='en_EN'
+            config.language = 'en_US'
 
         languageChoice.SetSelection(languageList.index(config.language))
         languageChoice.SetMinSize((150, -1))
@@ -226,10 +231,7 @@ class OptionsDialog(eg.TaskletDialog):
             )
         )
 
-        langGroupSizer = page1.VStaticBoxSizer(
-            text.LanguageGroup,
-            (languageChoice, 0, wx.LEFT | wx.RIGHT, INDENT_WIDTH),
-        )
+        langGroupSizer.Add(languageChoice, 0, wx.LEFT | wx.RIGHT, INDENT_WIDTH)
 
         page1Sizer = eg.VBoxSizer(
             ((15, 7), 1),
@@ -307,5 +309,12 @@ class OptionsDialog(eg.TaskletDialog):
     def UpdateFont(self, val):
         font = eg.document.frame.treeCtrl.GetFont()
         if val:
-            font = wx.Font(font.GetPointSize(), wx.DEFAULT, wx.NORMAL, wx.NORMAL, False, "Courier New")
+            font = wx.Font(
+                font.GetPointSize(),
+                wx.FONTFAMILY_DEFAULT,
+                wx.FONTSTYLE_NORMAL,
+                wx.FONTWEIGHT_NORMAL,
+                False,
+                "Courier New"
+            )
         wx.CallAfter(eg.document.frame.logCtrl.SetFont, font)

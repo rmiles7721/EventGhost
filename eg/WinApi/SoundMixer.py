@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,7 +16,7 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 # Local imports
-from Dynamic.Mmsystem import (
+from .Dynamic.Mmsystem import (
     addressof,
     byref,
     HMIXER,
@@ -163,6 +162,7 @@ class SoundMixerException(Exception):
     pass
 
 def ChangeMasterVolumeBy(value, deviceId=0):
+    import eg
 
     if eg.WindowsVersion >= 'Vista':
         minimum = 0
@@ -295,9 +295,9 @@ def GetDeviceLines(deviceId=0):
             hmixer, byref(mixerline), MIXER_GETLINEINFOF_DESTINATION
         ):
             continue
-        print "Destination:", destinationNum, mixerline.szName
+        print("Destination:", destinationNum, mixerline.szName)
         for name in GetControls(hmixer, mixerline):
-            print "        Control:", name
+            print("        Control:", name)
         for sourceNum in range(mixerline.cConnections):
             mixerline.cbStruct = sizeof(MIXERLINE)
             mixerline.dwDestination = destinationNum
@@ -306,9 +306,9 @@ def GetDeviceLines(deviceId=0):
                 hmixer, byref(mixerline), MIXER_GETLINEINFOF_SOURCE
             ):
                 continue
-            print "    Source:", sourceNum, mixerline.szName
+            print("    Source:", sourceNum, mixerline.szName)
             for name in GetControls(hmixer, mixerline):
-                print "            Control:", name
+                print("            Control:", name)
 
 def GetMasterVolume(deviceId=0):
     import eg
@@ -400,7 +400,7 @@ def GetMixerDevices(useList=False):
             continue
         # store the name of the device
         result.append(mixcaps.szPname)
-    return result if useList else dict((i - 1, result[i]) for i in range(len(result)))
+    return result if useList else {i - 1: result[i] for i in range(len(result))}
 
 def GetMute(deviceId=0):
     import eg
@@ -523,4 +523,4 @@ def ToggleMute(deviceId=0):
     return flag
 
 if __name__ == '__main__':
-    print GetDeviceLines()
+    print(GetDeviceLines())

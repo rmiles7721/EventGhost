@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © EventGhost Project <http://www.eventghost.net/>
@@ -43,6 +42,7 @@ eg.RegisterPlugin(
 )
 
 
+import codecs  # noqa: E402
 import time  # noqa: E402
 import wx  # noqa: E402
 
@@ -481,9 +481,12 @@ class Atric_IRWakeupUSB(eg.RawReceiverPlugin):
             data = global_serial_thread.Read(self.bytecount)
             if len(data) < self.bytecount:
                 return
-            self.TriggerEvent("".join("%02X" % ord(byte) for byte in data))
+            self.TriggerEvent(data.hex().upper())
         else:
-            global_serial_buffer += global_serial_thread.Read(1)
+            # the buffer holds the received bytes as a latin-1 str
+            global_serial_buffer += global_serial_thread.Read(1).decode(
+                'latin-1'
+            )
 
     def __stop__(self):
         global_serial_thread.Close()
@@ -633,9 +636,11 @@ class write(eg.ActionBase):
 
     def __call__(self, data=""):
         data = eg.ParseString(data)
-        data = data.decode("string_escape")
+        data = codecs.escape_decode(data.encode("latin-1"))[0].decode(
+            "latin-1"
+        )
 
-        global_serial_thread.Write(str(data))
+        global_serial_thread.Write((str(data)).encode('latin-1'))
 
         return global_serial_thread
 
@@ -710,12 +715,12 @@ class write_advanced(eg.ActionBase):
     ):
         generate_events_original = global_generate_events
 
-        if generate_events_original is True and (read_num_bytes > 0 or read_num_bytes is None):
+        if generate_events_original is True and (read_num_bytes is None or read_num_bytes > 0):
             temp = pause_event_generation()
             temp()
 
         if disable_infrared_while_write is True:
-            global_serial_thread.Write("L" + global_access_string)
+            global_serial_thread.Write(("L" + global_access_string).encode('latin-1'))
 
         temp = flush_input()
         temp()
@@ -723,9 +728,9 @@ class write_advanced(eg.ActionBase):
         # On error, try to write a second time
         # This helps avoid error 121 (semaphore timeout) with some drivers/devices
         try:
-            global_serial_thread.Write(str(data))
+            global_serial_thread.Write((str(data)).encode('latin-1'))
         except:
-            global_serial_thread.Write(str(data))
+            global_serial_thread.Write((str(data)).encode('latin-1'))
 
         time.sleep(float(timeout))
 
@@ -740,12 +745,12 @@ class write_advanced(eg.ActionBase):
         else:
             returndata = ""
 
-        if generate_events_original is True and (read_num_bytes > 0 or read_num_bytes is None):
+        if generate_events_original is True and (read_num_bytes is None or read_num_bytes > 0):
             temp = resume_event_generation()
             temp()
 
         if disable_infrared_while_write is True:
-            global_serial_thread.Write("C")
+            global_serial_thread.Write(("C").encode('latin-1'))
 
         return returndata
 
@@ -799,6 +804,8 @@ class write_advanced(eg.ActionBase):
         )
 
         dummy_ctrl = panel.StaticText("")
+        # a window can only live in one sizer (wxPhoenix asserts)
+        dummy_ctrl2 = panel.StaticText("")
 
         rb1 = panel.RadioButton(not flag, text.read_all, style=wx.RB_GROUP)
         rb2 = panel.RadioButton(flag, text.read_some)
@@ -850,6 +857,7 @@ class write_advanced(eg.ActionBase):
                 timeout_ctrl_label,
                 returnformat_ctrl_label,
                 dummy_ctrl,
+                dummy_ctrl2,
                 read_timeout_ctrl_label,
                 read_ctrl,
             )
@@ -883,7 +891,7 @@ class write_advanced(eg.ActionBase):
         Add(panel.StaticText(""))
         Add(eg.HBoxSizer(returnformat_ctrl_label, (5, 5), returnformat_ctrl))
         Add((5, 5))
-        Add(eg.HBoxSizer(dummy_ctrl, (5, 5), debug_ctrl))
+        Add(eg.HBoxSizer(dummy_ctrl2, (5, 5), debug_ctrl))
         Add(panel.StaticText(""))
         Add(eg.HBoxSizer(disable_infrared_while_write_ctrl))
 
@@ -1059,6 +1067,8 @@ class read(eg.ActionBase):
         read_ctrl = panel.StaticText(text.read)
 
         dummy_ctrl = panel.StaticText("")
+        # a window can only live in one sizer (wxPhoenix asserts)
+        dummy_ctrl2 = panel.StaticText("")
 
         debug_ctrl = panel.CheckBox(debug, text.debug_Label)
 
@@ -1075,7 +1085,8 @@ class read(eg.ActionBase):
                 read_ctrl,
                 returnformat_ctrl_label,
                 time_ctrl_label,
-                dummy_ctrl
+                dummy_ctrl,
+                dummy_ctrl2,
             )
         )
         eg.EqualizeWidths(
@@ -1097,7 +1108,7 @@ class read(eg.ActionBase):
         Add(panel.StaticText(""))
         Add(eg.HBoxSizer(returnformat_ctrl_label, (5, 5), returnformat_ctrl))
         Add((5, 5))
-        Add(eg.HBoxSizer(dummy_ctrl, (5, 5), debug_ctrl))
+        Add(eg.HBoxSizer(dummy_ctrl2, (5, 5), debug_ctrl))
 
         while panel.Affirmed():
             if rb1.GetValue():

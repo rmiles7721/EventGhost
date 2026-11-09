@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -26,6 +25,6 @@ class DisplayChoice(eg.Choice):
     A wx.Choice control, that shows all available displays.
     """
     def __init__(self, parent, value, *args, **kwargs):
-        numDisplays = wx.Display().GetCount()
+        numDisplays = wx.Display.GetCount()
         choices = ["Monitor %d" % (i + 1) for i in range(numDisplays)]
         eg.Choice.__init__(self, parent, value, choices, *args, **kwargs)

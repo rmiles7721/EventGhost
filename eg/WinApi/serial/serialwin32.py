@@ -6,7 +6,7 @@
 #(C) 2001-2003 Chris Liechti <cliechti@gmx.net>
 # this is distributed under a free software license, see license.txt
 
-from serialutil import *
+from .serialutil import *
 import win32file   # The base COM port and file IO functions.
 import win32event  # We use events and the WaitFor[Single|Multiple]Objects functions.
 import win32con    # constants.
@@ -126,7 +126,7 @@ class Serial(SerialBase):
                 win32con.FILE_ATTRIBUTE_NORMAL | win32con.FILE_FLAG_OVERLAPPED,
                 None
             )
-        except Exception, msg:
+        except Exception as msg:
             self.hComPort = None    #'cause __del__ is called anyway
             raise SerialException("could not open port: %s" % msg)
         # Setup a 4k buffer
@@ -166,16 +166,16 @@ class Serial(SerialBase):
                 n = min(comstat.cbInQue, size)
                 if n > 0:
                     rc, buf = win32file.ReadFile(self.hComPort, win32file.AllocateReadBuffer(n), self._overlappedRead)
-                    win32event.WaitForSingleObject(self._overlappedRead.hEvent, win32event.INFINITE)
-                    read = str(buf)
+                    n = win32file.GetOverlappedResult(self.hComPort, self._overlappedRead, 1)
+                    read = bytes(buf[:n])
                 else:
-                    read = ''
+                    read = b''
             else:
                 rc, buf = win32file.ReadFile(self.hComPort, win32file.AllocateReadBuffer(size), self._overlappedRead)
                 n = win32file.GetOverlappedResult(self.hComPort, self._overlappedRead, 1)
-                read = str(buf[:n])
+                read = bytes(buf[:n])
         else:
-            read = ''
+            read = b''
         return read
 
     def sendBreak(self):
@@ -229,10 +229,12 @@ class Serial(SerialBase):
 
     def write(self, s):
         """
-        Output the given string over the serial port.
+        Output the given bytes over the serial port. A str is encoded as
+        latin-1 for compatibility with code written for Python 2.
         """
         if not self.hComPort:
             raise portNotOpenError
+        s = to_bytes(s)
         if s:
             #~ win32event.ResetEvent(self._overlappedWrite.hEvent)
             err, n = win32file.WriteFile(self.hComPort, s, self._overlappedWrite)
@@ -242,6 +244,21 @@ class Serial(SerialBase):
                 n = win32file.GetOverlappedResult(self.hComPort, self._overlappedWrite, 1)
                 if n != len(s):
                     raise writeTimeoutError
+
+    # pyserial 3 style aliases, for code written against newer pyserial
+    def reset_input_buffer(self):
+        self.flushInput()
+
+    def reset_output_buffer(self):
+        self.flushOutput()
+
+    @property
+    def in_waiting(self):
+        return self.inWaiting()
+
+    @property
+    def is_open(self):
+        return self._isOpen
 
     def _reconfigurePort(self):
         """
@@ -328,7 +345,7 @@ class Serial(SerialBase):
 
         try:
             win32file.SetCommState(self.hComPort, comDCB)
-        except win32file.error, e:
+        except win32file.error as e:
             raise ValueError("Cannot configure port, some setting was wrong. Original message: %s" % e)
 
     def _reconfigureTimeout(self):
@@ -349,16 +366,16 @@ class Serial(SerialBase):
 
 #Nur Testfunktion!!
 if __name__ == '__main__':
-    print __name__
+    print(__name__)
     s = Serial()
-    print s
+    print(s)
 
     s = Serial(0)
-    print s
+    print(s)
 
     s.baudrate = 19200
     s.databits = 7
     s.close()
     s.port = 3
     s.open()
-    print s
+    print(s)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/Weather/__init__.py
 #
@@ -55,7 +54,7 @@ eg.RegisterPlugin(
 
 from win32com.client import constants
 import win32com.client
-import pywapi
+from . import pywapi
 import eg
 import wx
 
@@ -247,7 +246,7 @@ class GetWeatherFieldValue(eg.ActionClass):
              return None
         elif parameter_name1 == "" and parameter_name2 == "":
              return self.plugin.weather_data
-        elif parameter_name1 <> "" and parameter_name2 == "":
+        elif parameter_name1 != "" and parameter_name2 == "":
              return self.plugin.weather_data[parameter_name1]
         else:
              if type( self.plugin.weather_data[parameter_name1] ) == type (list()):
@@ -272,7 +271,7 @@ class GetWeatherFieldValue(eg.ActionClass):
 
         weatherkeys1= []
         if self.plugin.weather_data:
-            weatherkeys1= self.plugin.weather_data.keys()
+            weatherkeys1= list(self.plugin.weather_data.keys())
         else:
             eg.PrintError("Before configuring GetWeatherFieldValue Action, first execute GetWeatherFromGoogle Action Once sucessfully to retrieve available fields.")
         ParameterEdit1 = wx.ListBox(dialog, -1, choices= weatherkeys1, style=wx.LB_SINGLE)
@@ -299,9 +298,9 @@ class GetWeatherFieldValue(eg.ActionClass):
             weatherkeys2= []
             if self.plugin.weather_data and ParameterName1.GetValue() in weatherkeys1 :
                 if type( self.plugin.weather_data[ParameterName1.GetValue()] ) == type (dict()):
-                    weatherkeys2= self.plugin.weather_data[ParameterName1.GetValue()].keys()
+                    weatherkeys2= list(self.plugin.weather_data[ParameterName1.GetValue()].keys())
                 elif type( self.plugin.weather_data[ParameterName1.GetValue()] ) == type (list()):
-                    weatherkeys2= self.plugin.weather_data[ParameterName1.GetValue()][0].keys()
+                    weatherkeys2= list(self.plugin.weather_data[ParameterName1.GetValue()][0].keys())
             return weatherkeys2
 
         ParameterEdit2 = wx.ListBox(dialog, -1, choices= RefreshWeatherkeys2(), style=wx.LB_SINGLE)
@@ -322,7 +321,7 @@ class GetWeatherFieldValue(eg.ActionClass):
             weatherkeys3= []
             if self.plugin.weather_data and ParameterName1.GetValue() in weatherkeys1 :
                 if type( self.plugin.weather_data[ParameterName1.GetValue()] ) == type (list()):
-                    weatherkeys3= map (str , range(0 , len(self.plugin.weather_data[ParameterName1.GetValue()]) ))
+                    weatherkeys3= list(map (str , list(range(0 , len(self.plugin.weather_data[ParameterName1.GetValue()])))))
             return weatherkeys3
 
         ParameterEdit3 = wx.ListBox(dialog, -1, choices= RefreshWeatherkeys3(), style=wx.LB_SINGLE)

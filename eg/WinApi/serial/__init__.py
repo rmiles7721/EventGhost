@@ -11,4 +11,4 @@ import sys  # NOQA
 
 VERSION = "947"
 
-from serialwin32 import *  # NOQA
+from .serialwin32 import *  # NOQA

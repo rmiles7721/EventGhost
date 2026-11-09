@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -90,7 +89,7 @@ class ChangeDisplaySettings(eg.ActionBase):
         sizer.Add(depthChoice, (3, 1), flag=flag)
 
         panel.sizer.Add(sizer, 0, wx.EXPAND)
-        flag = wx.ALIGN_CENTER_VERTICAL | wx.TOP
+        flag = wx.TOP
         panel.sizer.Add(includeAllCheckBox, 0, flag, 10)
         panel.sizer.Add(updateRegistryCheckBox, 0, flag, 10)
 
@@ -102,8 +101,7 @@ class ChangeDisplaySettings(eg.ActionBase):
         def UpdateDeepth(event=None):
             resolution = GetClientData(resolutionChoice)
             settings.depthDict = depthDict = settings.modes[resolution]
-            depthList = depthDict.keys()
-            depthList.sort()
+            depthList = sorted(depthDict)
             depthChoice.Clear()
             sel = len(depthList) - 1
             for pos, bits in enumerate(depthList):
@@ -121,10 +119,10 @@ class ChangeDisplaySettings(eg.ActionBase):
             frequencyList = settings.depthDict[depth]
             frequencyChoice.Clear()
             sel = 0
-            for pos, frequency in enumerate(frequencyList):
-                frequencyChoice.Append("%d Hz" % frequency)
-                frequencyChoice.SetClientData(pos, frequency)
-                if frequency == frequency:
+            for pos, freq in enumerate(frequencyList):
+                frequencyChoice.Append("%d Hz" % freq)
+                frequencyChoice.SetClientData(pos, freq)
+                if freq == frequency:
                     sel = pos
             frequencyChoice.Select(sel)
             if event:
@@ -134,8 +132,7 @@ class ChangeDisplaySettings(eg.ActionBase):
             display = displayChoice.GetValue()
             modes = display.GetDisplayModes(includeAllCheckBox.GetValue())
             settings.modes = modes
-            resolutions = modes.keys()
-            resolutions.sort()
+            resolutions = sorted(modes)
             resolutionChoice.Clear()
             sel = 0
             for pos, res in enumerate(resolutions):

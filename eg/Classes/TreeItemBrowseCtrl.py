@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -50,9 +49,9 @@ class TreeItemBrowseCtrl(wx.TreeCtrl):
         srcRoot = srcTree.GetRootItem()
         text = srcTree.GetItemText(srcRoot)
         image = srcTree.GetItemImage(srcRoot)
-        obj = srcTree.GetPyData(srcRoot)
+        obj = srcTree.GetItemData(srcRoot)
         self.root = root = self.AddRoot(text, image)
-        self.SetPyData(root, obj)
+        self.SetItemData(root, obj)
 
         self.normalfont = self.GetItemFont(self.root)
         # evil workaround to get another font
@@ -80,8 +79,10 @@ class TreeItemBrowseCtrl(wx.TreeCtrl):
             if not self.IsExpanded(treeId):
                 self.Expand(treeId)
             tmp, cookie = self.GetFirstChild(treeId)
-            while self.GetPyData(tmp) is not item:
-                tmp, cookie = self.GetNextChild(tmp, cookie)
+            while tmp.IsOk() and self.GetItemData(tmp) is not item:
+                tmp, cookie = self.GetNextChild(treeId, cookie)
+            if not tmp.IsOk():
+                break
             treeId = tmp
         self.EnsureVisible(root)
         self.SelectItem(treeId)
@@ -90,7 +91,7 @@ class TreeItemBrowseCtrl(wx.TreeCtrl):
         # Be prepared, self.CollapseAndReset below may cause
         # another wx.EVT_TREE_ITEM_COLLAPSING event being triggered.
         treeId = event.GetItem()
-        if self.__collapsing or treeId is self.root:
+        if self.__collapsing or treeId == self.root:
             event.Veto()
         else:
             self.__collapsing = True
@@ -101,7 +102,7 @@ class TreeItemBrowseCtrl(wx.TreeCtrl):
     @eg.LogIt
     def OnExpanding(self, event):
         treeId = event.GetItem()
-        obj = self.GetPyData(treeId)
+        obj = self.GetItemData(treeId)
         for child in obj.childs:
             if not self.filterFunc(child):
                 continue
@@ -113,7 +114,7 @@ class TreeItemBrowseCtrl(wx.TreeCtrl):
                     else child.icon.disabledIndex
                 ),
                 -1,
-                wx.TreeItemData(child)
+                child
             )
             for subChild in child.childs:
                 if self.filterFunc(subChild):

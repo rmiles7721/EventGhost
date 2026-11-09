@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,11 +15,10 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
+import re
 import threading
 import webbrowser
 import wx
-from agithub.GitHub import GitHub
-from pkg_resources import parse_version
 
 # Local imports
 import eg
@@ -103,6 +101,30 @@ class MessageDialog(eg.Dialog):
         self.Close()
 
 
+def parse_version(version):
+    """
+    Returns a sort key for EventGhost version strings like "0.5.0",
+    "0.5.0-rc6" or "v0.5.0-beta2". Pre-releases sort before the final
+    release. (Replacement for the deprecated pkg_resources.parse_version.)
+    """
+    match = re.match(
+        r"v?(\d+(?:\.\d+)*)(?:[-.]?([a-zA-Z]+)\.?(\d*))?",
+        version.strip()
+    )
+    if not match:
+        return ((0, ), (-1, "", 0))
+    release = tuple(int(part) for part in match.group(1).split("."))
+    # strip trailing zeros, so that 0.5 == 0.5.0
+    while len(release) > 1 and release[-1] == 0:
+        release = release[:-1]
+    tag = match.group(2)
+    if tag is None:
+        pre = (1, "", 0)
+    else:
+        pre = (0, tag.lower(), int(match.group(3) or 0))
+    return (release, pre)
+
+
 def CenterOnParent(self):
     parent = eg.document.frame
     if parent is None:
@@ -111,11 +133,11 @@ def CenterOnParent(self):
     parentWidth, parentHeight = parent.GetSize()
     width, height = self.GetSize()
     self.SetPosition(
-        ((parentWidth - width) / 2 + x, (parentHeight - height) / 2 + y)
+        ((parentWidth - width) // 2 + x, (parentHeight - height) // 2 + y)
     )
 
 def ShowWaitDialog():
-    dialog = wx.Dialog(None, style=wx.THICK_FRAME | wx.DIALOG_NO_PARENT)
+    dialog = wx.Dialog(None, style=wx.RESIZE_BORDER | wx.DIALOG_NO_PARENT)
     staticText = wx.StaticText(dialog, -1, Text.waitMesg)
     sizer = wx.BoxSizer(wx.HORIZONTAL)
     sizer.Add(staticText, 1, wx.ALL, 20)
@@ -136,6 +158,9 @@ def _checkUpdate(manually=False):
         if manually:
             dialog = ShowWaitDialog()
 
+        # imported here, so a missing agithub package only disables the
+        # update check instead of breaking the import of this module
+        from agithub.GitHub import GitHub
         gh = GitHub()
 
         rc, data = gh.repos["EventGhost"]["EventGhost"].releases.get()

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,9 +17,9 @@
 
 import wx
 
-class StaticTextBox(wx.PyWindow):
+class StaticTextBox(wx.Window):
     def __init__(self, parent, id=-1, label='', pos=(-1, -1), size=(-1, -1)):
-        wx.PyWindow.__init__(
+        wx.Window.__init__(
             self,
             parent,
             id,
@@ -53,14 +52,15 @@ class StaticTextBox(wx.PyWindow):
         return False
 
     def GetValue(self):
-        return self.textCtrl.GetLabel()
+        return self.textCtrl.GetValue()
 
     def OnSize(self, event):
         if self.GetAutoLayout():
             self.Layout()
 
     def SetLabel(self, label):
-        self.textCtrl.SetLabel(label)
+        # wx 3.x asserts on wx.TextCtrl.SetLabel()
+        self.textCtrl.ChangeValue(label)
 
     def SetValue(self, label):
-        self.textCtrl.SetLabel(label)
+        self.textCtrl.ChangeValue(label)

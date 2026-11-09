@@ -1,9 +1,7 @@
-; USB-PC-Remote.def : Declares the module parameters for the DLL.
-
-LIBRARY      "USB-PC-Remote"
+LIBRARY      "WinUsbWrapper"
 
 EXPORTS
-    ; Explicit exports can go here
 	Start
 	Stop
-	
+	; alias used by eg/Classes/WinUsbRemote.py
+	End=Stop

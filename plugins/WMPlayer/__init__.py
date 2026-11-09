@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # Plugins/WMPlayer/__init__.py
 #

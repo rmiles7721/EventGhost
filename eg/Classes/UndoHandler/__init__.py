@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,17 +15,24 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
+import importlib
+
 MODULE_GLOBALS = globals()
 
 class UndoHandler:
     def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        moduleName = __name__ + "." + name
         try:
-            mod = __import__(name, MODULE_GLOBALS)
-            attr = getattr(mod, name)
-            self.__dict__[name] = attr
-            return attr
-        except ImportError:
+            mod = importlib.import_module(moduleName)
+        except ModuleNotFoundError as exc:
+            if exc.name != moduleName:
+                raise
             return self._EmptyNode
+        attr = getattr(mod, name)
+        self.__dict__[name] = attr
+        return attr
 
     def _EmptyNode(*args, **kwargs):
         return []
@@ -34,7 +40,7 @@ class UndoHandler:
 UndoHandler = UndoHandler()
 
 
-class UndoHandlerBase(object):
+class UndoHandlerBase:
     def __init__(self, document):
         self.document = document
 

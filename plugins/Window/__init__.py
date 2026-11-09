@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,17 +16,18 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import wx
+import wx.adv
 from ctypes import (
-    addressof, c_int, create_string_buffer, create_unicode_buffer, sizeof,
-    Structure, WinError,
+    addressof, byref, c_int, c_int32, c_size_t, c_uint32, c_void_p,
+    create_unicode_buffer, get_last_error, POINTER, sizeof, Structure,
+    WinDLL, WinError,
 )
-from ctypes.wintypes import INT, LPWSTR, UINT
-from win32api import CloseHandle, EnumDisplayMonitors
+from ctypes.wintypes import BOOL, DWORD, HANDLE, INT, LPARAM, UINT
+from win32api import EnumDisplayMonitors
 from win32con import (
-    MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, PROCESS_ALL_ACCESS,
+    MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE,
 )
 from win32gui import GetClassName, GetParent, IsChild
-from win32gui import SendMessage as win32guiSendMessage
 
 # Local imports
 import eg
@@ -35,9 +35,8 @@ from eg.WinApi import (
     GetWindowText, GetWindowThreadProcessId,
 )
 from eg.WinApi.Dynamic import (
-    _kernel32,
     # functions:
-    byref, GetAncestor, GetForegroundWindow, GetWindowRect, IsWindow,
+    GetAncestor, GetForegroundWindow, GetWindowRect, IsWindow,
     IsIconic, IsZoomed, MoveWindow, PostMessage as WinApiPostMessage,
     SendMessage as WinApiSendMessage, SetWindowPos, ShowWindow,
     # types:
@@ -51,9 +50,9 @@ from eg.WinApi.Utils import (
     GetContainingMonitor, GetHwndIcon, GetMonitorDimensions,
     GetWindowDimensions,
 )
-from FindWindow import FindWindow
-from SendKeys import SendKeys
-from win32_ctrls import win32_ctrls
+from .FindWindow import FindWindow
+from .SendKeys import SendKeys
+from .win32_ctrls import win32_ctrls
 
 eg.RegisterPlugin(
     name = "Window",
@@ -78,7 +77,7 @@ eg.RegisterPlugin(
 
 PROCESS_VM_OPERATION      = 8
 PROCESS_VM_READ           = 16
-#PROCESS_VM_WRITE          = 32
+PROCESS_VM_WRITE          = 32
 PROCESS_QUERY_INFORMATION = 1024
 
 LVCF_FMT         = 1
@@ -88,13 +87,17 @@ LVCF_SUBITEM     = 8
 LVCF_IMAGE       = 16
 LVCF_ORDER       = 32
 LVM_GETCOLUMN    = 4121
+LVM_GETHEADER    = 4127
+HDM_GETITEMCOUNT = 4608
 CB_GETCOUNT      = 326
 CB_GETCURSEL     = 327
 CB_GETLBTEXT     = 328
+CB_GETLBTEXTLEN  = 329
 LB_ERR           = -1
 LB_GETCOUNT      = 395
 LB_GETCURSEL     = 392
 LB_GETTEXT       = 393
+LB_GETTEXTLEN    = 394
 LB_GETSELCOUNT   = 400
 LB_GETSELITEMS   = 401
 SB_GETPARTS      = 1030
@@ -104,6 +107,7 @@ EM_GETLINE       = 196
 LVM_GETITEMCOUNT = 4100
 LVM_GETITEMSTATE = 4140
 LVM_GETITEMTEXT  = 4141
+LVM_GETITEMTEXTW = 4211
 #LVM_GETSELECTIONMARK = 4162
 #LVM_GETSELECTEDCOUNT = 4146
 LVIS_SELECTED    = 2
@@ -177,7 +181,7 @@ class DockWindow(eg.ActionBase):
         if h == 1:
             x = mon.left
         elif h == 2:
-            x = mon.left + (mon.width / 2) - (win.width / 2)
+            x = mon.left + (mon.width // 2) - (win.width // 2)
         elif h == 3:
             x = mon.left + mon.width - win.width
         else:
@@ -187,7 +191,7 @@ class DockWindow(eg.ActionBase):
         if v == 1:
             y = mon.top
         elif v == 2:
-            y = mon.top + (mon.height / 2) - (win.height / 2)
+            y = mon.top + (mon.height // 2) - (win.height // 2)
         elif v == 3:
             y = mon.top + mon.height - win.height
         else:
@@ -223,7 +227,7 @@ class GrabText(eg.ActionBase):
 # http://www.java2s.com/Open-Source/Python/GUI/Python-Win32-GUI-Automation/pywinauto-0.4.0/pywinauto/controls/common_controls.py.htm
 # http://www.java2s.com/Open-Source/Python/GUI/Python-Win32-GUI-Automation/pywinauto-0.4.0/pywinauto/controls/win32_controls.py.htm
 # http://stackoverflow.com/questions/1872480/use-python-to-extract-listview-items-from-another-application
-# Note: this only works on 32 bit Python, and only for 32 bit 'other' processes.
+# Note: the list view code handles both 32 bit and 64 bit 'other' processes.
 # Pako
 #=========================================================================================================
 
@@ -271,105 +275,159 @@ class GrabText(eg.ActionBase):
 
     def getComboboxItems(self, hwnd):
         if self.only_sel:
-            items = (win32guiSendMessage(hwnd, CB_GETCURSEL, 0, 0), )
+            items = (WinApiSendMessage(hwnd, CB_GETCURSEL, 0, 0), )
         else:
             items = None
-        return self.getMultipleValues(hwnd, CB_GETCOUNT, CB_GETLBTEXT, items)
+        return self.getMultipleValues(
+            hwnd, CB_GETCOUNT, CB_GETLBTEXT, items, CB_GETLBTEXTLEN
+        )
 
     def getEditText(self, hwnd):
         return self.getMultipleValues(hwnd, EM_GETLINECOUNT, EM_GETLINE)
 
     def GetLabel(self, only_sel = False):
-        return "%s: %s: %s" % (self.name, self.text.onlySel, str(only_sel))
+        return f"{self.name}: {self.text.onlySel}: {str(only_sel)}"
 
     def getListboxItems(self, hwnd):
         if self.only_sel:
-            num_selected = win32guiSendMessage(hwnd, LB_GETSELCOUNT, 0, 0)
+            num_selected = WinApiSendMessage(hwnd, LB_GETSELCOUNT, 0, 0)
             if num_selected == LB_ERR:  # if we got LB_ERR then it is a single selection list box
-                items = (win32guiSendMessage(hwnd, LB_GETCURSEL, 0, 0), )
+                items = (WinApiSendMessage(hwnd, LB_GETCURSEL, 0, 0), )
             else:  # otherwise it is a multiselection list box
                 items = (c_int * num_selected)()
-                win32guiSendMessage(hwnd, LB_GETSELITEMS, num_selected, addressof(items))
+                WinApiSendMessage(
+                    hwnd, LB_GETSELITEMS, num_selected, addressof(items)
+                )
                 items = tuple(items)  # Convert from Ctypes array to a python tuple
         else:
             items = None
-        return self.getMultipleValues(hwnd, LB_GETCOUNT, LB_GETTEXT, items)
+        return self.getMultipleValues(
+            hwnd, LB_GETCOUNT, LB_GETTEXT, items, LB_GETTEXTLEN
+        )
 
     def getListViewItems(self, hwnd):
-        col = LVCOLUMN()
-        col.mask = LVCF_FMT | LVCF_IMAGE | LVCF_ORDER | LVCF_SUBITEM | LVCF_TEXT | LVCF_WIDTH
+        # The list view lives in another process, so the LVITEM structure
+        # and the text buffer have to be allocated in the address space of
+        # that process. The layout of LVITEM depends on the bitness of the
+        # target process.
         pid = GetWindowThreadProcessId(hwnd)[1]
-        hProcHnd = _kernel32.OpenProcess(PROCESS_ALL_ACCESS, False, pid)
-        pLVI = _kernel32.VirtualAllocEx(hProcHnd, 0, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)
-        col.cchTextMax = 2000
-        col.pszText = pLVI + sizeof(col) + 1
-        ret = _kernel32.WriteProcessMemory(hProcHnd, pLVI, addressof(col), sizeof(col), 0)
-        if not ret:
-            raise WinError()
-        retval = 1
-        col_count = 0
-        while retval:  # Columns enumeration
+        hProcHnd = _OpenProcess(
+            PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE |
+            PROCESS_QUERY_INFORMATION,
+            False,
+            pid
+        )
+        if not hProcHnd:
+            raise WinError(get_last_error())
+        try:
+            lvItemClass = LVITEMW32 if IsWow64(hProcHnd) else LVITEMW
+            hHeader = WinApiSendMessage(hwnd, LVM_GETHEADER, 0, 0)
+            col_count = 1
+            if hHeader:
+                col_count = max(
+                    1, WinApiSendMessage(hHeader, HDM_GETITEMCOUNT, 0, 0)
+                )
+            num_items = WinApiSendMessage(hwnd, LVM_GETITEMCOUNT, 0, 0)
+            bufSize = 4096  # in characters
+            pLVI = _VirtualAllocEx(
+                hProcHnd, None, sizeof(lvItemClass), MEM_RESERVE | MEM_COMMIT,
+                PAGE_READWRITE
+            )
+            pBuffer = _VirtualAllocEx(
+                hProcHnd, None, bufSize * 2, MEM_RESERVE | MEM_COMMIT,
+                PAGE_READWRITE
+            )
             try:
-                retval = win32guiSendMessage(hwnd, LVM_GETCOLUMN, col_count, pLVI)
-            except:
-                retval = 0
-                raise
-            col_count += 1
-        pBuffer = _kernel32.VirtualAllocEx(hProcHnd, 0, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)
-        lvitem_str = 20 * "\x00" + pack_int(pBuffer) + pack_int(4096) + 8 * "\x00"
-        lvitem_buffer = create_string_buffer(lvitem_str)
-        num_items = win32guiSendMessage(hwnd, LVM_GETITEMCOUNT)
-        res = []
-        for column_index in range(col_count):
-            lvitem_buffer.__setslice__(8, 12, pack_int(column_index))  #column index increment
-            _kernel32.WriteProcessMemory(hProcHnd, pLVI, addressof(lvitem_buffer), sizeof(lvitem_buffer), 0)
-            target_buff = create_string_buffer(4096)
-            item_texts = []
-            for item_index in range(num_items):
-                if self.only_sel:
-                    if not win32guiSendMessage(hwnd, LVM_GETITEMSTATE, item_index, LVIS_SELECTED):
-                        continue
-                win32guiSendMessage(hwnd, LVM_GETITEMTEXT, item_index, pLVI)
-                _kernel32.ReadProcessMemory(hProcHnd, pBuffer, addressof(target_buff), 4096, 0)
-                item_texts.append(target_buff.value)
-            res.append(item_texts)
-        _kernel32.VirtualFreeEx(hProcHnd, pBuffer, 0, MEM_RELEASE)
-        _kernel32.VirtualFreeEx(hProcHnd, pLVI, 0, MEM_RELEASE)
-        CloseHandle(hProcHnd)
-        return map(list, zip(*res))  #Transposing Two-Dimensional Arrays by Steve Holden
+                if not pLVI or not pBuffer:
+                    raise WinError(get_last_error())
+                lvItem = lvItemClass()
+                lvItem.pszText = pBuffer
+                lvItem.cchTextMax = bufSize
+                target_buff = create_unicode_buffer(bufSize)
+                res = []
+                for column_index in range(col_count):
+                    item_texts = []
+                    for item_index in range(num_items):
+                        if self.only_sel:
+                            if not WinApiSendMessage(
+                                hwnd, LVM_GETITEMSTATE, item_index,
+                                LVIS_SELECTED
+                            ):
+                                continue
+                        lvItem.iSubItem = column_index
+                        if not _WriteProcessMemory(
+                            hProcHnd, pLVI, byref(lvItem), sizeof(lvItem), None
+                        ):
+                            raise WinError(get_last_error())
+                        length = WinApiSendMessage(
+                            hwnd, LVM_GETITEMTEXTW, item_index, pLVI
+                        )
+                        _ReadProcessMemory(
+                            hProcHnd, pBuffer, target_buff, bufSize * 2, None
+                        )
+                        item_texts.append(target_buff[:length])
+                    res.append(item_texts)
+            finally:
+                if pBuffer:
+                    _VirtualFreeEx(hProcHnd, pBuffer, 0, MEM_RELEASE)
+                if pLVI:
+                    _VirtualFreeEx(hProcHnd, pLVI, 0, MEM_RELEASE)
+        finally:
+            _CloseHandle(hProcHnd)
+        return [list(row) for row in zip(*res)]  # transpose
 
-    def getMultipleValues(self, hwnd, CountMessg, ValMessg, selected = None):
-        buf_size = 512
-        buf = create_string_buffer(pack_int(buf_size), buf_size)
-        indexes = selected if selected else range(win32guiSendMessage(hwnd, CountMessg, 0, 0))
+    def getMultipleValues(
+        self, hwnd, CountMessg, ValMessg, selected = None, LenMessg = None
+    ):
+        if selected:
+            indexes = selected
+        else:
+            indexes = range(WinApiSendMessage(hwnd, CountMessg, 0, 0))
         val = []
         for ix in indexes:
-            valLngth = win32guiSendMessage(hwnd, ValMessg, ix, addressof(buf))
-            val.append(buf.value[:valLngth].decode(eg.systemEncoding))
+            buf_size = 512
+            if LenMessg is not None:
+                buf_size = max(
+                    buf_size, WinApiSendMessage(hwnd, LenMessg, ix, 0) + 1
+                )
+            buf = create_unicode_buffer(buf_size)
+            if ValMessg == EM_GETLINE:
+                # the first WORD of the buffer holds the buffer size
+                buf[0] = chr(min(buf_size, 0xFFFF))
+            valLngth = WinApiSendMessage(hwnd, ValMessg, ix, addressof(buf))
+            if valLngth < 0:  # CB_ERR / LB_ERR
+                valLngth = 0
+            val.append(buf[:valLngth])
         return val
 
     def getStatusBarItems(self, hwnd, buf_len = 512):
         """If success, return statusbar texts like list of strings.
         Otherwise return either '>>> No process ! <<<' or '>>> No parts ! <<<'.
         Mandatory argument: handle of statusbar.
-        Option argument: length of text buffer."""
+        Option argument: length of text buffer (in characters)."""
         pid = GetWindowThreadProcessId(hwnd)[1]
-        process = _kernel32.OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
+        process = _OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
         res_val = ['>>> No process ! <<<']
         if process:
-            parts = win32guiSendMessage(hwnd, SB_GETPARTS, 0, 0)
-            partList = []
-            res_val = ['>>> No parts ! <<<']
-            if parts > 0:
-                remBuf = _kernel32.VirtualAllocEx(process, None, buf_len, MEM_COMMIT, PAGE_READWRITE)
-                locBuf = create_unicode_buffer(buf_len)
-                for item in range(parts):
-                    win32guiSendMessage(hwnd, SB_GETTEXTW, item, remBuf)
-                    _kernel32.ReadProcessMemory(process, remBuf, locBuf, buf_len, None)  #copy remBuf to locBuf
-                    partList.append(locBuf.value)
-                res_val = partList
-                _kernel32.VirtualFreeEx(process, remBuf, 0, MEM_RELEASE)
-                CloseHandle(process)
+            try:
+                parts = WinApiSendMessage(hwnd, SB_GETPARTS, 0, 0)
+                partList = []
+                res_val = ['>>> No parts ! <<<']
+                if parts > 0:
+                    remBuf = _VirtualAllocEx(process, None, buf_len * 2, MEM_COMMIT, PAGE_READWRITE)
+                    if not remBuf:
+                        raise WinError(get_last_error())
+                    try:
+                        locBuf = create_unicode_buffer(buf_len)
+                        for item in range(parts):
+                            WinApiSendMessage(hwnd, SB_GETTEXTW, item, remBuf)
+                            _ReadProcessMemory(process, remBuf, locBuf, buf_len * 2, None)  #copy remBuf to locBuf
+                            partList.append(locBuf.value)
+                    finally:
+                        _VirtualFreeEx(process, remBuf, 0, MEM_RELEASE)
+                    res_val = partList
+            finally:
+                _CloseHandle(process)
         return res_val
 
 
@@ -424,11 +482,11 @@ class MinimizeToTray(eg.ActionBase):
         # Gather info about the target window
         hwnd = GetBestHwnd(hwnd)
         icon = GetHwndIcon(hwnd)
-        title = unicode(GetWindowText(hwnd))
+        title = str(GetWindowText(hwnd))
 
         # If valid, minimize target to the systray
-        if hwnd in eg.WinApi.GetTopLevelWindowList(False) and isinstance(icon, wx._gdi.Icon):
-            trayIcon = wx.TaskBarIcon()
+        if hwnd in eg.WinApi.GetTopLevelWindowList(False) and isinstance(icon, wx.Icon):
+            trayIcon = wx.adv.TaskBarIcon()
             trayIcon.SetIcon(icon, title)
             self.plugin.iconDict[hwnd] = trayIcon
 
@@ -446,7 +504,7 @@ class MinimizeToTray(eg.ActionBase):
             def OnClick(*dummyArgs):
                 wx.CallAfter(OnClick2)
 
-            trayIcon.Bind(wx.EVT_TASKBAR_LEFT_UP, OnClick)
+            trayIcon.Bind(wx.adv.EVT_TASKBAR_LEFT_UP, OnClick)
             wx.CallAfter(ShowWindow, hwnd, 0)
 
 
@@ -642,7 +700,7 @@ class SendMessage(eg.ActionBase):
         return result
 
     def Configure(self, mesg=WM_COMMAND, wParam=0, lParam=0, kind=0):
-        mesgValues, mesgNames = zip(*self.msgConstants)
+        mesgValues, mesgNames = list(zip(*self.msgConstants))
         mesgValues, mesgNames = list(mesgValues), list(mesgNames)
         try:
             i = mesgValues.index(mesg)
@@ -735,17 +793,75 @@ class SetAlwaysOnTop(eg.ActionBase):
         return self.text.actions[action]
 
 
-class LVCOLUMN(Structure):
+class LVITEMW(Structure):
+    # only the members up to iIndent are needed for LVM_GETITEMTEXTW
     _fields_ = [
         ("mask", UINT),
-        ("fmt", INT),
-        ("cx", INT),
-        ("pszText", LPWSTR),
-        ("cchTextMax", INT),
+        ("iItem", INT),
         ("iSubItem", INT),
+        ("state", UINT),
+        ("stateMask", UINT),
+        ("pszText", c_void_p),
+        ("cchTextMax", INT),
         ("iImage", INT),
-        ("iOrder", INT)
+        ("lParam", LPARAM),
+        ("iIndent", INT),
     ]
+
+
+class LVITEMW32(Structure):
+    # LVITEMW layout as seen by a 32-bit (WOW64) process
+    _fields_ = [
+        ("mask", UINT),
+        ("iItem", INT),
+        ("iSubItem", INT),
+        ("state", UINT),
+        ("stateMask", UINT),
+        ("pszText", c_uint32),
+        ("cchTextMax", INT),
+        ("iImage", INT),
+        ("lParam", c_int32),
+        ("iIndent", INT),
+    ]
+
+
+# private kernel32 instance with 64-bit safe prototypes
+_k32 = WinDLL("kernel32", use_last_error=True)
+_OpenProcess = _k32.OpenProcess
+_OpenProcess.restype = HANDLE
+_OpenProcess.argtypes = [DWORD, BOOL, DWORD]
+_CloseHandle = _k32.CloseHandle
+_CloseHandle.restype = BOOL
+_CloseHandle.argtypes = [HANDLE]
+_VirtualAllocEx = _k32.VirtualAllocEx
+_VirtualAllocEx.restype = c_void_p
+_VirtualAllocEx.argtypes = [HANDLE, c_void_p, c_size_t, DWORD, DWORD]
+_VirtualFreeEx = _k32.VirtualFreeEx
+_VirtualFreeEx.restype = BOOL
+_VirtualFreeEx.argtypes = [HANDLE, c_void_p, c_size_t, DWORD]
+_ReadProcessMemory = _k32.ReadProcessMemory
+_ReadProcessMemory.restype = BOOL
+_ReadProcessMemory.argtypes = [
+    HANDLE, c_void_p, c_void_p, c_size_t, POINTER(c_size_t)
+]
+_WriteProcessMemory = _k32.WriteProcessMemory
+_WriteProcessMemory.restype = BOOL
+_WriteProcessMemory.argtypes = [
+    HANDLE, c_void_p, c_void_p, c_size_t, POINTER(c_size_t)
+]
+_IsWow64Process = _k32.IsWow64Process
+_IsWow64Process.restype = BOOL
+_IsWow64Process.argtypes = [HANDLE, POINTER(BOOL)]
+
+
+def IsWow64(hProcess):
+    """
+    Returns True if the given process is a 32-bit process on 64-bit Windows.
+    """
+    result = BOOL(False)
+    if not _IsWow64Process(hProcess, byref(result)):
+        return False
+    return bool(result.value)
 
 
 def GetTargetWindows():
@@ -758,7 +874,7 @@ def GetTopLevelOfTargetWindows():
     hwnds = eg.lastFoundWindows
     if not hwnds:
         return [GetForegroundWindow()]
-    return list(set([GetAncestor(hwnd, GA_ROOT) for hwnd in hwnds]))
+    return list({GetAncestor(hwnd, GA_ROOT) for hwnd in hwnds})
 
 def match_cls(cls, lst):
     if cls in lst:
@@ -769,10 +885,3 @@ def match_cls(cls, lst):
             match = True
             break
     return match
-
-def pack_int(x):
-    res = []
-    for i in range(4):
-        res.append(chr(x & 0xff))
-        x >>= 8
-    return ''.join(res)

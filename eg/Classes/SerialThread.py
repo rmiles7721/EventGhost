@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,8 +15,9 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-from threading import Condition, currentThread, Lock, Thread
-from time import clock, sleep
+from ctypes import c_void_p
+from threading import Condition, current_thread, Lock, Thread
+from time import perf_counter as clock, sleep
 
 # Local imports
 import eg
@@ -96,6 +96,9 @@ from eg.WinApi.Dynamic import (
     WriteFile,
 )
 
+# HANDLE has restype c_void_p, so INVALID_HANDLE_VALUE comes back unsigned
+_INVALID_HANDLES = (None, 0, INVALID_HANDLE_VALUE, c_void_p(-1).value)
+
 # parity string to dcb value dict
 PARITY_S2V_DICT = {
     'N': NOPARITY,
@@ -164,7 +167,7 @@ class SerialThread(Thread):
         self.readEventLock = Lock()
         self.readEventLock.acquire()
         self.readCondition = Condition()
-        self.buffer = ""
+        self.buffer = b""
         self.keepAlive = True
         self.stopEvent = CreateEvent(None, 1, 0, None)
         self.callbackThread = Thread(
@@ -204,7 +207,7 @@ class SerialThread(Thread):
         """
         self.keepAlive = False
         SetEvent(self.stopEvent)
-        if currentThread() != self:
+        if current_thread() != self:
             self.join(1.0)
         if self.hFile:
             #Restore original timeout values:
@@ -216,7 +219,7 @@ class SerialThread(Thread):
 
     def Flush(self):
         self.readCondition.acquire()
-        self.buffer = ""
+        self.buffer = b""
         self.readCondition.release()
 
     @classmethod
@@ -266,7 +269,7 @@ class SerialThread(Thread):
         # append the data to the buffer and notify waiting threads
         self.readCondition.acquire()
         self.buffer += data
-        self.readCondition.notifyAll()
+        self.readCondition.notify_all()
         self.readCondition.release()
 
     def Open(self, port=0, baudrate=9600, mode="8N1"):
@@ -318,7 +321,7 @@ class SerialThread(Thread):
         except Exception:
             self.hFile = None    # cause __del__ is called anyway
             raise eg.Exceptions.SerialOpenFailed()
-        if self.hFile == INVALID_HANDLE_VALUE:
+        if self.hFile in _INVALID_HANDLES:
             self.hFile = None
             raise eg.Exceptions.SerialOpenFailed()
         dcb = self.dcb
@@ -414,7 +417,7 @@ class SerialThread(Thread):
                 #print "WAIT_OBJECT_1"
                 # stop event signaled
                 self.readCondition.acquire()
-                self.readCondition.notifyAll()
+                self.readCondition.notify_all()
                 self.readCondition.release()
                 break
             elif ret == WAIT_TIMEOUT:
@@ -424,7 +427,7 @@ class SerialThread(Thread):
                 raise SerialError("Unknown message in ReceiveThreadProc")
 
     def ReportStatusEvent(self, statusEvent):
-        print statusEvent
+        print(statusEvent)
 
     def ResumeReadEvents(self):
         """
@@ -433,7 +436,7 @@ class SerialThread(Thread):
         """
         self.readEventLock.release()
         self.readCondition.acquire()
-        self.readCondition.notifyAll()
+        self.readCondition.notify_all()
         self.readCondition.release()
 
     def SetBaudrate(self, baudrate):
@@ -540,7 +543,7 @@ class SerialThread(Thread):
                     # WaitCommEvent is to be issued.
                     waitingOnStatusHandle = True
                 elif res == WAIT_TIMEOUT:
-                    print "timeout"
+                    print("timeout")
                 else:
                     # This indicates a problem with the OVERLAPPED structure's
                     # event handle.
@@ -555,7 +558,7 @@ class SerialThread(Thread):
         """
         self.keepAlive = False
         SetEvent(self.stopEvent)
-        if currentThread() != self:
+        if current_thread() != self:
             self.join(1.0)
 
     def SuspendReadEvents(self):
@@ -567,8 +570,11 @@ class SerialThread(Thread):
 
     def Write(self, data):
         """
-        Writes a string to the port.
+        Writes bytes to the port. A str is encoded as latin-1 (byte per
+        character, like a Python 2 str) for backwards compatibility.
         """
+        if isinstance(data, str):
+            data = data.encode("latin-1")
         dwWritten = DWORD(0)
         returnValue = self._WriteFile(
             self.hFile,
@@ -602,7 +608,7 @@ class SerialThread(Thread):
         self._ClearCommError(self.hFile, byref(errors), byref(self.comstat))
         numBytes = self.comstat.cbInQue
         if numBytes == 0:
-            return ''
+            return b''
         #ResetEvent(self.osReader.hEvent)
         lpBuffer = create_string_buffer(numBytes)
         numberOfBytesRead = DWORD()

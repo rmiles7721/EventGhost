@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/XBMCEventReceiver/__init__.py
 #
@@ -69,7 +68,7 @@ import wx
 import os
 import asyncore
 import socket
-import urllib
+import urllib.request, urllib.parse, urllib.error
 
 class Text:
     eventPrefix = "Event prefix:"
@@ -98,14 +97,14 @@ class Server(asyncore.dispatcher):
 
 
     def handle_connect(self):
-        print "XBMC Event Broadcast listener ENABLED on Local Host @ " + self.ipadd + ":" + str(self.port) + ". Response to XBMC is " + str(self.selfXbmceventbroadcast) + "."
+        print("XBMC Event Broadcast listener ENABLED on Local Host @ " + self.ipadd + ":" + str(self.port) + ". Response to XBMC is " + str(self.selfXbmceventbroadcast) + ".")
         pass
 
     def handle_read(self):
         data, addr = self.recvfrom(1024)
 
         if (self.ipadd != addr[0]) or self.selfXbmceventbroadcast:
-            data = unicode(data, 'UTF8')
+            data = data.decode('utf-8', 'replace')
             #print data
             bits = data.split(str(self.payDelim))
             commandSize=len(bits)
@@ -136,8 +135,8 @@ class XbmceventbroadcastListener(eg.PluginClass):
 
         try:
             self.server = Server(self.port, self.selfXbmceventbroadcast, self.payDelim, self)
-        except socket.error, exc:
-            raise self.Exception(exc[1])
+        except OSError as exc:
+            raise self.Exception(exc.strerror or str(exc))
 
 
     def __stop__(self):
@@ -165,21 +164,20 @@ class XbmceventbroadcastListener(eg.PluginClass):
         panel.AddLine(self.text.selfXbmceventbroadcast,selfXbmceventbroadcastCtrl)
         panel.AddLine("Payload Delimiter", payDelimCtrl)
 
+        v_header = urllib.parse.quote("This is the Header")
+        v_message = urllib.parse.quote("This is the Message")
         while panel.Affirmed():
             panel.SetResult(editCtrl.GetValue(),xbmcipCtrl.GetValue(),int(xbmchttpportCtrl.GetValue()),zoneCtrl.GetValue(),int(portCtrl.GetValue()),selfXbmceventbroadcastCtrl.GetValue(), payDelimCtrl.GetValue() )
-            v_header = urllib.quote("This is the Header")
-
-            v_message = urllib.quote("This is the Message")
 
         host_xbmc = xbmcipCtrl.GetValue()
         port_xbmc = int(xbmchttpportCtrl.GetValue())
         udp_xbmc = int(portCtrl.GetValue())
         url_xbmc = "http://" + str(host_xbmc) + ":" + str(port_xbmc) + "/xbmcCmds/xbmcHttp?command=SetBroadcast&parameter=2;" + str(udp_xbmc) + "(Notification(" + v_header + "," + v_message + "))"
-        print "str(url_xbmc)"
+        print("str(url_xbmc)")
         try:
-            urllib.urlopen(url_xbmc)
-        except IOError:
-            print 'Connection error'
+            urllib.request.urlopen(url_xbmc)
+        except OSError:
+            print('Connection error')
 
 
 
@@ -194,29 +192,31 @@ class XbmceventbroadcastListener(eg.PluginClass):
             UDPSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) # Create socket
             UDPSock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             if (payload==None):
-                UDPSock.sendto(eg.ParseString(eventString),addr)
+                message = eg.ParseString(eventString)
             else:
-                UDPSock.sendto(eg.ParseString(eventString)+self.plugin.payDelim+eg.ParseString(payload),addr)
+                message = eg.ParseString(eventString)+self.plugin.payDelim+eg.ParseString(payload)
+            UDPSock.sendto(message.encode("utf-8"), addr)
             UDPSock.close()
 
-    def Configure(self, command="", payload=""):
-        text = self.text
-        panel = eg.ConfigPanel(self)
+        # Was (mis)indented at plugin level in the Py2 version, where it
+        # shadowed the plugin's own Configure().
+        def Configure(self, command="", payload=""):
+            panel = eg.ConfigPanel(self)
 
-        commandCtrl = panel.TextCtrl(command)
-        payloadCtrl = panel.TextCtrl(payload)
+            commandCtrl = panel.TextCtrl(command)
+            payloadCtrl = panel.TextCtrl(payload)
 
-        commandlabel = panel.StaticText("Command:")
-        payloadlabel = panel.StaticText("Payload:")
-        panel.sizer.Add(commandlabel,0,wx.EXPAND)
-        panel.sizer.Add(commandCtrl,0,wx.EXPAND)
-        panel.sizer.Add((20, 20))
-        panel.sizer.Add(payloadlabel,0,wx.EXPAND)
-        panel.sizer.Add(payloadCtrl,0,wx.EXPAND)
+            commandlabel = panel.StaticText("Command:")
+            payloadlabel = panel.StaticText("Payload:")
+            panel.sizer.Add(commandlabel,0,wx.EXPAND)
+            panel.sizer.Add(commandCtrl,0,wx.EXPAND)
+            panel.sizer.Add((20, 20))
+            panel.sizer.Add(payloadlabel,0,wx.EXPAND)
+            panel.sizer.Add(payloadCtrl,0,wx.EXPAND)
 
 
-        while panel.Affirmed():
-            panel.SetResult(
-                commandCtrl.GetValue(),
-                payloadCtrl.GetValue()
-            )
+            while panel.Affirmed():
+                panel.SetResult(
+                    commandCtrl.GetValue(),
+                    payloadCtrl.GetValue()
+                )

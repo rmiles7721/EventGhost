@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-u"""<rst>
+"""<rst>
 Plugin for `Igor \u010Ce\u0161ko's UDP IR`__ receiver.
 
 This device is connected directly to twisted pair 10/100 BASE TX network.
@@ -33,7 +32,6 @@ from threading import Thread, Event
 from socket import socket, AF_INET, SOCK_DGRAM, SOL_SOCKET, SO_REUSEADDR
 from socket import error as socket_error
 import asyncore
-from locale import getdefaultlocale as localeEncoding
 
 eg.RegisterPlugin(
     name = "IgorPlug-UDP",
@@ -107,22 +105,22 @@ class udpReceiver(asyncore.dispatcher):
                 byte = 0
                 flag = True
                 for i in range(4,44,5):
-                    if payload[i] == '\x80':
+                    if payload[i] == 0x80:
                         byte += weight
-                    elif payload[i:i+5] == 5*'\x00':
+                    elif payload[i:i+5] == 5*b'\x00':
                         pass
                     else:
                         flag = False
                         break
                     weight *= 2
                 if flag:
-                    self.irCommand.append(chr(byte))
+                    self.irCommand.append(byte)
                     if byte == 0xFF:
-                        datagram = ''.join(self.irCommand)
+                        datagram = bytes(self.irCommand)
                         if len(datagram) > 4:
-                            if datagram[:4]==4*"\x00":
+                            if datagram[:4]==4*b"\x00":
                                 datagram = datagram[4:]
-                            if len(datagram) > 4 and ord(datagram[0]) == len(datagram)-4:
+                            if len(datagram) > 4 and datagram[0] == len(datagram)-4:
                                 self.plugin.irDecoder.Decode(datagram[3:],len(datagram)-3)
                         self.irCommand = []
                 else:
@@ -141,8 +139,8 @@ class IgorPlugUDP(eg.IrDecoderPlugin):
         self.info.eventPrefix = prefix
         try:
             self.receiver = udpReceiver(remAddress, locPort, self)
-        except socket_error, exc:
-            raise self.Exception(exc[1].decode(localeEncoding()[1]))
+        except socket_error as exc:
+            raise self.Exception(exc.strerror or str(exc))
 
     def __stop__(self):
         if self.receiver:

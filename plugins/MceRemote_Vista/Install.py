@@ -1,7 +1,7 @@
 import sys
 from os.path import dirname, join, abspath
 from eg.WinApi.Service import Service
-import _winreg as reg
+import winreg as reg
 import shutil, os
 
 ServiceKey = "SYSTEM\\CurrentControlSet\\Services\\EventLog\\Application"
@@ -19,13 +19,13 @@ def AddOrRemoveHIDKeys(isInstall):
         tmpkey = HID_SUB_KEY+a
         try:
             key = reg.OpenKey(reg.HKEY_LOCAL_MACHINE, tmpkey, 0, reg.KEY_ALL_ACCESS)
-            for i in xrange(4):
+            for i in range(4):
                 valueName = 'CodeSetNum%i' % i
                 if isInstall:
                     reg.DeleteValue(key, valueName)
                 else:
                     reg.SetValueEx(key, valueName, 0, reg.REG_DWORD, i + 1)
-        except WindowsError:
+        except OSError:
             continue
 
 def Install():
@@ -33,7 +33,7 @@ def Install():
     osExtension = "x86"
     if Is64BitOS():
         osExtension = "x64"
-    pluginDir =  dirname(__file__.decode(sys.getfilesystemencoding()))
+    pluginDir = dirname(__file__)
     tmpExe = join(pluginDir, "AlternateMceIrService_%s.exe"%osExtension)
     myExe = join(pluginDir, "AlternateMceIrService.exe")
     try:
@@ -44,16 +44,16 @@ def Install():
     key = reg.CreateKey(reg.HKEY_LOCAL_MACHINE, ServiceKey+"\\AlternateMceIrService")
     reg.SetValueEx(key, "EventMessageFile", 0, reg.REG_SZ, myExe)
     reg.SetValueEx(key, "TypesSupported", 0, reg.REG_DWORD, 7)
-    service = Service(u"AlternateMceIrService")
+    service = Service("AlternateMceIrService")
     service.Install(myExe)
     service.Start()
-    print "Service successfully installed"
+    print("Service successfully installed")
 
 def Uninstall():
     AddOrRemoveHIDKeys(False)
     key = reg.OpenKey(reg.HKEY_LOCAL_MACHINE, ServiceKey, 0, reg.KEY_ALL_ACCESS)
     reg.DeleteKey(key, "AlternateMceIrService")
-    service = Service(u"AlternateMceIrService")
+    service = Service("AlternateMceIrService")
     service.Stop()
     service.Uninstall()
-    print "Service successfully uninstalled"
+    print("Service successfully uninstalled")

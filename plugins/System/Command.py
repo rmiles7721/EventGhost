@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,10 +16,9 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import wx
-from codecs import open as code_open
-from os import devnull, remove
+from os import remove
 from os.path import join
-from subprocess import PIPE, Popen, STARTF_USESHOWWINDOW, STARTUPINFO
+from subprocess import DEVNULL, PIPE, Popen, STARTF_USESHOWWINDOW, STARTUPINFO
 from threading import Thread
 from time import time as ttime
 from win32file import Wow64DisableWow64FsRedirection, Wow64RevertWow64FsRedirection
@@ -67,19 +65,12 @@ class Command(eg.ActionBase):
                 self.processInformation.hProcess,
                 byref(exitCode)
             ):
-                raise self.Exception(FormatError())
+                raise eg.Exception(FormatError())
             CloseHandle(self.processInformation.hProcess)
             if hasattr(self.processInformation, "hThread"):
                 CloseHandle(self.processInformation.hThread)
             if self.pld:
-                try:
-                    data = code_open(self.filename, 'r', self.cp)
-                    lines = data.readlines()
-                    returnValue = "".join(lines)
-                    data.close()
-                    remove(self.filename)
-                except:
-                    returnValue = ""
+                returnValue = ReadOutput(self.filename, self.cp)
 
                 eg.TriggerEvent(
                     self.suffix,
@@ -106,7 +97,7 @@ class Command(eg.ActionBase):
         prefix = self.plugin.info.eventPrefix
         suffix = self.text.eventSuffix
         if additionalSuffix != "":
-            suffix = "%s.%s" % (suffix, additionalSuffix)
+            suffix = f"{suffix}.{additionalSuffix}"
         if not disableParsingCommand:
             command = eg.ParseString(command)
         if not disableParsingAdditionalSuffix:
@@ -120,15 +111,15 @@ class Command(eg.ActionBase):
             si = STARTUPINFO()
             si.dwFlags |= STARTF_USESHOWWINDOW
             proc = popen("chcp", si)  # DOS console codepage
-            data = proc.communicate()[0]
-            if not proc.returncode:
+            data = proc.communicate()[0].decode("ascii", "replace")
+            cp = "oem"
+            if not proc.returncode and data.split():
                 cp = "cp" + data.split()[-1].replace(".", "")
-            proc.stdout.close()
             filename = join(
                 eg.folderPath.TemporaryFiles,
                 "EventGhost-output-%s.txt" % ttime()
             )
-            processInformation.lpParameters = '/S/C "%s" > %s' % (command, filename)
+            processInformation.lpParameters = f'/S/C "{command}" > {filename}'
             processInformation.fMask = SEE_MASK_NOCLOSEPROCESS
         else:
             processInformation.lpParameters = '/S/C "%s"' % command
@@ -152,14 +143,7 @@ class Command(eg.ActionBase):
                 byref(exitCode)
             ):
                 raise self.Exception(FormatError())
-            try:
-                data = code_open(filename, 'r', cp)
-                lines = data.readlines()
-                returnValue = "".join(lines)
-                data.close()
-                remove(filename)
-            except:
-                returnValue = ""
+            returnValue = ReadOutput(filename, cp)
 
             if triggerEvent:
                 if payload:
@@ -283,14 +267,35 @@ class Command(eg.ActionBase):
             )
 
     def GetLabel(self, command = '', *dummyArgs):
-        return "%s: %s" % (self.name, command)
+        return f"{self.name}: {command}"
 
 
 def popen(cmd, si):
     return Popen(
         'cmd /S/C "%s"' % cmd,
         stdout = PIPE,
-        stderr = open(devnull),
+        stderr = DEVNULL,
         startupinfo = si,
         shell = False
     )
+
+
+def ReadOutput(filename, cp):
+    """
+    Reads the redirected console output (written in the console codepage).
+    """
+    try:
+        try:
+            with open(
+                filename, encoding=cp, errors="replace", newline=""
+            ) as data:
+                returnValue = data.read()
+        except LookupError:
+            with open(
+                filename, encoding="oem", errors="replace", newline=""
+            ) as data:
+                returnValue = data.read()
+        remove(filename)
+    except OSError:
+        returnValue = ""
+    return returnValue

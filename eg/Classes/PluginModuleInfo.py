@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,6 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
+import importlib
 import os
 import sys
 from os.path import exists, join
@@ -23,7 +23,7 @@ from os.path import exists, join
 # Local imports
 import eg
 
-class PluginModuleInfo(object):
+class PluginModuleInfo:
     """
     Holds information of a plugin module.
 
@@ -31,11 +31,11 @@ class PluginModuleInfo(object):
     eg.RegisterPlugin call inside the plugin module. So it imports the main
     module, but stops the import immediately after the eg.RegisterPlugin call.
     """
-    name = u"Unknown Plugin"
-    description = u""
-    author = u"[unknown author]"
-    version = u"[unknown version]"
-    kind = u"other"
+    name = "Unknown Plugin"
+    description = ""
+    author = "[unknown author]"
+    version = "[unknown version]"
+    kind = "other"
     guid = ""
     canMultiLoad = False
     createMacrosOnAdd = False
@@ -61,7 +61,7 @@ class PluginModuleInfo(object):
                 moduleName = "eg.UserPluginModule." + self.pluginName
             if moduleName in sys.modules:
                 del sys.modules[moduleName]
-            __import__(moduleName, None, None, [''])
+            importlib.import_module(moduleName)
         except RegisterPluginException:
             # It is expected that the loading will raise
             # RegisterPluginException because eg.RegisterPlugin() is called
@@ -78,7 +78,7 @@ class PluginModuleInfo(object):
         def __setattr__(self, name, value):
             if not hasattr(self.__class__, name):
                 raise AttributeError(
-                    "%s has no attribute %s" % (self.__class__.__name__, name)
+                    f"{self.__class__.__name__} has no attribute {name}"
                 )
             object.__setattr__(self, name, value)
 
@@ -106,17 +106,17 @@ class PluginModuleInfo(object):
             help = "\n".join([s.strip() for s in help.splitlines()])
             help = help.replace("\n\n", "<p>")
             description += "\n\n<p>" + help
-        self.name = self.englishName = unicode(name)
-        self.description = self.englishDescription = unicode(description)
-        self.kind = unicode(kind)
+        self.name = self.englishName = str(name)
+        self.description = self.englishDescription = str(description)
+        self.kind = str(kind)
         self.author = (
-            unicode(", ".join(author)) if isinstance(author, tuple)
-            else unicode(author)
+            str(", ".join(author)) if isinstance(author, tuple)
+            else str(author)
         )
-        self.version = unicode(version)
+        self.version = str(version)
         self.canMultiLoad = canMultiLoad
         self.createMacrosOnAdd = createMacrosOnAdd
-        self.url = unicode(url) if url else url  # Added by Pako
+        self.url = str(url) if url else url  # Added by Pako
         self.guid = guid.upper()
         if not guid:
             eg.PrintDebugNotice("missing guid in plugin: %s" % self.path)

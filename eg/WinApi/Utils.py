@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -19,37 +18,45 @@
 import ctypes
 import sys
 import wx
-from ctypes.wintypes import LPWSTR, GetLastError
+from ctypes import GetLastError
+from ctypes.wintypes import LPWSTR
 from win32api import OpenProcess, TerminateProcess
 from win32com.client import GetObject
 
 # Local imports
 import eg
-import Dynamic
+from . import Dynamic
 from cFunctions import GetProcessName, GetWindowChildsList
-from Dynamic import (
+from .Dynamic import (
     # ctypes stuff
     byref, sizeof, WinError, _kernel32,
     # functions
     AttachThreadInput, BringWindowToTop, CreatePen, DeleteObject,
     EnumChildWindows, EnumDisplayMonitors, FindWindow, GetAncestor,
-    GetClassLong, GetCurrentThreadId, GetCursorPos, GetDC, GetForegroundWindow,
+    GetClassLongPtr, GetCurrentThreadId, GetCursorPos, GetDC, GetForegroundWindow,
     GetParent, GetStockObject, GetSystemMetrics, GetWindowDC, GetWindowLong,
     GetWindowRect, GetWindowThreadProcessId, InvalidateRect, IsIconic,
     IsWindow, IsWindowVisible, PtVisible, Rectangle, ReleaseDC, RestoreDC,
     SaveDC, ScreenToClient, SelectObject, SendMessageTimeout,
     SendNotifyMessage, SetROP2, ShowWindow, UpdateWindow, WindowFromPoint,
     # types
-    BOOL, DWORD, HWND, LPARAM, MONITORENUMPROC, POINT, RECT, RGB, WINFUNCTYPE,
+    BOOL, DWORD, HICON, HWND, LPARAM, ULONG_PTR, MONITORENUMPROC, POINT, RECT, RGB, WINFUNCTYPE,
     # constants
     GA_ROOT, GCL_HICON, GCL_HICONSM, GWL_EXSTYLE, ICON_BIG, ICON_SMALL,
     NULL_BRUSH, PS_INSIDEFRAME, R2_NOT, SC_CLOSE, SM_CXBORDER,
     SMTO_ABORTIFHUNG, SMTO_BLOCK, SW_RESTORE, SW_SHOWNA, WM_GETICON,
     WM_SYSCOMMAND, WS_EX_TOPMOST,
 )
-from Dynamic.PsApi import EnumProcesses
+from .Dynamic.PsApi import EnumProcesses
 
 ENUM_CHILD_PROC = WINFUNCTYPE(BOOL, HWND, LPARAM)
+
+_CopyIcon = Dynamic._user32.CopyIcon
+_CopyIcon.restype = HICON
+_CopyIcon.argtypes = [HICON]
+_DestroyIcon = Dynamic._user32.DestroyIcon
+_DestroyIcon.restype = BOOL
+_DestroyIcon.argtypes = [HICON]
 EnumChildWindows.argtypes = [HWND, ENUM_CHILD_PROC, LPARAM]
 
 _H_BORDERWIDTH = 3 * GetSystemMetrics(SM_CXBORDER)
@@ -66,7 +73,7 @@ def BestWindowFromPoint(point):
     hWnds = GetWindowChildsList(GetAncestor(foundWindow, GA_ROOT), True)
     if not hWnds:
         return foundWindow
-    foundWindowArea = sys.maxint
+    foundWindowArea = sys.maxsize
     rect = RECT()
     clientPoint = POINT()
     for hWnd in hWnds:
@@ -121,22 +128,33 @@ def BringHwndToFront(hWnd, invalidate=True):
 def CloseHwnd(hWnd):
     SendNotifyMessage(hWnd, WM_SYSCOMMAND, SC_CLOSE, 0)
 
+_kernel32_private = ctypes.WinDLL("kernel32")
+_FormatMessageW = _kernel32_private.FormatMessageW
+_FormatMessageW.restype = DWORD
+_FormatMessageW.argtypes = [
+    DWORD, ctypes.c_void_p, DWORD, DWORD, ctypes.POINTER(LPWSTR), DWORD,
+    ctypes.c_void_p
+]
+_LocalFree = _kernel32_private.LocalFree
+_LocalFree.restype = ctypes.c_void_p
+_LocalFree.argtypes = [ctypes.c_void_p]
+
 def FormatError(code=None):
     """
-    A replacement for ctypes.FormtError, but always returns the string
-    encoded in CP1252 (ANSI Code Page).
+    A replacement for ctypes.FormatError that uses FormatMessageW and
+    returns the message as str.
     """
     if code is None:
         code = GetLastError()
     lpMsgBuf = LPWSTR()
-    numChars = _kernel32.FormatMessageW(
+    numChars = _FormatMessageW(
         (
             FORMAT_MESSAGE_ALLOCATE_BUFFER |
             FORMAT_MESSAGE_FROM_SYSTEM |
             FORMAT_MESSAGE_IGNORE_INSERTS
         ),
         None,
-        code,
+        code & 0xFFFFFFFF,
         0,
         byref(lpMsgBuf),
         0,
@@ -146,8 +164,8 @@ def FormatError(code=None):
         return "No error message available."
     #raise Exception("FormatMessage failed on 0x%X with 0x%X" % (code & 0xFFFFFFFF, GetLastError()))
     message = lpMsgBuf.value.strip()
-    _kernel32.LocalFree(lpMsgBuf)
-    return message.encode("CP1252", 'backslashreplace')
+    _LocalFree(ctypes.cast(lpMsgBuf, ctypes.c_void_p))
+    return message
 
 # Monkey patch the new FormatError into ctypes
 ctypes.FormatError = FormatError
@@ -213,9 +231,9 @@ def GetHwndChildren(hWnd, invisible):
 
 def GetHwndIcon(hWnd):
     """
-    Get a wx.Icon from a window through its hwnd window handle
+    Get a 16x16 wx.Icon from a window through its hwnd window handle
     """
-    hIcon = DWORD()
+    hIcon = ULONG_PTR()
     res = SendMessageTimeout(
         hWnd, WM_GETICON, ICON_SMALL, 0, SMTO_ABORTIFHUNG, 1000, byref(hIcon)
     )
@@ -223,7 +241,7 @@ def GetHwndIcon(hWnd):
     if res == 0:
         hIcon.value = 0
     if hIcon.value < 10:
-        hIcon.value = GetClassLong(hWnd, GCL_HICONSM)
+        hIcon.value = GetClassLongPtr(hWnd, GCL_HICONSM)
         if hIcon.value == 0:
             res = SendMessageTimeout(
                 hWnd,
@@ -237,18 +255,26 @@ def GetHwndIcon(hWnd):
             if res == 0:
                 hIcon.value = 0
             if hIcon.value < 10:
-                hIcon.value = GetClassLong(hWnd, GCL_HICON)
-    if hIcon.value != 0:
-        icon = wx.NullIcon
-        value = hIcon.value
-        # ugly fix for "OverflowError: long int too large to convert to int"
-        if value & 0x80000000:
-            value = -((value ^ 0xffffffff) + 1)
-        icon.SetHandle(value)
-        icon.SetSize((16, 16))
-        return icon
-    else:
+                hIcon.value = GetClassLongPtr(hWnd, GCL_HICON)
+    if hIcon.value == 0:
         return None
+    # The icon belongs to another process / window class. wx.Icon destroys
+    # its HICON when it is freed, so give it a private copy.
+    hCopy = _CopyIcon(hIcon.value)
+    if not hCopy:
+        return None
+    icon = wx.Icon()
+    if not icon.CreateFromHICON(hCopy):
+        _DestroyIcon(hCopy)
+        return None
+    if icon.GetWidth() != 16 or icon.GetHeight() != 16:
+        bitmap = wx.Bitmap()
+        bitmap.CopyFromIcon(icon)
+        image = bitmap.ConvertToImage()
+        image.Rescale(16, 16, wx.IMAGE_QUALITY_HIGH)
+        icon = wx.Icon()
+        icon.CopyFromBitmap(wx.Bitmap(image))
+    return icon
 
 def GetMonitorDimensions():
     retval = []
@@ -454,7 +480,7 @@ def PyEnumProcesses():
         if pBytesReturned.value != dataSize:
             break
         size *= 10
-    return data[:pBytesReturned.value / sizeof(DWORD)]
+    return data[:pBytesReturned.value // sizeof(DWORD)]
 
 def PyFindWindow(className=None, windowName=None):
     hWnd = FindWindow(className, windowName)
@@ -491,7 +517,7 @@ def PySendMessageTimeout(
     flags=SMTO_BLOCK | SMTO_ABORTIFHUNG,
     timeout=2000
 ):
-    resultData = DWORD()
+    resultData = ULONG_PTR()
     res = SendMessageTimeout(
         hWnd, msg, wParam, lParam, flags, timeout, byref(resultData)
     )

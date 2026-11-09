@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,8 +16,7 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 from re import compile, escape
-from time import clock
-from types import StringTypes
+from time import perf_counter as clock
 
 # Local imports
 import eg
@@ -78,13 +76,15 @@ class WindowMatcher:
             self.Enumerate = self.FindMatch
         else:
             self.Enumerate = self.Find
+        # Python 3 looks up __call__ on the type only (Py2 old-style classes
+        # honoured an instance attribute), so dispatch through _callFunc.
         if timeout > 0:
-            self.__call__ = self.FindWait
+            self._callFunc = self.FindWait
         else:
-            self.__call__ = self.Enumerate
+            self._callFunc = self.Enumerate
 
     def __call__(self):
-        raise NotImplementedError
+        return self._callFunc()
 
     if eg.debugLevel:
         @eg.LogIt
@@ -194,7 +194,7 @@ def CompileString(pattern):
     if useRegex:
         pattern = "^"
         for tmp in res:
-            if type(tmp) in StringTypes:
+            if isinstance(tmp, str):
                 pattern += escape(tmp)
             elif tmp == MatchSingleChar:
                 pattern += "."

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -204,11 +203,11 @@ class PythonEditorCtrl(StyledTextCtrl):
 
         self.SetSelBackground(
             True,
-            wx.SystemSettings_GetColour(wx.SYS_COLOUR_HIGHLIGHT)
+            wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT)
         )
         self.SetSelForeground(
             True,
-            wx.SystemSettings_GetColour(wx.SYS_COLOUR_HIGHLIGHTTEXT)
+            wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHTTEXT)
         )
         self.UsePopUp(False)
 
@@ -218,7 +217,7 @@ class PythonEditorCtrl(StyledTextCtrl):
             re.MULTILINE
         )
         self.reslash = re.compile(r"\\\Z")
-        self.renonwhitespace = re.compile('\S', re.M)
+        self.renonwhitespace = re.compile(r'\S', re.M)
 
         # popup menu
         menu = wx.Menu()
@@ -269,17 +268,17 @@ class PythonEditorCtrl(StyledTextCtrl):
 
         self.GotoLine(clinenumber)
 
-        numtabs = self.GetLineIndentation(clinenumber + 1) / indentSize
+        numtabs = self.GetLineIndentation(clinenumber + 1) // indentSize
 
         search = self.renonwhitespace.search
         if (
             search(self.GetLine(clinenumber + 1)) is not None and
             search(self.GetLine(clinenumber)) is None
         ):
-            numtabs += self.GetLineIndentation(clinenumber) / indentSize
+            numtabs += self.GetLineIndentation(clinenumber) // indentSize
 
         if numtabs == 0:
-            numtabs = self.GetLineIndentation(linenumber) / indentSize
+            numtabs = self.GetLineIndentation(linenumber) // indentSize
 
         if True:
             checkat = self.GetLineEndPosition(linenumber) - 1
@@ -351,7 +350,7 @@ class PythonEditorCtrl(StyledTextCtrl):
         expanding = True
 
         # find out if we are folding or unfolding
-        for lineNum in xrange(lineCount):
+        for lineNum in range(lineCount):
             if self.GetFoldLevel(lineNum) & STC_FOLDLEVELHEADERFLAG:
                 expanding = not self.GetFoldExpanded(lineNum)
                 break
@@ -403,7 +402,7 @@ class PythonEditorCtrl(StyledTextCtrl):
 
     def OnKeyPressed(self, event):
         keycode = event.GetKeyCode()
-        if (keycode == wx.WXK_RETURN) or (keycode == 372):
+        if keycode in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
             self.CmdKeyExecute(STC_CMD_NEWLINE)
             self.AutoIndent()
         elif keycode == wx.WXK_TAB and event.GetModifiers() == wx.MOD_CONTROL:
@@ -467,7 +466,7 @@ class PythonEditorCtrl(StyledTextCtrl):
 
         # check before
         if (
-            charBefore and
+            charBefore and 0 < charBefore < 128 and
             chr(charBefore) in "[]{}()" and
             styleBefore == STC_P_OPERATOR
         ):
@@ -478,7 +477,7 @@ class PythonEditorCtrl(StyledTextCtrl):
             charAfter = self.GetCharAt(caretPos)
             styleAfter = self.GetStyleAt(caretPos)
             if (
-                charAfter and
+                charAfter and 0 < charAfter < 128 and
                 chr(charAfter) in "[]{}()" and
                 styleAfter == STC_P_OPERATOR
             ):

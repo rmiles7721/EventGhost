@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -19,7 +18,7 @@
 import wx
 
 # Local imports
-from RadioButtonGrid import RadioButtonGrid
+from .RadioButtonGrid import RadioButtonGrid
 
 class CheckBoxGrid(RadioButtonGrid):
     CtrlType = wx.CheckBox
@@ -38,4 +37,4 @@ class CheckBoxGrid(RadioButtonGrid):
         for x, val in enumerate(value):
             column = self.ctrlTable[x]
             for i, ctrl in enumerate(column):
-                ctrl.SetValue(val & (1 << i))
+                ctrl.SetValue(bool(val & (1 << i)))

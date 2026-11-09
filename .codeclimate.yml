@@ -12,13 +12,13 @@ engines:
   radon:
     enabled: true
     config:
-      python_version: 2
+      python_version: 3
       threshold: "D"
 ratings:
   paths:
   - "**.py"
 exclude_paths:
-  - "lib27/"
+  - "lib315/"
   - "languages/"
   - "ez_setup.py"
   

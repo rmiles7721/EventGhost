@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -84,18 +83,20 @@ class ConfigDialog(eg.TaskletDialog):
         mainSizer.AddMany(
             (
                 (self.headerBox, 0, wx.EXPAND, 0),
-                (wx.StaticLine(self), 0, wx.EXPAND | wx.ALIGN_CENTER, 0),
-                (self.notebook, 1, wx.EXPAND | wx.ALL | wx.ALIGN_CENTER, 5),
+                (wx.StaticLine(self), 0, wx.EXPAND, 0),
+                (self.notebook, 1, wx.EXPAND | wx.ALL, 5),
             )
         )
         self.mainSizer = mainSizer
 
         def ShowHelp(dummyEvent):
             self.treeItem.ShowHelp(self)
-        wx.EVT_MENU(self, wx.ID_HELP, ShowHelp)
+        self.Bind(wx.EVT_MENU, ShowHelp, id=wx.ID_HELP)
 
         self.SetAcceleratorTable(
-            wx.AcceleratorTable([(wx.ACCEL_NORMAL, wx.WXK_F1, wx.ID_HELP), ])
+            wx.AcceleratorTable(
+                [wx.AcceleratorEntry(wx.ACCEL_NORMAL, wx.WXK_F1, wx.ID_HELP)]
+            )
         )
 
     def OnApply(self, event):

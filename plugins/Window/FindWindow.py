@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -179,9 +178,9 @@ class FindWindow(eg.ActionBase):
         cbIncludeInvisible.Bind(wx.EVT_CHECKBOX, OnIncludeInvisibleCheckbox)
 
         # the stop-macro choice
-        id_1 = wx.NewId()
+        id_1 = wx.NewIdRef()
         stopMacroCtrl_1 = wx.CheckBox(panel, id_1, text.stopMacro[0])
-        id_2 = wx.NewId()
+        id_2 = wx.NewIdRef()
         stopMacroCtrl_2 = wx.CheckBox(panel, id_2, text.stopMacro[1])
 
         if stop == STOP_IF_NOT_FOUND:
@@ -424,7 +423,7 @@ class FindWindow(eg.ActionBase):
         item = tree.GetSelection()
         if not item.IsOk():
             return
-        hwnd = tree.GetPyData(item)
+        hwnd = tree.GetItemData(item)
         eg.PrintDebugNotice("HWND:", hwnd)
         if tree.GetItemParent(item) == tree.root:
             # only selected a program
@@ -509,9 +508,9 @@ class TestDialog(eg.Dialog):
         okButton = wx.Button(self, wx.ID_OK)
         btnSizer = eg.HBoxSizer(
             ((0, 0), 1, wx.EXPAND),
-            (okButton, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.EXPAND | wx.ALL, 5),
+            (okButton, 0, wx.ALL, 5),
             ((0, 0), 1, wx.EXPAND),
-            (eg.SizeGrip(self), 0, wx.ALIGN_BOTTOM | wx.ALIGN_RIGHT),
+            (eg.SizeGrip(self), 0, wx.ALIGN_BOTTOM),
         )
         mainSizer = eg.VBoxSizer(
             (windowList, 1, wx.EXPAND | wx.TOP | wx.LEFT | wx.RIGHT, 5),

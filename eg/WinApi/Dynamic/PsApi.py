@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -31,7 +30,7 @@ if __name__ == "__main__":
     try:
         ctypeslib = __import__("ctypeslib.dynamic_module")
     except ImportError:
-        print "ctypeslib is not installed!"
+        print("ctypeslib is not installed!")
     else:
         try:
             ctypeslib.dynamic_module.include(
@@ -42,8 +41,8 @@ if __name__ == "__main__":
                 "#include <windows.h>\n"
                 "#include <Psapi.h>\n"
             )
-        except WindowsError:
-            print "GCC_XML most likely not installed"
+        except OSError:
+            print("GCC_XML most likely not installed")
 
 #-----------------------------------------------------------------------------#
 # everything after the following line is automatically created

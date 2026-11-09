@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-ur"""<rst>
+r"""<rst>
 Plugin for the Auvisio PC-Remote.
 """
 
@@ -29,7 +28,7 @@ eg.RegisterPlugin(
     kind = "remote",
     guid = "{96F3D335-C941-4F4E-A196-AAD190E3E255}",
     description = __doc__,
-    hardwareId = "USB\VID_05A4&PID_9881",
+    hardwareId = r"USB\VID_05A4&PID_9881",
 )
 
 from math import atan2, pi
@@ -92,10 +91,10 @@ class Auvisio(eg.PluginBase):
     def __start__(self):
         self.winUsb = eg.WinUsb(self)
         self.winUsb.Device(self.Callback1, 8).AddHardwareId(
-            "Auvisio PC-Remote (Buttons)", "USB\VID_05A4&PID_9881&MI_00"
+            "Auvisio PC-Remote (Buttons)", r"USB\VID_05A4&PID_9881&MI_00"
         )
         self.winUsb.Device(self.Callback2, 5).AddHardwareId(
-            "Auvisio PC-Remote (Mousepad)", "USB\VID_05A4&PID_9881&MI_01"
+            "Auvisio PC-Remote (Mousepad)", r"USB\VID_05A4&PID_9881&MI_01"
         )
         self.winUsb.Start()
 

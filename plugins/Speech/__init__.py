@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # Plugins/Speech/__init__.py
 #
@@ -367,15 +366,15 @@ class TextToSpeech(eg.ActionClass):
             maxLabel=text.loud,
             style=wx.SL_AUTOTICKS | wx.SL_TOP
         )
-        volumeCtrl.slider.SetTickFreq(10, 3)
+        volumeCtrl.slider.SetTickFreq(10)
 
         sizer1 = eg.HBoxSizer((textCtrl, 1, wx.EXPAND))
         sizer2 = eg.HBoxSizer(
             insertTimeButton,
             (insertTimeButton1, 0, wx.ALIGN_LEFT, 3),
             ((10, 5), 0),
-            (insertDateButton, 0, wx.ALIGN_RIGHT, 3),
-            (insertDateButton1, 0, wx.ALIGN_RIGHT)
+            (insertDateButton, 0, 0, 3),
+            (insertDateButton1, 0, 0)
         )
         staticBoxSizer1 = panel.VStaticBoxSizer(
             text.textBoxLabel,

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-ur"""<rst>
+r"""<rst>
 Plugin for the Auvisio PC-Remote.
 """
 
@@ -49,9 +48,9 @@ class WinUsbTest(eg.PluginBase):
 
 
     def Callback1(self, data):
-        print data
+        print(data)
 
 
     def Callback2(self, data):
-        print data
+        print(data)
 

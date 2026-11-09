@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -52,7 +51,6 @@ from eg.WinApi.Dynamic import (
     OVERLAPPED,
     FILE_NOTIFY_INFORMATION,
     LPOVERLAPPED_COMPLETION_ROUTINE,
-    FILE_NOTIFY_INFORMATION,
 # constants:
     INFINITE,
     INVALID_HANDLE_VALUE,
@@ -123,7 +121,11 @@ class DirectoryWatcher(eg.PluginClass):
                 FILE_FLAG_BACKUP_SEMANTICS|FILE_FLAG_OVERLAPPED,
                 0
             )
-            if hDir == INVALID_HANDLE_VALUE:
+            # HANDLE restype is c_void_p -> INVALID_HANDLE_VALUE comes back as
+            # an unsigned pointer-sized int (or None for NULL)
+            if not hDir or hDir in (
+                INVALID_HANDLE_VALUE, 2 ** (8 * sizeof(HANDLE)) - 1
+            ):
                 self.startException = FormatError()
                 startupEvent.set()
                 return
@@ -165,7 +167,7 @@ class DirectoryWatcher(eg.PluginClass):
                     address = addressof(buffer)
                     while True:
                         fni = FILE_NOTIFY_INFORMATION.from_address(address)
-                        length = fni.FileNameLength / WCHAR_SIZE
+                        length = fni.FileNameLength // WCHAR_SIZE
                         fileName = wstring_at(address + 12, length)
                         action = fni.Action
                         fullFilename = os.path.join(self.path, fileName)

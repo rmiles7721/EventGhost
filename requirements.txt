@@ -1,0 +1,43 @@
+# Runtime dependencies of EventGhost (Python 3.15, 64-bit Windows).
+#
+# Install with:
+#     python -m pip install -r requirements.txt
+#
+# These replace the packages that used to be vendored in lib27/site-packages.
+# Native EventGhost extensions (cFunctions, _dxJoystick, VistaVolEvents,
+# WinUsbWrapper.dll) are still shipped prebuilt in lib315/site-packages;
+# their sources live in _build/extensions.
+
+wxPython==4.3.2
+pywin32==312
+comtypes==1.4.17
+greenlet==3.5.6
+
+# asyncore/asynchat were removed from the stdlib in Python 3.12
+pyasyncore==1.0.5
+pyasynchat==1.0.5
+
+# used by eg.Password (Crypto.Cipher.AES)
+pycryptodome==4.4.0
+pyserial==3.5
+
+# eg.Icons (image handling)
+pillow==13.0.0
+# eg.Utils markdown / reST rendering
+commonmark==0.9.2
+docutils==0.23
+
+# eg.CheckUpdate and the release scripts (was vendored in lib27)
+agithub==2.2.2
+# version comparison in eg.CheckUpdate (replaces pkg_resources)
+packaging==26.3
+# System plugin (QR code display)
+qrcode==8.2
+# Webserver plugin
+websocket-client==1.9.2
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+# previously vendored, kept for third-party plugins
+requests==2.34.2
+tornado==6.6
+pycurl==7.49.0

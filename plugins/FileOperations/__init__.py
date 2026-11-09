@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 version="0.1.7"
 
 # Copyright (C)  2008-2011 Pako  (lubos.ruckl@quick.cz)
@@ -56,17 +54,51 @@ eg.RegisterPlugin(
 )
 #===============================================================================
 
+import codecs
 import os
 import time
-import codecs
+import wx
 from threading import Thread, Event
+
+ERROR_MODES = ('strict', 'ignore', 'replace')
+
 
 def String2Hex(strng, length = '2'):
     tmp = []
     s2h = "%0" + length + "X "
     for c in strng:
-        tmp.append( s2h % ord( c ) )
+        # iterating over bytes yields ints, over str yields characters
+        tmp.append(s2h % (c if isinstance(c, int) else ord(c)))
     return ''.join( tmp ).strip()
+
+
+def GetCodec(page):
+    """
+    Returns a codec name usable by open(). Handles settings saved by the
+    Python 2 version ('unicode_internal', empty code page).
+    """
+    if not page:
+        return 'mbcs'
+    if page == 'unicode_internal':
+        # the internal representation of the Python 2 (narrow) build
+        return 'utf-16-le'
+    try:
+        codecs.lookup(page)
+    except LookupError:
+        eg.PrintError('Unknown encoding "%s", using "mbcs" instead' % page)
+        return 'mbcs'
+    return page
+
+
+def OpenTextFile(fileName, mode, page, errMode):
+    # newline='' keeps CR/LF untranslated (like codecs.open in Python 2)
+    return open(
+        fileName,
+        mode,
+        encoding=GetCodec(page),
+        errors=ERROR_MODES[errMode],
+        newline='',
+    )
 #===============================================================================
 
 class ObservationThread(Thread):
@@ -92,70 +124,67 @@ class ObservationThread(Thread):
         self.evtName = eg.ParseString(stp[9])
         self.trigger = stp[10]
         self.oldData = None
-        Thread.__init__(self, name = self.evtName.encode('unicode_escape')+'_Thread')
+        Thread.__init__(self, name = self.evtName + '_Thread')
 
     def run(self):
         while 1:
-            errorList = ('strict','ignore','replace')
+            input = OpenTextFile(
+                self.fileName, 'r', self.inPage, self.errDecMode
+            )
+            if self.lines > 0:
+                data = input.readlines()
+                if self.direction == 0: #from beginning
+                    data = data[self.fromLine-1:self.fromLine+self.lines-1]
+                else:              #from end
+                    if self.fromLine-self.lines < 1:
+                        data = data[-self.fromLine:]
+                    else:
+                        data = data[-self.fromLine:-(self.fromLine-self.lines)]
+                if self.mode == 2:      #one string
+                    data = ''.join(data)
+                elif self.mode == 0:    #without CR/LF
+                    tmp = []
+                    for line in data:
+                        tmp.append(line.rstrip())
+                    data = tmp
+                if self.lines == 1:
+                    if len(data) > 0: #empty file ?
+                        data = data[0]
+                    else:
+                        data = ''
+            else:                  #whole file
+                data = input.read()
             try:
-                input = codecs.open(self.fileName,'r',self.inPage, errorList[self.errDecMode])
+                input.close()
             except:
                 raise
-            else:
-                if self.lines > 0:
-                    data = input.readlines()
-                    if self.direction == 0: #from beginning
-                        data = data[self.fromLine-1:self.fromLine+self.lines-1]
-                    else:              #from end
-                        if self.fromLine-self.lines < 1:
-                            data = data[-self.fromLine:]
-                        else:
-                            data = data[-self.fromLine:-(self.fromLine-self.lines)]
-                    if self.mode == 2:      #one string
-                        data = ''.join(data)
-                    elif self.mode == 0:    #without CR/LF
-                        tmp = []
-                        for line in data:
-                            tmp.append(line.rstrip())
-                        data = tmp
-                    if self.lines == 1:
-                        if len(data) > 0: #empty file ?
-                            data = data[0]
-                        else:
-                            data = ''
-                else:                  #whole file
-                    data = input.read()
-                try:
-                    input.close()
-                except:
-                    raise
-                flag = True
-                while True:
-                    if self.trigger == 0:   #always
+            flag = True
+            while True:
+                if self.trigger == 0:   #always
+                    break
+                elif self.trigger == 1: #always if not empty
+                    if self.mode == 2:
+                        if data != '':
+                            break
+                    else:
+                        if data != []:
+                            break
+                elif self.trigger == 2: #only at change
+                    if data != self.oldData:
                         break
-                    elif self.trigger == 1: #always if not empty
+                else:                   #only at change and not empty
+                    if data != self.oldData:
                         if self.mode == 2:
                             if data != '':
                                 break
                         else:
                             if data != []:
                                 break
-                    elif self.trigger == 2: #only at change
-                        if data != self.oldData:
-                            break
-                    else:                   #only at change and not empty
-                        if data != self.oldData:
-                            if self.mode == 2:
-                                if data != '':
-                                    break
-                            else:
-                                if data != []:
-                                    break
-                    flag = False
-                    break
-                if flag:
-                    eg.TriggerEvent(self.evtName, payload = data, prefix = 'File')
-                self.oldData = data
+                flag = False
+                break
+            if flag:
+                eg.TriggerEvent(self.evtName, payload = data, prefix = 'File')
+            self.oldData = data
 
             if self.abort:
                 break
@@ -188,7 +217,7 @@ class FileOperations(eg.PluginClass):
         observName = eg.ParseString(stp[9])
         if observName in self.observThreads:
             ot = self.observThreads[observName]
-            if ot.isAlive():
+            if ot.is_alive():
                 ot.AbortObservation()
             del self.observThreads[observName]
         ot = ObservationThread(
@@ -213,10 +242,7 @@ class FileOperations(eg.PluginClass):
     def Configure(self, *args):
         panel = eg.ConfigPanel(self, resizable=True)
 
-        panel.sizer.Add(
-            wx.StaticText(panel, -1, self.text.header),
-            flag = wx.ALIGN_CENTER_VERTICAL
-        )
+        panel.sizer.Add(wx.StaticText(panel, -1, self.text.header))
 
         mySizer = wx.GridBagSizer(5, 5)
 
@@ -226,9 +252,9 @@ class FileOperations(eg.PluginClass):
             observListCtrl.InsertColumn(i, colLabel)
 
         #setting cols width
-        observListCtrl.InsertStringItem(0, 30*"X")
-        observListCtrl.SetStringItem(0, 1, 16*"X")
-        observListCtrl.SetStringItem(0, 2, 16*"X")
+        observListCtrl.InsertItem(0, 30*"X")
+        observListCtrl.SetItem(0, 1, 16*"X")
+        observListCtrl.SetItem(0, 2, 16*"X")
 
         size = 0
         for i in range(3):
@@ -259,10 +285,10 @@ class FileOperations(eg.PluginClass):
             row = 0
             for i, item in enumerate(self.observThreads):
                 t = self.observThreads[item]
-                if t.isAlive():
-                    observListCtrl.InsertStringItem(row, os.path.split(t.fileName)[1])
-                    observListCtrl.SetStringItem(row, 1, t.evtName)
-                    observListCtrl.SetStringItem(row, 2, str(t.period) + " sec")
+                if t.is_alive():
+                    observListCtrl.InsertItem(row, os.path.split(t.fileName)[1])
+                    observListCtrl.SetItem(row, 1, t.evtName)
+                    observListCtrl.SetItem(row, 2, str(t.period) + " sec")
                     row += 1
             ListSelection(wx.CommandEvent())
 
@@ -290,7 +316,7 @@ class FileOperations(eg.PluginClass):
             event.Skip()
 
         def OnSize(event):
-            observListCtrl.SetColumnWidth(6, wx.LIST_AUTOSIZE_USEHEADER)
+            observListCtrl.SetColumnWidth(2, wx.LIST_AUTOSIZE_USEHEADER)
             event.Skip()
 
         PopulateList()
@@ -307,7 +333,7 @@ class FileOperations(eg.PluginClass):
 
     #function to fill the action's Comboboxes
     def GetObservData(self):
-        self.observData.sort(lambda a,b: cmp(a[1].lower(), b[1].lower()))
+        self.observData.sort(key=lambda a: a[1].lower())
         return self.observData
 
     #function to collect data for action's Comboboxes
@@ -369,41 +395,36 @@ class Read(eg.ActionClass):
         lines = 1,
     ):
         fileName = eg.ParseString(fileName)
-        errorList = ('strict', 'ignore', 'replace')
+        input = OpenTextFile(fileName, 'r', inPage, errDecMode)
+        data = input.readlines()
+        if lines == 0:
+            direction = 0
+            lines = len(data)
+            fromLine = 1
+        if direction == 0: #from beginning
+            data = data[fromLine-1:fromLine+lines-1]
+        else:              #from end
+            if fromLine-lines < 1:
+                data = data[-fromLine:]
+            else:
+                data = data[-fromLine:-(fromLine-lines)]
+        if mode == 2:      #one string
+            data = ''.join(data)
+        elif mode == 0:    #without CR/LF
+            tmp = []
+            for line in data:
+                tmp.append(line.rstrip())
+            data = tmp
+        if lines == 1:
+            if len(data) > 0: #empty file ?
+                data = data[0]
+            else:
+                data = ''
         try:
-            input = codecs.open(fileName, 'r', inPage, errorList[errDecMode])
+            input.close()
         except:
             raise
-        else:
-            data = input.readlines()
-            if lines == 0:
-                direction = 0
-                lines = len(data)
-                fromLine = 1
-            if direction == 0: #from beginning
-                data = data[fromLine-1:fromLine+lines-1]
-            else:              #from end
-                if fromLine-lines < 1:
-                    data = data[-fromLine:]
-                else:
-                    data = data[-fromLine:-(fromLine-lines)]
-            if mode == 2:      #one string
-                data = ''.join(data)
-            elif mode == 0:    #without CR/LF
-                tmp = []
-                for line in data:
-                    tmp.append(line.rstrip())
-                data = tmp
-            if lines == 1:
-                if len(data) > 0: #empty file ?
-                    data = data[0]
-                else:
-                    data = ''
-            try:
-                input.close()
-            except:
-                raise
-            return data
+        return data
 
     def GetLabel(
         self,
@@ -416,7 +437,7 @@ class Read(eg.ActionClass):
         direction,
         lines = 1,
     ):
-        return '%s: %s' % (str(self.name), os.path.split(fileName)[1])
+        return f'{str(self.name)}: {os.path.split(fileName)[1]}'
 
     def Configure(
         self,
@@ -429,7 +450,7 @@ class Read(eg.ActionClass):
         direction = 0,
         lines = 1,
     ):
-        from codecsList import codecsList
+        from .codecsList import codecsList
         panel = eg.ConfigPanel(self)
         text = self.plugin.text
         self.mode = mode
@@ -486,7 +507,7 @@ class Read(eg.ActionClass):
         width = max(w0,w1,w2,w3,w4)+30
         choiceMode = wx.Choice(panel,-1,size=(width,-1))
     #Sizers
-        topSizer = wx.FlexGridSizer(2,0,2,15)
+        topSizer = wx.FlexGridSizer(rows=2, cols=0, vgap=2, hgap=15)
         topSizer.AddGrowableCol(0,1)
         topSizer.AddGrowableCol(1,1)
         topSizer.Add(inPageText,0,wx.EXPAND)
@@ -532,12 +553,12 @@ class Read(eg.ActionClass):
 
             if linesNumCtrl.GetValue() == 1:
                 choiceMode.Clear()
-                choiceMode.AppendItems(strings=(text.oneNotIncluding,text.oneIncluding))
+                choiceMode.Append((text.oneNotIncluding,text.oneIncluding))
             else:
                 if len(choiceMode.GetStrings()) != 3:
                     choiceMode.Clear()
-                    choiceMode.AppendItems(
-                        strings=(text.listNotIncluding,text.listIncluding,text.oneString)
+                    choiceMode.Append(
+                        (text.listNotIncluding,text.listIncluding,text.oneString)
                     )
                     if self.mode == 2:
                         flag = True
@@ -574,7 +595,7 @@ class AbortPeriodicalRead(eg.ActionClass):
         self.plugin.AbortObservation(observName)
 
     def GetLabel(self, observName, file):
-        return '%s: %s -> %s' % (str(self.name), file, observName)
+        return f'{str(self.name)}: {file} -> {observName}'
 
     def Configure(self, observName='', file = ''):
         text=self.text
@@ -612,7 +633,7 @@ class AbortPeriodicalRead(eg.ActionClass):
         def OnTestButton(event):
             self.plugin.AbortObservation(nameCtrl.GetValue())
         panel.dialog.buttonRow.testButton.SetLabel(text.abortNow)
-        panel.dialog.buttonRow.testButton.SetToolTipString(text.tip)
+        panel.dialog.buttonRow.testButton.SetToolTip(text.tip)
         panel.dialog.buttonRow.testButton.Bind(wx.EVT_BUTTON, OnTestButton)
 
         while panel.Affirmed():
@@ -655,7 +676,7 @@ class ReadPeriodically(eg.ActionClass):
         stp
     ):
         self.plugin.AddObservData(stp)
-        return '%s: %s -> %s' % (str(self.name), os.path.split(stp[1])[1], stp[9])
+        return f'{str(self.name)}: {os.path.split(stp[1])[1]} -> {stp[9]}'
 
     def Configure(
         self,
@@ -687,7 +708,7 @@ class ReadPeriodically(eg.ActionClass):
             evtName = stp[9]
             trigger = stp[10]
 
-        from codecsList import codecsList
+        from .codecsList import codecsList
         panel = eg.ConfigPanel(self)
         text = self.plugin.text
         self.mode = mode
@@ -760,7 +781,7 @@ class ReadPeriodically(eg.ActionClass):
         triggerCtrl.SetSelection(trigger)
         triggerLbl = wx.StaticText(panel, -1, text.triggerLabel)
     #Sizers
-        topSizer = wx.FlexGridSizer(2,0,2,25)
+        topSizer = wx.FlexGridSizer(rows=2, cols=0, vgap=2, hgap=25)
         topSizer.AddGrowableCol(0,1)
         topSizer.AddGrowableCol(1,1)
         topSizer.Add(inPageText,0,wx.EXPAND)
@@ -786,7 +807,7 @@ class ReadPeriodically(eg.ActionClass):
         mainSizer.Add(topSizer,0,wx.TOP|wx.EXPAND,5)
         mainSizer.Add(linesSizer,0,wx.TOP|wx.EXPAND,11)
         mainSizer.Add(fromSizer,0,wx.TOP|wx.EXPAND,11)
-        bottomSizer = wx.FlexGridSizer(4,0,2,25)
+        bottomSizer = wx.FlexGridSizer(rows=4, cols=0, vgap=2, hgap=25)
         bottomSizer.AddGrowableCol(0,1)
         bottomSizer.AddGrowableCol(1,1)
         bottomSizer.Add(labelMode,0,wx.EXPAND)
@@ -820,12 +841,12 @@ class ReadPeriodically(eg.ActionClass):
 
             if linesNumCtrl.GetValue() == 1:
                 choiceMode.Clear()
-                choiceMode.AppendItems(strings=(text.oneNotIncluding,text.oneIncluding))
+                choiceMode.Append((text.oneNotIncluding,text.oneIncluding))
             else:
                 if len(choiceMode.GetStrings()) != 3:
                     choiceMode.Clear()
-                    choiceMode.AppendItems(
-                        strings=(text.listNotIncluding,text.listIncluding,text.oneString)
+                    choiceMode.Append(
+                        (text.listNotIncluding,text.listIncluding,text.oneString)
                     )
                     if self.mode == 2:
                         flag = True
@@ -898,31 +919,22 @@ class Write(eg.ActionClass):
         modeStr = 'w' if mode==0 else 'a'
         stamp = time.strftime('%y-%m-%d %H:%M:%S')+'  ' if times else ''
         cr = '\r\n' if mode == 2 else ''
-        errorList = ('strict','ignore','replace')
         string = eg.ParseString(string)
         fileName = eg.ParseString(fileName)
         if hex:
             if outPage != 'unicode_internal':
-                string = string.encode(outPage,errorList[errEncMode])
+                string = string.encode(
+                    GetCodec(outPage), ERROR_MODES[errEncMode]
+                )
                 string = String2Hex(string)
             else:
                 string = String2Hex(string,'4')
             outPage = 'ascii'
 
-        try:
-            file = codecs.open(fileName, modeStr, outPage, errorList[errEncMode])
-        except:
-            raise
-        try:
-            file.write('%s%s%s' % (stamp, string, cr))
-        except:
-            raise
-        try:
-            file.close()
-        except:
-            raise
+        with OpenTextFile(fileName, modeStr, outPage, errEncMode) as file:
+            file.write(f'{stamp}{string}{cr}')
         if log:
-            print string
+            print(string)
         return string
 
     def GetLabel(
@@ -943,7 +955,7 @@ class Write(eg.ActionClass):
         self,
         outCoding = 2,
         string = "{eg.result}",
-        fileName = u'EG_WTTF.txt',
+        fileName = 'EG_WTTF.txt',
         mode = 2,
         errEncMode = 0,
         log = False,
@@ -951,7 +963,7 @@ class Write(eg.ActionClass):
         hex = False,
         outPage="",
     ):
-        from codecsList import codecsList
+        from .codecsList import codecsList
         panel = eg.ConfigPanel(self)
         text = self.text
     #Controls
@@ -996,7 +1008,7 @@ class Write(eg.ActionClass):
         outPageCtrl = wx.Choice(panel,-1,choices=choices)
         outPageCtrl.SetSelection(outCoding)
     #Sizers
-        topSizer = wx.FlexGridSizer(5,0,1,15)
+        topSizer = wx.FlexGridSizer(rows=5, cols=0, vgap=1, hgap=15)
         topSizer.AddGrowableCol(0,1)
         topSizer.AddGrowableCol(1,1)
         topSizer.Add(stringText,0,wx.EXPAND)
@@ -1013,7 +1025,7 @@ class Write(eg.ActionClass):
         chkBoxSizer.Add(writeToLogCheckBox,0,wx.TOP|wx.LEFT,12)
         chkBoxSizer.Add(timesCheckBox,0,wx.TOP|wx.LEFT,12)
         chkBoxSizer.Add(hexCheckBox,0,wx.TOP|wx.LEFT,12)
-        bottomSizer = wx.GridSizer(1,2,1,10)
+        bottomSizer = wx.GridSizer(rows=0, cols=2, vgap=1, hgap=10)
         bottomSizer.Add(radioBoxMode,0,wx.TOP|wx.EXPAND,5)
         bottomSizer.Add(chkBoxSizer,1,wx.EXPAND)
         mainSizer = wx.BoxSizer(wx.VERTICAL)

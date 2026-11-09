@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -40,7 +39,7 @@ def _compare(opp, other):
     else:
         other = other.upper()
 
-    if other not in WINDOWS_VERSIONS.keys():
+    if other not in list(WINDOWS_VERSIONS.keys()):
         raise WindowsVersionError(other)
 
     ver = platform.version().split('.')
@@ -70,12 +69,42 @@ class WindowsVersionError(Exception):
 
     def __str__(self):
         return (
-            "'{0}' is not in the list of supported values:\n"
-            "\t{1}\n".format(self.msg, ", ".join(WINDOWS_VERSIONS.keys()))
+            "'{}' is not in the list of supported values:\n"
+            "\t{}\n".format(self.msg, ", ".join(list(WINDOWS_VERSIONS.keys())))
         )
 
 
-class WindowsVersion:
+class _WindowsVersionMeta(type):
+    # If not running as the main program (e.g. -execfile, build/doc tools),
+    # eg.WindowsVersion stays the class itself. Python 2 silently compared
+    # a class with a str; Python 3 raises TypeError. So let the class
+    # compare like an instance does.
+    __hash__ = type.__hash__
+
+    def __eq__(cls, other):
+        if isinstance(other, (str, int)):
+            return _compare('==', other)
+        return type.__eq__(cls, other)
+
+    def __ne__(cls, other):
+        if isinstance(other, (str, int)):
+            return _compare('!=', other)
+        return type.__ne__(cls, other)
+
+    def __gt__(cls, other):
+        return _compare('>', other)
+
+    def __ge__(cls, other):
+        return _compare('>=', other)
+
+    def __lt__(cls, other):
+        return _compare('<', other)
+
+    def __le__(cls, other):
+        return _compare('<=', other)
+
+
+class WindowsVersion(metaclass=_WindowsVersionMeta):
     """
     A convenience module for checking the windows version.
 
@@ -129,6 +158,9 @@ class WindowsVersion:
            https://en.wikipedia.org/wiki/List_of_Microsoft_Windows_versions
            http://www.gaijin.at/lstwinver.php
     """
+
+    # defining __eq__ would otherwise make instances unhashable in Py3
+    __hash__ = object.__hash__
 
     def __eq__(self, other):
         # type: (str) -> bool
@@ -204,7 +236,7 @@ class WindowsVersion:
 
         :rtype: str
         """
-        return "{0} {1}".format(
+        return "{} {}".format(
             platform.system(),
             platform.version()
         )

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -43,6 +42,9 @@ eg.RegisterPlugin(
 import wx
 import socket
 from hashlib import md5
+
+# Encoding of event strings and payloads on the wire (Py2 used mbcs).
+ENCODING = "utf-8"
 
 
 class Text:
@@ -114,7 +116,7 @@ class NetworkSender(eg.PluginBase):
             # well if someone is scanning ports "connect" would be very
             # obvious this one you'd never guess :-)
 
-            sock.sendall("quintessence\n\r")
+            sock.sendall(b"quintessence\n\r")
 
             # The server now returns a cookie, the protocol works like the
             # APOP protocol. The server gives you a cookie you add :<password>
@@ -126,38 +128,36 @@ class NetworkSender(eg.PluginBase):
             cookie = sock.recv(128)
 
             # Trim all enters and whitespaces off
-            cookie = cookie.strip()
+            cookie = cookie.strip().decode("latin-1")
 
             # Combine the token <cookie>:<password>
             token = cookie + ":" + self.password
 
             # Calculate the digest
-            digest = md5(token).hexdigest()
+            digest = md5(token.encode("utf-8")).hexdigest()
 
             # add the enters
             digest = digest + "\n"
 
             # Send it to the server
-            sock.sendall(digest)
+            sock.sendall(digest.encode("ascii"))
 
             # Get the answer
             answer = sock.recv(512)
 
             # If the password was correct and you are allowed to connect
             # to the server, you'll get "accept"
-            if (answer.strip() != "accept"):
+            if answer.strip() != b"accept":
                 sock.close()
                 return False
 
             # now just pipe those commands to the server
             if (payload is not None) and (len(payload) > 0):
                 for pld in payload:
-                    sock.sendall(
-                        "payload %s\n" % pld.encode(eg.systemEncoding)
-                    )
+                    sock.sendall(f"payload {pld}\n".encode(ENCODING))
 
-            sock.sendall("payload withoutRelease\n")
-            sock.sendall(eventString.encode(eg.systemEncoding) + "\n")
+            sock.sendall(b"payload withoutRelease\n")
+            sock.sendall((eventString + "\n").encode(ENCODING))
 
             return sock
 
@@ -171,7 +171,7 @@ class NetworkSender(eg.PluginBase):
 
     def MapUp(self, sock):
         # tell the server that we are done nicely.
-        sock.sendall("close\n")
+        sock.sendall(b"close\n")
         sock.close()
 
 

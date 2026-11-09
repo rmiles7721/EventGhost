@@ -63,8 +63,6 @@ eg.RegisterPlugin(
 )
 
 import time
-import binascii
-import sys
 import wx.lib.mixins.listctrl as listmix
 from eg.WinApi.HID import HIDThread
 from eg.WinApi.HID import GetDevicePath
@@ -192,7 +190,7 @@ class PS3ParseError(Exception):
         self.received= received
 
     def __str__(self):
-        return 'Parse error! Errornous %s. Received: %s - Expected: %s' % (
+        return 'Parse error! Errornous {}. Received: {} - Expected: {}'.format(
             str(self.what),
             str(self.received),
             str(self.expected)
@@ -211,22 +209,23 @@ class HIDPS3(eg.PluginClass):
         #hexdata= binascii.hexlify(data).upper()
         #eg.PrintNotice( hexdata )
 
+        data = bytes(data)
         try:
             if len(data) != 12:
                 raise PS3ParseError( 'length', 12, len(data) )
 
-            start= ord( data[0] )
-            mask= ord( data[1] )<<16 | ord( data[2] )<<8 | ord( data[3] )
-            code= ord( data[4] )
+            start= data[0]
+            mask= data[1]<<16 | data[2]<<8 | data[3]
+            code= data[4]
             dummy= data[5:10]
-            state= ord( data[10] )
-            battery= ord( data[11] )
+            state= data[10]
+            battery= data[11]
 
             if start != 0x01:
                 raise PS3ParseError( 'data[0]', '0x01', hex(start) )
 
-            if dummy != "\xff\xff\xff\xff\xff":
-                raise PS3ParseError( 'data[5:10]', '0xffffffffff', hex(dummy) )
+            if dummy != b"\xff\xff\xff\xff\xff":
+                raise PS3ParseError( 'data[5:10]', '0xffffffffff', dummy.hex() )
 
             if battery > 0x05:
                 raise PS3ParseError( 'battery level', '0-5', battery )
@@ -283,8 +282,8 @@ class HIDPS3(eg.PluginClass):
 
         except PS3ParseError as catchedError:
             eg.PrintError(
-                'PS3-HID Plugin: ' + catchedError +
-                '  Data: 0x' + binascii.hexlify(data).lower()
+                'PS3-HID Plugin: ' + str(catchedError) +
+                '  Data: 0x' + data.hex()
             )
 
     def StopCallback(self):
@@ -476,9 +475,9 @@ class HIDPS3(eg.PluginClass):
                 ( ( item.vendorId == 0x054C or item.vendorId == 0x609 ) and item.productId == 0x0306 ) or
                 item.devicePath == path
             ):
-                idx = hidList.InsertStringItem(sys.maxint, item.productString)
-                hidList.SetStringItem(idx, 1, item.vendorString)
-                hidList.SetStringItem(idx, 2, self.text.yes)
+                idx = hidList.InsertItem(hidList.GetItemCount(), item.productString)
+                hidList.SetItem(idx, 1, item.vendorString)
+                hidList.SetItem(idx, 2, self.text.yes)
                 if item.devicePath == path:
                     hidList.Select(idx)
                 devices[idx] = item
@@ -492,9 +491,9 @@ class HIDPS3(eg.PluginClass):
                 productID,
                 productString,
                 versionNumber)
-            idx = hidList.InsertStringItem(sys.maxint, item.productString)
-            hidList.SetStringItem(idx, 1, item.vendorString)
-            hidList.SetStringItem(idx, 2, self.text.no)
+            idx = hidList.InsertItem(hidList.GetItemCount(), item.productString)
+            hidList.SetItem(idx, 1, item.vendorString)
+            hidList.SetItem(idx, 2, self.text.no)
             hidList.Select(idx)
             devices[idx] = item
 

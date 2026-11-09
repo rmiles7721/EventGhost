@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -54,8 +53,7 @@ eg.RegisterPlugin(
 )
 
 
-from sys import maxint as MAX_INT
-from ctypes import Structure, c_char_p, c_wchar_p, POINTER, cast, addressof
+from ctypes import cast, addressof, sizeof, string_at, create_unicode_buffer
 from eg.WinApi import FindWindow
 from eg.WinApi.Dynamic import (
     RegisterWindowMessage,
@@ -66,6 +64,9 @@ from eg.WinApi.Dynamic import (
     PCOPYDATASTRUCT,
     WM_COPYDATA,
 )
+
+# ffdshow parameters are 32-bit C ints (and wx spin/slider controls are too)
+MAX_INT = 0x7FFFFFFF
 
 FFDSHOW_REMOTE_MESSAGE = "ffdshow_remote_message"
 FFDSHOW_REMOTE_CLASS = "ffdshow_remote_class"
@@ -451,7 +452,7 @@ class SelectAction(eg.ActionClass):
 
         if action == 1 or action == 2:
             value = SendMessage(hwnd, self.plugin.mesg, WPRM_GETPARAM2, self.value)
-            if self.options.has_key(value):
+            if value in self.options:
                 entry = self.options[value]
                 if action == 1:
                     value = entry[3]
@@ -471,7 +472,7 @@ class SelectAction(eg.ActionClass):
 
     def GetLabel(self, action, value):
         if action == 0:
-            return "Set %s to %s" % (self.name, self.options[value][2])
+            return f"Set {self.name} to {self.options[value][2]}"
         if action == 1:
             return "Set %s to next setting" % self.name
         if action == 2:
@@ -511,7 +512,7 @@ class SelectAction(eg.ActionClass):
             choiceCtrl.Append("")
 
         #set entries to real values
-        for key, entry in self.options.iteritems():
+        for key, entry in self.options.items():
             choiceCtrl.SetString(entry[1], entry[2])
             choiceCtrl.SetClientData(entry[1], entry[0])
             if entry[0] == value:
@@ -690,7 +691,10 @@ class Ffdshow(eg.PluginClass):
     @eg.LogIt
     def Handler(self, hwnd, mesg, wParam, lParam):
         cdsPointer = cast(lParam, PCOPYDATASTRUCT)
-        print cast(cdsPointer.contents.lpData, c_char_p).value
+        cds = cdsPointer.contents
+        if cds.lpData and cds.cbData:
+            data = string_at(cds.lpData, cds.cbData).split(b"\x00", 1)[0]
+            print(data.decode("mbcs", "replace"))
         return True
 
 
@@ -717,8 +721,9 @@ class SetPreset(eg.ActionWithStringParameter):
 
         cds = COPYDATASTRUCT()
         cds.dwData = COPY_SETACTIVEPRESET
-        cds.lpData = cast(c_wchar_p(preset), PVOID)
-        cds.cbData = (len(preset) + 1)*2
+        buf = create_unicode_buffer(preset)
+        cds.lpData = cast(buf, PVOID)
+        cds.cbData = sizeof(buf)
         return SendMessage(hwnd, WM_COPYDATA, eg.messageReceiver.hwnd, addressof(cds))
 
 

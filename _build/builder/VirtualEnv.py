@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -24,8 +23,8 @@ _CODE_DEACTIVATE = 5000
 _CODE_RESTART = 6000
 
 ARGV = " ".join(["Build.py"] + sys.argv[1:])
-HOME = os.environ.get("WORKON_HOME", expandvars("%USERPROFILE%\Envs"))
-if hasattr(sys, "real_prefix"):
+HOME = os.environ.get("WORKON_HOME", expandvars(r"%USERPROFILE%\Envs"))
+if sys.prefix != sys.base_prefix:
     NAME = sys.prefix.split("\\")[-1]
     PATH = sys.prefix
     for path in sys.path[:]:
@@ -48,7 +47,7 @@ def Activate():
             exitCode = os.system(
                 ("%s && " % (PATH_ACTIVATE)) +
                 ("SET _REST=1 && " if restarted else "") +
-                ("%s %s" % (PATH_EXECUTABLE, ARGV))
+                (f"{PATH_EXECUTABLE} {ARGV}")
             )
 
             if exitCode == _CODE_DEACTIVATE:

@@ -15,15 +15,22 @@ PARITY_NAMES = {
     PARITY_ODD: 'Odd',
 }
 
+# pywin32's DCB.XonChar/XoffChar take a 1 character str
 XON  = chr(17)
 XOFF = chr(19)
 
-#Python < 2.2.3 compatibility
-try:
-    True
-except:
-    True = 1
-    False = not True
+
+def to_bytes(data):
+    """
+    Serial I/O is binary (bytes). For compatibility with code written for
+    Python 2, where str was a byte string, str is encoded as latin-1 (which
+    maps code points 0-255 1:1 to bytes).
+    """
+    if isinstance(data, str):
+        return data.encode("latin-1")
+    if isinstance(data, int):
+        return bytes((data,))
+    return bytes(data)
 
 # Exceptions
 class SerialException(Exception):
@@ -36,7 +43,7 @@ class SerialTimeoutException(SerialException):
 
 writeTimeoutError = SerialTimeoutException("Write timeout")
 
-class FileLike(object):
+class FileLike:
     """An abstract file like class.
 
     This class implements readline and readlines based on read and
@@ -58,33 +65,35 @@ class FileLike(object):
     def read(self, size):
         raise NotImplementedError
 
-    def readline(self, size=None, eol='\n'):
+    def readline(self, size=None, eol=b'\n'):
         """read a line which is terminated with end-of-line (eol) character
-        ('\n' by default) or until timeout"""
-        line = ''
+        (b'\n' by default) or until timeout. Returns bytes."""
+        eol = to_bytes(eol)
+        line = bytearray()
         while 1:
             c = self.read(1)
             if c:
-                line += c   #not very efficient but lines are usually not that long
-                if c == eol:
+                line += c
+                if line.endswith(eol):
                     break
                 if size is not None and len(line) >= size:
                     break
             else:
                 break
-        return line
+        return bytes(line)
 
-    def readlines(self, sizehint=None, eol='\n'):
+    def readlines(self, sizehint=None, eol=b'\n'):
         """read a list of lines, until timeout
         sizehint is ignored"""
         if self.timeout is None:
             raise ValueError("Serial port MUST have enabled timeout for this function!")
+        eol = to_bytes(eol)
         lines = []
         while 1:
             line = self.readline(eol=eol)
             if line:
                 lines.append(line)
-                if line[-1] != eol:    #was the line received with a timeout?
+                if not line.endswith(eol):    #was the line received with a timeout?
                     break
             else:
                 break
@@ -165,7 +174,7 @@ class SerialBase(FileLike):
         """
         String representation of the current port settings and its state.
         """
-        return "%s<id=0x%x, open=%s>(port=%r, baudrate=%r, bytesize=%r, parity=%r, stopbits=%r, timeout=%r, xonxoff=%r, rtscts=%r, dsrdtr=%r)" % (
+        return "{}<id=0x{:x}, open={}>(port={!r}, baudrate={!r}, bytesize={!r}, parity={!r}, stopbits={!r}, timeout={!r}, xonxoff={!r}, rtscts={!r}, dsrdtr={!r})".format(
             self.__class__.__name__,
             id(self),
             self._isOpen,
@@ -303,7 +312,7 @@ class SerialBase(FileLike):
         if was_open:
             self.close()
         if port is not None:
-            if type(port) in [type(''), type(u'')]:       #strings are taken directly
+            if isinstance(port, str):       #strings are taken directly
                 self.portstr = port
             else:
                 self.portstr = self.makeDeviceName(port)
@@ -404,9 +413,9 @@ class SerialBase(FileLike):
 
 if __name__ == '__main__':
     s = SerialBase()
-    print s.portstr
-    print s.getSupportedBaudrates()
-    print s.getSupportedByteSizes()
-    print s.getSupportedParities()
-    print s.getSupportedStopbits()
-    print s
+    print(s.portstr)
+    print(s.getSupportedBaudrates())
+    print(s.getSupportedByteSizes())
+    print(s.getSupportedParities())
+    print(s.getSupportedStopbits())
+    print(s)

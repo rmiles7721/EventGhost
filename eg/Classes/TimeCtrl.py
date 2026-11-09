@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -41,18 +40,15 @@ class TimeCtrl(wx.lib.masked.TimeCtrl):
         try:
             self._SetValue(newvalue)
         except ValueError:  # must not be in bounds:
-            if not wx.Validator_IsSilent():
+            if not wx.Validator.IsSilent():
                 wx.Bell()
 
     def _TimeCtrl__validateValue(self, value):
         if not value:
             raise ValueError('%s not a valid time value' % repr(value))
-        try:
-            #value = self.GetWxDateTime(value) - THIS CAUSES THE PROBLEM !!!!!!!
-            args = [int(slice) for slice in value.split(":")]
-            value = wx.DateTimeFromHMS(*args)
-        except:
-            raise
+        # value = self.GetWxDateTime(value) - THIS CAUSES THE PROBLEM !!!!!!!
+        args = [int(part) for part in value.split(":")]
+        value = wx.DateTime.FromHMS(*args)
         if self.IsLimited() and not self.IsInBounds(value):
             raise ValueError(
                 'value %s is not within the bounds of the control' % str(value)

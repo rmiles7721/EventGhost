@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -44,7 +43,7 @@ from os.path import exists, join
 
 # Local imports
 import eg
-import Init
+from . import Init
 
 eg.useTreeItemGUID = False
 
@@ -57,13 +56,16 @@ eg.CORE_PLUGIN_GUIDS = (
     "{6B1751BF-F94E-4260-AB7E-64C0693FD959}",  # "Mouse"
 )
 
-eg.ID_TEST = wx.NewId()
+# keep the reference alive, so wx doesn't reuse the id; expose a plain int
+_ID_TEST_REF = wx.NewIdRef()
+eg.ID_TEST = _ID_TEST_REF.GetValue()
 eg.mainDir = eg.Cli.mainDir
 
 eg.revision = 2000  # Deprecated
 eg.startupArguments = eg.Cli.args
 eg.debugLevel = eg.startupArguments.debugLevel
-eg.systemEncoding = locale.getdefaultlocale()[1]
+# Deprecated: all text is str in Python 3; kept for third-party plugins.
+eg.systemEncoding = locale.getencoding()
 eg.document = None
 eg.mainFrame = None
 eg.result = None
@@ -78,7 +80,7 @@ eg.programCounter = None
 eg.programReturnStack = []
 eg.indent = 0
 eg.pluginList = []
-eg.mainThread = threading.currentThread()
+eg.mainThread = threading.current_thread()
 eg.stopExecutionFlag = False
 eg.lastFoundWindows = []
 eg.currentItem = None
@@ -118,11 +120,8 @@ eg.processId = GetCurrentProcessId()
 Init.InitPil()
 
 class Exception(Exception):
-    def __unicode__(self):
-        try:
-            return "\n".join([unicode(arg) for arg in self.args])
-        except UnicodeDecodeError:
-            return "\n".join([str(arg).decode('mbcs') for arg in self.args])
+    def __str__(self):
+        return "\n".join([str(arg) for arg in self.args])
 
 
 class StopException(Exception):
@@ -210,7 +209,7 @@ def RegisterPlugin(
     guid = None,
     **kwargs
 ):
-    """
+    r"""
     Registers information about a plugin to EventGhost.
 
     :param name: should be a short descriptive string with the name of the
@@ -330,7 +329,7 @@ eg.messageReceiver = eg.MainMessageReceiver()
 eg.app = eg.App()
 
 # we can't import the Icons module earlier, because wx.App must exist
-import Icons  # NOQA
+from . import Icons  # NOQA
 eg.Icons = Icons
 
 eg.log = eg.Log()

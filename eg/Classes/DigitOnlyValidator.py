@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -19,9 +18,9 @@
 import string
 import wx
 
-class DigitOnlyValidator(wx.PyValidator):
+class DigitOnlyValidator(wx.Validator):
     def __init__(self, choices=None):
-        wx.PyValidator.__init__(self)
+        wx.Validator.__init__(self)
         self.choices = choices
         self.Bind(wx.EVT_CHAR, self.OnChar)
 
@@ -39,7 +38,7 @@ class DigitOnlyValidator(wx.PyValidator):
             event.Skip()
             return
 
-        if not wx.Validator_IsSilent():
+        if not wx.Validator.IsSilent():
             wx.Bell()
 
         # Returning without calling event.Skip eats the event before it
@@ -53,15 +52,7 @@ class DigitOnlyValidator(wx.PyValidator):
         tc = self.GetWindow()
         val = tc.GetValue()
 
-        if self.choices is not None:
-            try:
-                self.choices.index(val)
-                return True
-            except:
-                pass
+        if self.choices is not None and val in self.choices:
+            return True
 
-        for x in val:
-            if x not in string.digits:
-                return False
-
-        return True
+        return all(x in string.digits for x in val)

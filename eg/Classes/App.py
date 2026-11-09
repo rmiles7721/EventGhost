@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -25,7 +24,7 @@ import ctypes
 # Local imports
 import eg
 from eg.WinApi.Dynamic import ExitProcess, SetProcessShutdownParameters
-from Translation import LCID_TO_WX
+from .Translation import LCID_TO_WX
 
 IS_VISTA = eg.WindowsVersion >= 'Vista'
 
@@ -49,8 +48,18 @@ class App(wx.App):
         wx.App.__init__(self, 0)
         lang_id = LCID_TO_WX.get(kernel32.GetUserDefaultUILanguage(), None)
 
-        if lang_id is not None:
-            self.locale = wx.Locale(lang_id)
+        # Other modules (e.g. SpinNumCtrl) use eg.app.locale at import time,
+        # so always keep a wx.Locale object alive here.
+        self.locale = None
+        for langId in (lang_id, wx.LANGUAGE_DEFAULT):
+            if langId is None:
+                continue
+            try:
+                self.locale = wx.Locale(langId)
+                break
+            except Exception:
+                # unsupported language in this wxWidgets build
+                pass
 
         self.shouldVeto = False
         self.firstQuery = True
@@ -97,6 +106,14 @@ class App(wx.App):
         eg.taskBarIcon.Close()
         self.OnExit()
 
+    def _DispatchPending(self):
+        # Phoenix moved Pending()/Dispatch() from wx.App to the event loop
+        loop = wx.EventLoopBase.GetActive()
+        if loop is not None:
+            while loop.Pending():
+                loop.Dispatch()
+        self.ProcessPendingEvents()
+
     @eg.LogIt
     def OnExit(self):
         if not eg.startupArguments.translate:
@@ -108,13 +125,12 @@ class App(wx.App):
             eg.PrintDebugNotice("Calling eg.DeInit()")
             eg.Init.DeInit()
 
-        currentThread = threading.currentThread()
+        currentThread = threading.current_thread()
 
-        while self.Pending():
-            self.Dispatch()
+        self._DispatchPending()
 
         # try to wait till all utility threads have ended
-        startTime = time.clock()
+        startTime = time.perf_counter()
         waitTime = 0
         while True:
             threads = [
@@ -122,25 +138,24 @@ class App(wx.App):
                 if (
                     thread is not currentThread and
                     thread is not eg.messageReceiver._ThreadWorker__thread and
-                    not thread.isDaemon() and
-                    thread.isAlive()
+                    not thread.daemon and
+                    thread.is_alive()
                 )
             ]
             if len(threads) == 0:
                 break
-            waitTime = time.clock() - startTime
+            waitTime = time.perf_counter() - startTime
             if waitTime > 5.0:
                 break
-            while self.Pending():
-                self.Dispatch()
+            self._DispatchPending()
             time.sleep(0.01)
         eg.PrintDebugNotice(
-            "Waited for threads shutdown: %f s" % (time.clock() - startTime)
+            "Waited for threads shutdown: %f s" % (time.perf_counter() - startTime)
         )
         if eg.debugLevel and len(threads):
             eg.PrintDebugNotice("The following threads did not terminate:")
             for thread in threads:
-                eg.PrintDebugNotice(" ", thread, thread.getName())
+                eg.PrintDebugNotice(" ", thread, thread.name)
         eg.PrintDebugNotice("Done!")
         ExitProcess(0)
 
@@ -214,7 +229,7 @@ class App(wx.App):
             RunAs(sys.executable, asAdmin, *args)
             return True
 
-        if threading.currentThread() == eg.mainThread:
+        if threading.current_thread() == eg.mainThread:
             return Do()
         else:
             return eg.CallWait(Do)

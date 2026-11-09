@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/MediaMonkey/__init__.py
 #
@@ -47,12 +46,11 @@
 #===============================================================================
 
 import wx
-import time
+import wx.adv
 import datetime
 import wx.lib.masked as masked
-import codecs
+from base64 import b64decode
 from win32gui import MessageBox, FindWindow
-from win32process import GetWindowThreadProcessId
 from win32com.client import Dispatch, DispatchWithEvents
 from eg.WinApi import SendMessageTimeout
 from eg.WinApi.Utils import CloseHwnd
@@ -60,18 +58,11 @@ from os.path import split as path_split, isfile, abspath, join, dirname
 from os import remove as remove_file
 from functools import partial
 from random import randint
-from _winreg import OpenKey, HKEY_LOCAL_MACHINE, QueryValueEx, CloseKey
-from ctypes import windll, c_buffer, c_ulong, byref, sizeof
+from winreg import (
+    OpenKey, HKEY_LOCAL_MACHINE, QueryValueEx, CloseKey, KEY_READ,
+    KEY_WOW64_32KEY
+)
 
-_psapi = windll.psapi
-_kernel = windll.kernel32
-modBasName = c_buffer(30)
-hModule = c_ulong()
-clength = c_ulong()
-GW_HWNDNEXT = 2
-GW_CHILD = 5
-PROCESS_QUERY_INFORMATION = 0x0400
-PROCESS_VM_READ = 0x0010
 WM_SYSCOMMAND = 274
 SC_MINIMIZE   = 61472
 #====================================================================
@@ -83,7 +74,7 @@ eg.RegisterPlugin(
     kind = "program",
     guid = "{50602341-ABC3-47AD-B859-FCB8C03ED4EF}",
     createMacrosOnAdd = True,
-    description = ur'''<rst>
+    description = r'''<rst>
 Adds support functions to control MediaMonkey_.
 
 This plugin requires MediaMonkey_ version 4.0 or later.
@@ -342,7 +333,7 @@ SONG_TABLE_FIELDS=(
 MM_WindowMatcher = eg.WindowMatcher(
     "MediaMonkey.exe",
     None,
-    u'TFMainWindow{*}',
+    'TFMainWindow{*}',
     None,
     None,
     1,
@@ -589,7 +580,7 @@ class MediaMonkeyWorkerThread(eg.ThreadWorker):
     def GetSongData(self,index):
         if self.isRunning():
             repeat = self.MM.Player.isRepeat
-            SongDataDict = dict([(item[2],None) for item in SONG_TABLE_FIELDS if item[2] != ""])
+            SongDataDict = {item[2]:None for item in SONG_TABLE_FIELDS if item[2] != ""}
             curIndx = self.MM.Player.CurrentSongIndex
             count = self.MM.Player.PlaylistCount
             if not repeat:
@@ -603,15 +594,15 @@ class MediaMonkeyWorkerThread(eg.ThreadWorker):
             index += curIndx
             tmpObject = self.MM.Player.PlaylistItems(index)
 
-            for item in SongDataDict.iterkeys():
+            for item in SongDataDict.keys():
                 itm = getattr(tmpObject,item)
-                if isinstance(itm, unicode):
+                if isinstance(itm, str):
                     SongDataDict[item] = itm
+                elif isinstance(itm, datetime.datetime):
+                    # pywin32 returns COM dates as pywintypes.datetime
+                    SongDataDict[item] = itm.strftime('%Y-%m-%d %H:%M:%S')
                 else:
-                    if type(itm).__name__ == 'time':
-                        SongDataDict[item] = repr(itm)[8:-1]
-                    else:
-                        SongDataDict[item] = str(itm)
+                    SongDataDict[item] = str(itm)
             return SongDataDict, index+1
 
     def WriteToMMdatabase(self, command, value, flag):
@@ -648,7 +639,7 @@ class MediaMonkeyWorkerThread(eg.ThreadWorker):
             count = 0
             try:
                 MyTracks = self.MM.Database.QuerySongs("")
-                file = codecs.open(filePath,encoding='utf-8', mode='w',errors='replace')
+                file = open(filePath, 'w', encoding='utf-8', errors='replace')
                 while not MyTracks.EOF:
                     path = MyTracks.Item.Path
                     if not isfile(path):
@@ -675,7 +666,7 @@ class MediaMonkeyWorkerThread(eg.ThreadWorker):
         if self.isRunning():
             idSong=self.MM.Player.CurrentSong.ID
             IDPlaylist=self.MM.PlaylistByTitle(plString).ID
-            if IDPlaylist <> 0:
+            if IDPlaylist != 0:
                 sql="SELECT COUNT(*) FROM PlaylistSongs WHERE PlaylistSongs.IDSong="+\
                     str(idSong)+" AND PlaylistSongs.IDPlaylist="+str(IDPlaylist)
                 if self.MM.Database.OpenSQL(sql).ValueByIndex(0) == "0":
@@ -695,7 +686,7 @@ class MediaMonkeyWorkerThread(eg.ThreadWorker):
             Player = self.MM.Player
             idSong=Player.CurrentSong.ID
             IDPlaylist=self.MM.PlaylistByTitle(plString).ID
-            if IDPlaylist <> 0:
+            if IDPlaylist != 0:
                 sql=" FROM PlaylistSongs WHERE IDPlaylist="+str(IDPlaylist)+" AND IDSong="+str(idSong)
                 if self.MM.Database.OpenSQL("SELECT COUNT(*)"+sql).ValueByIndex(0) == "1":
                     self.MM.Database.ExecSQL("DELETE"+sql)
@@ -934,7 +925,7 @@ class MediaMonkeyWorkerThread(eg.ThreadWorker):
             count = 0
             try:
                 albums=self.MM.Database.OpenSQL("SELECT ID,Artist,Album FROM Albums")
-                file = codecs.open(filePath,encoding='utf-8', mode='w',errors='replace')
+                file = open(filePath, 'w', encoding='utf-8', errors='replace')
                 while not albums.EOF: #Structure = ID, Artist, Album
                     count += 1
                     artist = albums.ValueByIndex(1)
@@ -959,7 +950,7 @@ class MediaMonkeyWorkerThread(eg.ThreadWorker):
             count = 0
             try:
                 songs=self.MM.Database.QuerySongs("")
-                file = codecs.open(filePath,encoding='utf-8', mode='w',errors='replace')
+                file = open(filePath, 'w', encoding='utf-8', errors='replace')
                 while not songs.EOF:
                     count += 1
                     artist = songs.Item.ArtistName
@@ -1193,6 +1184,18 @@ Whereas selecting the "%s" checkbox will cause the player to jump randomly throu
         "Year",
     )
 #====================================================================
+def VersionTuple(ver):
+    result = []
+    for part in ver.split("."):
+        digits = ""
+        for char in part:
+            if not char.isdigit():
+                break
+            digits += char
+        result.append(int(digits) if digits else 0)
+    return tuple(result)
+
+
 def getHwnd():
     if eg.document is not None:
         return eg.document.frame.GetHandle()
@@ -1268,7 +1271,7 @@ class MediaMonkey(eg.PluginBase):
 
         MMpath, ver = self.GetPathAndVersion()
         if ver:
-            if ver < "4.0":
+            if VersionTuple(ver) < (4, 0):
                 mssgs = [self.text.oldVersion]
                 if isfile(MMpath+"\\EventGhost.vbs"):
                     mssgs.extend((" ", self.text.vbsFile % MMpath))
@@ -1308,9 +1311,8 @@ class MediaMonkey(eg.PluginBase):
         icoFile = abspath(join(dirname(__file__), "CoverArt.png"))
         if not isfile(icoFile):
             mmIco = self.info.icon.key
-            stream = open(icoFile, "wb")
-            stream.write(mmIco.decode('base64'))
-            stream.close()
+            with open(icoFile, "wb") as stream:
+                stream.write(b64decode(mmIco))
 
 
     def DummyStart(self):
@@ -1345,9 +1347,13 @@ class MediaMonkey(eg.PluginBase):
         MMpath = ""
         ver = ""
         try:
+            # MediaMonkey is a 32-bit application -> its uninstall key lives
+            # in the 32-bit registry view (WOW6432Node) on 64-bit Windows.
             mmp = OpenKey(
                 HKEY_LOCAL_MACHINE,
-                "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MediaMonkey_is1"
+                "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\MediaMonkey_is1",
+                0,
+                KEY_READ | KEY_WOW64_32KEY
             )
             try:
                 MMpath = QueryValueEx(mmp, "InstallLocation")[0]
@@ -1428,7 +1434,7 @@ class MediaMonkey(eg.PluginBase):
         for i in range(len(events2)):
             events2Ctrl.Check(i, events2[i])
 
-        Sizer = wx.FlexGridSizer(2, 2, 1, 10)
+        Sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=1, hgap=10)
         Sizer.AddGrowableRow(1)
         Sizer.AddGrowableCol(0)
         Sizer.AddGrowableCol(1)
@@ -2048,7 +2054,7 @@ class GetPlaylists(eg.ActionBase):
 
 
     def GetLabel(self, flag1, flag2):
-        label = "%s: %s, %s" % (self.name, str(flag1), str(flag2))
+        label = f"{self.name}: {str(flag1)}, {str(flag2)}"
         return label
 
     def Configure(self, flag1 = True, flag2 = True):
@@ -2123,7 +2129,7 @@ class GetBasicStatistics(eg.ActionBase):
 
 class GetNotAccessibleTracks(eg.ActionBase):
     name = "Show/Edit inaccessible tracks"
-    description = u'''<rst>**Show/Edit tracks that MediaMonkey cannot access.**
+    description = '''<rst>**Show/Edit tracks that MediaMonkey cannot access.**
 
 ATTENTION !!! This operation may take several minutes !!!
 List of found tracks is exported to selected file.
@@ -2346,7 +2352,7 @@ class GetSongInfo(eg.ActionBase):
         line = wx.StaticLine(panel, -1, size=(440,-1), style=wx.LI_HORIZONTAL)
         panelSizer = panel.sizer
         bottomSizer = wx.BoxSizer(wx.HORIZONTAL)
-        mainSizer=wx.FlexGridSizer(2,2)
+        mainSizer=wx.FlexGridSizer(rows=0, cols=2, vgap=0, hgap=0)
         leftSizer=wx.BoxSizer(wx.VERTICAL)
         rightSizer=wx.BoxSizer(wx.VERTICAL)
 
@@ -2496,7 +2502,7 @@ class GetDetailSongInfo(eg.ActionBase):
 
         panelSizer = panel.sizer
         bottomSizer = wx.BoxSizer(wx.HORIZONTAL)
-        mainSizer=wx.FlexGridSizer(2,2)
+        mainSizer=wx.FlexGridSizer(rows=0, cols=2, vgap=0, hgap=0)
         leftSizer=wx.BoxSizer(wx.VERTICAL)
         rightSizer=wx.BoxSizer(wx.VERTICAL)
 
@@ -2619,7 +2625,7 @@ class GetClassificationInfo(eg.ActionBase):
         line = wx.StaticLine(panel, -1, size=(440,-1), style=wx.LI_HORIZONTAL)
         panelSizer = panel.sizer
         bottomSizer = wx.BoxSizer(wx.HORIZONTAL)
-        mainSizer=wx.FlexGridSizer(2,2)
+        mainSizer=wx.FlexGridSizer(rows=0, cols=2, vgap=0, hgap=0)
         leftSizer=wx.BoxSizer(wx.VERTICAL)
         rightSizer=wx.BoxSizer(wx.VERTICAL)
 
@@ -2746,7 +2752,7 @@ class GetTechnicalSongInfo(eg.ActionBase):
 #        originalCtrl.SetValue(original)
         panelSizer = panel.sizer
         bottomSizer = wx.BoxSizer(wx.HORIZONTAL)
-        mainSizer=wx.FlexGridSizer(2,2)
+        mainSizer=wx.FlexGridSizer(rows=0, cols=2, vgap=0, hgap=0)
         leftSizer=wx.BoxSizer(wx.VERTICAL)
         rightSizer=wx.BoxSizer(wx.VERTICAL)
         bottomSizer.Add(sepLabel,0,wx.TOP,4)
@@ -2822,10 +2828,10 @@ class GetUniversal(eg.ActionBase):
         return self.text.get % Text.SongTableFields[field]
 
     def Configure(self, field=-1):
-        choices = filter(lambda i: i[0]!="",zip(
+        choices = [i for i in zip(
             [tpl[2] for tpl in SONG_TABLE_FIELDS],
             Text.SongTableFields
-        ))
+        ) if i[0]!=""]
         choices = [item[1] for item in choices]
         choices.sort()
         panel=eg.ConfigPanel(self)
@@ -2853,11 +2859,11 @@ class WritingToMM(eg.ActionBase):
     def __init__(self):
         text=self.text
         self.listCtrl=(
-            "wx.TextCtrl(panel, -1, value)",
-            (
-                "eg.SpinNumCtrl(panel,-1,value,max=100.0,min=0.0,"
-                "fractionWidth=1,increment=10,style=wx.TE_READONLY)"
-            )
+            lambda panel, value: wx.TextCtrl(panel, -1, value),
+            lambda panel, value: eg.SpinNumCtrl(
+                panel, -1, value, max=100.0, min=0.0,
+                fractionWidth=1, increment=10, style=wx.TE_READONLY
+            ),
         )
         self.propertiesList=(
             ("Tempo",0,False),
@@ -2929,11 +2935,11 @@ class WritingToMM(eg.ActionBase):
         )
         choiceCtrl.SetStringSelection(Text.SongTableFields[i])
         mainSizer =wx.BoxSizer(wx.VERTICAL)
-        choiceSizer = wx.GridSizer(rows=1, cols=2, hgap=5, vgap=5)
+        choiceSizer = wx.GridSizer(rows=0, cols=2, vgap=5, hgap=5)
         choiceSizer.Add(choiceLbl, 0, wx.ALIGN_RIGHT|wx.ALIGN_CENTER_VERTICAL)
         choiceSizer.Add(choiceCtrl, 0, wx.EXPAND)
         mainSizer.Add(choiceSizer, 0, wx.EXPAND|wx.ALL, 10)
-        dynSizer = wx.GridSizer(rows=1, cols=2, hgap=5, vgap=5)
+        dynSizer = wx.GridSizer(rows=0, cols=2, vgap=5, hgap=5)
         mainSizer.Add(dynSizer, 0, wx.EXPAND|wx.BOTTOM, 10)
         panel.sizer.Add(mainSizer)
 
@@ -2949,7 +2955,7 @@ class WritingToMM(eg.ActionBase):
             ndx = [item[0] for item in self.propertiesList].index(field)
             line = self.propertiesList[ndx][1]
             value = arrayVal0[ndx]
-            dynCtrl = eval(self.listCtrl[line])
+            dynCtrl = self.listCtrl[line](panel, value)
             dynSizer.Add(dynLbl, 0, wx.ALIGN_RIGHT|wx.ALIGN_CENTER_VERTICAL)
             dynSizer.Add(dynCtrl, 0, wx.EXPAND)
             if self.propertiesList[ndx][2]:
@@ -3236,7 +3242,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
         self,
         plName="",
         mode=0,
-        listRules=[[-1,-1,u""]],
+        listRules=[[-1,-1,""]],
         order=False,
         trend=0,
         crit=0,
@@ -3259,8 +3265,8 @@ class LoadPlaylistByFilter(eg.ActionBase):
                         flag=False
                         break
                     else:
-                        if SONG_TABLE_FIELDS[choice0][1] <> "D":
-                            if choice1 < 12 and listRules2[i][2]==u"":
+                        if SONG_TABLE_FIELDS[choice0][1] != "D":
+                            if choice1 < 12 and listRules2[i][2]=="":
                                 flag=False
                                 break
                         else:
@@ -3295,7 +3301,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
         orderChkBoxCtrl = wx.CheckBox(panel, label="")
         orderChkBoxCtrl.SetValue(order)
         dirTxt1=wx.StaticText(panel, -1, self.text.order1)
-        trends=[eval("self.text."+tpl) for tpl in self.trendList]
+        trends=[getattr(self.text, tpl) for tpl in self.trendList]
         dirCtrl=wx.Choice(panel, -1, choices=trends,size=(-1, -1))
         dirCtrl.SetSelection(trend)
         dirTxt2=wx.StaticText(panel, -1, self.text.order2)
@@ -3305,7 +3311,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
         limitChkBoxCtrl.SetValue(limit)
         limitTxt1=wx.StaticText(panel, -1, self.text.limit1)
         numCtrl = masked.NumCtrl(
-            panel, -1, num,
+            panel, -1, int(num),
             min=1,integerWidth=6,
             allowNegative=False,groupDigits=False)
         limitTxt2=wx.StaticText(panel, -1, self.text.limit2+10*' ')
@@ -3333,7 +3339,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
         limitSizer=wx.BoxSizer(wx.HORIZONTAL)
         leftSizer=wx.BoxSizer(wx.VERTICAL)
         lrSizer =wx.BoxSizer(wx.HORIZONTAL)
-        bottmSizer = wx.FlexGridSizer(rows=2, cols=2, vgap=10, hgap=40)
+        bottmSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=10, hgap=40)
 
         rightSizer.Add(wx.StaticText(panel, -1, text.filterName),0,wx.LEFT|wx.TOP,4)
         rightSizer.Add(nameCtrl, 0,wx.LEFT|wx.TOP,4)
@@ -3366,9 +3372,9 @@ class LoadPlaylistByFilter(eg.ActionBase):
         def CreateExprCtrl(row):
 #Called from:	 AddRow,UpdateChoiceExpr
             if SONG_TABLE_FIELDS[listRules2[row][0]][1]=="D": # Date & Time
-                choicExpr=[eval("self.text."+tpl) for tpl in self.exprList1]
+                choicExpr=[getattr(self.text, tpl) for tpl in self.exprList1]
             else:
-                choicExpr=[eval("self.text."+tpl) for tpl in self.exprList]
+                choicExpr=[getattr(self.text, tpl) for tpl in self.exprList]
             exprCtrl=wx.Choice(panel, row+100, choices=choicExpr,size=(182, 22))
             exprCtrl.SetSelection(listRules2[row][1])
             exprCtrl.Bind(wx.EVT_CHOICE, OnExprChoice)
@@ -3378,14 +3384,14 @@ class LoadPlaylistByFilter(eg.ActionBase):
         def ConvToWxDt(dt):
 #Called from: CreateStrCtrl, UpdateStr
             """Conversion of data record to wx.DateTime format."""
-            wxDttm=wx.DateTime()
-            wxDttm.Set(int(dt[8:10]),int(dt[5:7])-1,int(dt[:4]))
-            return wxDttm
+            return wx.DateTime.FromDMY(
+                int(dt[8:10]), int(dt[5:7]) - 1, int(dt[:4])
+            )
 
         def CreateStrCtrl(row):
 #Called from: UpdateStr, AddRow
             tp=SONG_TABLE_FIELDS[listRules2[row][0]][1]
-            if tp<>"D":
+            if tp!="D":
                 strCtrl=wx.TextCtrl(panel, row+150, "",size=(168, 22))
                 strCtrl.Bind(wx.EVT_TEXT, OnStrChange)
                 strCtrl.SetValue(listRules2[row][2])
@@ -3395,11 +3401,11 @@ class LoadPlaylistByFilter(eg.ActionBase):
                 infoSizer.Add(strCtrl)
             else: # Date & Time Ctrl
                 if listRules2[row][1]<6: #for absolute date/time type
-                    clndrCtrl=wx.DatePickerCtrl(panel,row+150, size=(85,22),
-                        style=wx.DP_DROPDOWN | wx.DP_SHOWCENTURY)
+                    clndrCtrl=wx.adv.DatePickerCtrl(panel,row+150, size=(85,22),
+                        style=wx.adv.DP_DROPDOWN | wx.adv.DP_SHOWCENTURY)
                     clndrCtrl.SetRange(ConvToWxDt('1900-01-01'),ConvToWxDt('2050-12-31'))
                     clndrCtrl.SetValue(ConvToWxDt(listRules2[row][2]))
-                    clndrCtrl.Bind(wx.EVT_DATE_CHANGED, OnClndrChange)
+                    clndrCtrl.Bind(wx.adv.EVT_DATE_CHANGED, OnClndrChange)
                     infoSizer=wx.BoxSizer(wx.HORIZONTAL)
                     infoSizer.Add(clndrCtrl)
                     spinBtn = wx.SpinButton(panel,row+250, wx.DefaultPosition, (-1,22), wx.SP_VERTICAL )
@@ -3413,7 +3419,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
                     infoSizer.Add(spinBtn)
                 else: #for time  relative (NOW) type
                     periodCtrl = masked.NumCtrl(
-                        panel, row+150, num,
+                        panel, row+150, int(num),
                         size=(85,22),min=1,integerWidth=9,
                         allowNegative=False,groupDigits=False,
                         autoSize=False,invalidBackgroundColour = "White",)
@@ -3422,7 +3428,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
                     periodCtrl.SetValue(int(listRules2[row][2][:-1]))
                     infoSizer=wx.BoxSizer(wx.HORIZONTAL)
                     infoSizer.Add(periodCtrl)
-                    choicUnit=[eval("self.text."+tpl) for tpl in self.unitList]
+                    choicUnit=[getattr(self.text, tpl) for tpl in self.unitList]
                     unitCtrl=wx.Choice(panel, row+200, choices=choicUnit,size=(81, 22))
                     unitCtrl.SetSelection(int(listRules2[row][2][-1]))
                     unitCtrl.Bind(wx.EVT_CHOICE, OnUnitChoice)
@@ -3450,7 +3456,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
             cnt=self.mySizer.FindItemAtPosition((row,1)).GetWindow().GetCount()
             tp=SONG_TABLE_FIELDS[listRules2[row][0]][1]
             myWnd=wx.FindWindowById(row+100)
-            if cnt==0 or (tp=="D" and cnt==14) or (tp<>"D" and cnt<>14):
+            if cnt==0 or (tp=="D" and cnt==14) or (tp!="D" and cnt!=14):
                 self.mySizer.Detach(myWnd)
                 myWnd.Destroy()
                 CreateExprCtrl(row)
@@ -3528,7 +3534,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
             if tp=="D" and cnt==14: # change to absolute date/time format
                 listRules2[row][2]=str(datetime.datetime.today())[:11]+'00:00:00'
                 flg=True
-            elif tp<>"D" and cnt<>14: #change to no date/time (single column) format
+            elif tp!="D" and cnt!=14: #change to no date/time (single column) format
                 listRules2[row][2]=""
                 flg=True
             if flg: # set selection Expr to "no selection"
@@ -3544,7 +3550,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
             listRules2[row][1]=value
             #enable=False if value>11 else True
             wnd=wx.FindWindowById(row+150)
-            if SONG_TABLE_FIELDS[listRules2[row][0]][1]<>"D":
+            if SONG_TABLE_FIELDS[listRules2[row][0]][1]!="D":
                 if value>11:
                     wnd.Enable(False)
                     wnd.Clear()
@@ -3569,7 +3575,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
             """Event handler for date change."""
             row=evt.GetId()-150
             dt=wx.FindWindowById(evt.GetId()).GetValue()
-            listRules2[row][2]=time.strftime('%Y-%m-%d',time.strptime(str(dt),'%d.%m.%Y %H:%M:%S'))+' '+listRules2[row][2][11:]
+            listRules2[row][2]=dt.Format('%Y-%m-%d')+' '+listRules2[row][2][11:]
             validityCheck()
 
         def OnTimeChange(evt):
@@ -3596,7 +3602,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
             """Event handler for the button '+' click."""
             if self.i<maxRules:
                 #Insert new record at requested position
-                listRules2.insert(evt.GetId()+1,[-1,-1,u""])
+                listRules2.insert(evt.GetId()+1,[-1,-1,""])
                 #Create new row (bottom)
                 AddRow(self.i)
                 self.i+=1
@@ -3616,7 +3622,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
             row=evt.GetId()
             if self.i>1:
                 tp=SONG_TABLE_FIELDS[listRules2[self.i-1][0]][1]
-                if tp<>"D":
+                if tp!="D":
                     rng=(0,)
                 else:
                     if listRules2[self.i-1][1]>5:
@@ -3767,7 +3773,7 @@ class LoadPlaylistByFilter(eg.ActionBase):
 
 class LoadPlaylistBySql(eg.ActionBase):
     name = "Load Playlist by SQL query"
-    description = ur'''<rst>**Loads a MediaMonkey playlist defined by SQL query.**
+    description = r'''<rst>**Loads a MediaMonkey playlist defined by SQL query.**
 
 This action is for advanced users only. Here you can write your own SQL
 query and use it to select specific songs from **MediaMonkey**'s
@@ -3860,7 +3866,7 @@ Pay particular attention to the `WHERE Clause`_ .
         mySizer.Add(crossfadeChkBoxCtrl,(4,0),(1,1),flag=wx.ALIGN_LEFT)
         mySizer.Add(clearPlaylistChkBoxCtrl,(4,1),(1,2),flag=wx.RIGHT)
         headLabel = wx.StaticText(panel, -1, text.head)
-        panel.sizer.Add(headLabel,flag = wx.ALIGN_CENTER_VERTICAL)
+        panel.sizer.Add(headLabel)
         panel.sizer.Add(mySizer, 1, flag = wx.EXPAND|wx.TOP,border=4)
         headLabel.SetFocus()
 
@@ -3907,7 +3913,7 @@ Pay particular attention to the `WHERE Clause`_ .
 
 class Jukebox(eg.ActionBase):
     name = "Album jukebox"
-    description = u'''<rst>**Album jukebox**.
+    description = '''<rst>**Album jukebox**.
 
 Thanks to this action, your PC can function like a jukebox. In order to work
 properly, the event which triggers this action, must be carrying a payload.
@@ -4045,7 +4051,7 @@ You can this file import for example to MS Excel or OOo Calc''',
 
 class SongJukebox(eg.ActionBase):
     name = "Song jukebox"
-    description = u'''<rst>**Song jukebox**.
+    description = '''<rst>**Song jukebox**.
 
 Thanks to this action, your PC can function like a jukebox. In order to work
 properly, the event which triggers this action, must be carrying a payload.
@@ -4173,7 +4179,7 @@ you can label the keystrokes with your own description.'''
     def __call__(self, descr = "",keys = ""):
         hwnds = MM_WindowMatcher()
         if hwnds:
-            eg.SendKeys(hwnds[0],u'{'+keys+u'}', False)
+            eg.SendKeys(hwnds[0],'{'+keys+'}', False)
 
     def Configure(self,descr="",keys = ""):
         text  = self.Text
@@ -4205,7 +4211,22 @@ you can label the keystrokes with your own description.'''
 
 #===============================================================================
 
-class JukeboxFrame(wx.Frame):
+class ModalFrameMixin:
+    """
+    Replacement for wx.Frame.MakeModal(), which is gone in Phoenix.
+    """
+    _windowDisabler = None
+
+    def MakeModal(self, modal=True):
+        if modal:
+            if self._windowDisabler is None:
+                self._windowDisabler = wx.WindowDisabler(self)
+        elif self._windowDisabler is not None:
+            del self._windowDisabler
+            self._windowDisabler = None
+
+
+class JukeboxFrame(ModalFrameMixin, wx.Frame):
 
     def __init__(self, parent):
         self.plugin = parent.plugin
@@ -4270,7 +4291,7 @@ class JukeboxFrame(wx.Frame):
         self.itemListCtrl.Bind(wx.EVT_LIST_ITEM_DESELECTED, self.ListSelection)
 
         def OnSize(event):
-            w = self.GetSize()[0]/2-52
+            w = self.GetSize()[0]//2-52
             self.itemListCtrl.SetColumnWidth(1, w)
             self.itemListCtrl.SetColumnWidth(2, w)
             event.Skip()
@@ -4295,7 +4316,7 @@ class JukeboxFrame(wx.Frame):
         sizes = (55,200,200)
         for i in range(3):
             self.itemListCtrl.SetColumnWidth(i, sizes[i])
-        self.SetDimensions(-1, -1, 504, 400, sizeFlags=wx.SIZE_AUTO)
+        self.SetSize(-1, -1, 504, 400, wx.SIZE_AUTO)
         self.Bind(wx.EVT_SIZE, OnSize)
         self.MakeModal(True)
         self.Show(True)
@@ -4318,13 +4339,13 @@ class JukeboxFrame(wx.Frame):
 
     def CompleteForm(self,evt=None):
         row = 0
-        file = codecs.open(self.filePath,encoding='utf-8', mode='r',errors='replace')
+        file = open(self.filePath, encoding='utf-8', errors='replace')
         albums = file.readlines()
         for album in albums:
             item = album.split('\t')
-            self.itemListCtrl.InsertStringItem(row,item[0])
-            self.itemListCtrl.SetStringItem(row, 1,item[1])
-            self.itemListCtrl.SetStringItem(row, 2, item[2][:-1])
+            self.itemListCtrl.InsertItem(row,item[0])
+            self.itemListCtrl.SetItem(row, 1,item[1])
+            self.itemListCtrl.SetItem(row, 2, item[2][:-1])
             row += 1
         file.close()
         if self.patientFrame:
@@ -4360,7 +4381,7 @@ class JukeboxFrame(wx.Frame):
 
     def OnRightClick(self, event):
         if not hasattr(self, "popupID1"):
-            self.popupID1 = wx.NewId()
+            self.popupID1 = wx.NewIdRef()
 
             self.Bind(wx.EVT_MENU, self.onPlayButton, id=self.popupID1)
 
@@ -4376,7 +4397,7 @@ class JukeboxFrame(wx.Frame):
         menu.Destroy()
 #===============================================================================
 
-class UnaccessibleTracksFrame(wx.Frame):
+class UnaccessibleTracksFrame(ModalFrameMixin, wx.Frame):
 
     def __init__(self, parent):
         self.parent=parent
@@ -4428,7 +4449,7 @@ class UnaccessibleTracksFrame(wx.Frame):
         self.itemListCtrl.Bind(wx.EVT_LIST_ITEM_DESELECTED, self.ListSelection)
 
         def OnSize(event):
-            w = self.GetSize()[0]/4-26
+            w = self.GetSize()[0]//4-26
             self.itemListCtrl.SetColumnWidth(1, w)
             self.itemListCtrl.SetColumnWidth(2, 3*w)
             event.Skip()
@@ -4455,7 +4476,7 @@ class UnaccessibleTracksFrame(wx.Frame):
         sizes = (55,100,300)
         for i in range(2):
             self.itemListCtrl.SetColumnWidth(i, sizes[i])
-        self.SetDimensions(-1, -1, 504, 400, sizeFlags=wx.SIZE_AUTO)
+        self.SetSize(-1, -1, 504, 400, wx.SIZE_AUTO)
         self.Bind(wx.EVT_SIZE, OnSize)
         self.MakeModal(True)
         self.Show(True)
@@ -4485,7 +4506,7 @@ class UnaccessibleTracksFrame(wx.Frame):
                     break
         n = self.itemListCtrl.GetItemCount()
         if n > 0:
-            file = codecs.open(self.filePath,encoding='utf-8', mode='w',errors='replace')
+            file = open(self.filePath, 'w', encoding='utf-8', errors='replace')
             for item in range(n):
                 file.write('\t'.join((
                     self.itemListCtrl.GetItemText(item),
@@ -4515,14 +4536,14 @@ class UnaccessibleTracksFrame(wx.Frame):
     def CompleteForm(self,evt=None):
 #        self.MakeModal(True)
         if isfile(self.filePath):
-            file = codecs.open(self.filePath,encoding='utf-8', mode='r',errors='replace')
+            file = open(self.filePath, encoding='utf-8', errors='replace')
             tracks = file.readlines()
             row = 0
             for track in tracks:
                 item = track.split('\t')
-                self.itemListCtrl.InsertStringItem(row,item[0])
-                self.itemListCtrl.SetStringItem(row, 1,item[1])
-                self.itemListCtrl.SetStringItem(row, 2,item[2][:-1])
+                self.itemListCtrl.InsertItem(row,item[0])
+                self.itemListCtrl.SetItem(row, 1,item[1])
+                self.itemListCtrl.SetItem(row, 2,item[2][:-1])
                 row += 1
             file.close()
         if self.patientFrame:
@@ -4532,7 +4553,7 @@ class UnaccessibleTracksFrame(wx.Frame):
 
     def OnRightClick(self, event):
         if not hasattr(self, "popupID1"):
-            self.popupID1 = wx.NewId()
+            self.popupID1 = wx.NewIdRef()
 
             self.Bind(wx.EVT_MENU, self.onDeleteButton, id=self.popupID1)
 
@@ -4568,7 +4589,7 @@ class PatientFrame(wx.Frame):
         fnt.SetPointSize(13)
         staticText.SetFont(fnt)
         sizer.Add(staticBitmap, 0, wx.ALL, 12)
-        sizer.Add(staticText,0,wx.ALIGN_CENTER)
+        sizer.Add(staticText,0,wx.ALIGN_CENTER_VERTICAL)
         sizer.Add(staticBitmap2, 0, wx.ALL, 12)
         self.SetSizerAndFit(sizer)
         self.CenterOnParent()

@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 version="0.2.22"
 
 # plugins/RadioSure/__init__.py
@@ -111,7 +109,7 @@ eg.RegisterPlugin(
     version = version,
     kind = "program",
     guid = "{84703620-87B4-4982-A9AB-DA1B3F8D22EA}",
-    description = ur'''<rst>
+    description = r'''<rst>
 Adds actions to control the `Radio?Sure!`_
 
 .. _Radio?Sure!: http://www.radiosure.com/ ''',
@@ -144,15 +142,14 @@ Adds actions to control the `Radio?Sure!`_
 #===============================================================================
 
 import wx.grid as gridlib
-import subprocess
-import wx.calendar as wxCal
+import wx.adv as wxCal
 from wx.lib.masked import EVT_TIMEUPDATE
 from subprocess import Popen
 from os import listdir, remove, rename
 from os.path import abspath, join, dirname, split, isfile, exists
 from calendar import day_name, month_name, monthrange
 from wx.lib.mixins.listctrl import CheckListCtrlMixin
-from _winreg import OpenKey, HKEY_CURRENT_USER, EnumValue, QueryValueEx, CloseKey
+from winreg import OpenKey, HKEY_CURRENT_USER, EnumValue, QueryValueEx, CloseKey
 from time import sleep, mktime, strptime, localtime
 from datetime import datetime as dt
 from datetime import timedelta as td
@@ -167,16 +164,44 @@ from win32gui import GetWindowText, GetWindow, GetDlgCtrlID, GetMenuItemCount
 from win32gui import GetWindowPlacement, GetDlgItem, GetClassName, GetSubMenu
 from win32file import GetFileAttributes
 from random import randrange
-from codecs import lookup
-from codecs import open as openFile
 from winsound import PlaySound, SND_ASYNC
 from locale import strxfrm
-from ctypes import c_long, c_ulong, c_int, byref, sizeof, Structure, c_buffer
-from ctypes.wintypes import WinDLL
+from ctypes import (
+    c_int, c_uint, byref, sizeof, Structure, POINTER, create_unicode_buffer,
+    WinDLL,
+)
+from ctypes.wintypes import (
+    BOOL, DWORD, HANDLE, HMENU, HWND, LONG, LPWSTR, RECT, UINT
+)
 _kernel32 = WinDLL("kernel32")
 _user32 = WinDLL("user32")
-from sys import getfilesystemencoding
-FSE = getfilesystemencoding()
+
+
+class MENUBARINFO(Structure):
+    _fields_ = [
+        ('cbSize', DWORD),
+        ('rcBar', RECT),           # rect of bar, popup, item
+        ('hMenu', HMENU),          # real menu handle of bar, popup
+        ('hwndMenu', HWND),        # hwnd of item submenu if one
+        ('fBarFocused', BOOL, 1),  # bar, popup has the focus
+        ('fFocused', BOOL, 1),     # item has the focus
+    ]
+
+
+_kernel32.OpenProcess.argtypes = [DWORD, BOOL, DWORD]
+_kernel32.OpenProcess.restype = HANDLE
+_kernel32.TerminateProcess.argtypes = [HANDLE, c_uint]
+_kernel32.TerminateProcess.restype = BOOL
+_kernel32.CloseHandle.argtypes = [HANDLE]
+_kernel32.CloseHandle.restype = BOOL
+_user32.GetMenuBarInfo.argtypes = [HWND, LONG, LONG, POINTER(MENUBARINFO)]
+_user32.GetMenuBarInfo.restype = BOOL
+_user32.GetMenuStringW.argtypes = [HMENU, UINT, LPWSTR, c_int, UINT]
+_user32.GetMenuStringW.restype = c_int
+_user32.GetMenuState.argtypes = [HMENU, UINT, UINT]
+_user32.GetMenuState.restype = UINT
+_user32.GetMenuItemID.argtypes = [HMENU, c_int]
+_user32.GetMenuItemID.restype = c_int  # -1 for submenus
 
 if eg.Version.base >= "0.4.0":
     from eg.Classes.MainFrame.TreeCtrl import DropTarget as EventDropTarget
@@ -203,6 +228,7 @@ GW_HWNDNEXT           = 2
 FILE_ATTRIBUTE_HIDDEN = 2
 FILE_ATTRIBUTE_SYSTEM = 4
 SYS_VSCROLL_X = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X)
+SYS_HSCROLL_Y = wx.SystemSettings.GetMetric(wx.SYS_HSCROLL_Y)
 #===============================================================================
 
 CUR_STRING = (
@@ -493,10 +519,18 @@ def my_list2cmdline(seq):
     filename="... ...". Ie, when we need quotes inside the string, and somewhere
     inside is a space character. When you properly prepare all items
     (including the quotes), it works!
-    There is also done simultaneously filesystemencode encoding
-    (otherwise there UnicodeDecodeError occurs...)"""
-    return ' '.join([arg.encode(FSE) if isinstance(arg, unicode) else arg for arg in seq])
-subprocess.list2cmdline = my_list2cmdline
+    The result is passed to Popen as a string (the global
+    subprocess.list2cmdline is no longer monkey-patched)."""
+    return ' '.join(seq)
+#===============================================================================
+
+def MakeModal(win, modal=True):
+    """Replacement for wx.Window.MakeModal (removed in wxPython Phoenix)."""
+    if modal:
+        if getattr(win, "_modalDisabler", None) is None:
+            win._modalDisabler = wx.WindowDisabler(win)
+    else:
+        win._modalDisabler = None
 #===============================================================================
 
 class MyDirBrowseButton(eg.DirBrowseButton):
@@ -628,7 +662,7 @@ class MessageBoxDialog(wx.Dialog):
             self.SetReturnCode(evt.GetId())
             self.Close()
             evt.Skip()
-        wx.EVT_BUTTON(self, -1, OnButton)
+        self.Bind(wx.EVT_BUTTON, OnButton)
 
         def onClose(evt):
             if self.GetReturnCode() not in (wx.ID_OK, wx.ID_CANCEL, wx.ID_YES, wx.ID_NO):
@@ -636,7 +670,7 @@ class MessageBoxDialog(wx.Dialog):
             if self.timer:
                 self.timer.Stop()
                 del self.timer
-            self.MakeModal(False)
+            MakeModal(self, False)
             self.GetParent().Raise()
             self.Destroy()
         self.Bind(wx.EVT_CLOSE, onClose)
@@ -768,12 +802,12 @@ class HolidaysFrame(wx.Dialog):
         self.Bind(wx.EVT_LISTBOX, self.onHolBoxSel)
         sizer.Layout()
         self.SetSizer(sizer)
-        self.MakeModal(True)
+        MakeModal(self, True)
         self.Show(True)
 
 
     def onClose(self, evt):
-        self.MakeModal(False)
+        MakeModal(self, False)
         self.GetParent().GetParent().Raise()
         self.Destroy()
 
@@ -845,7 +879,7 @@ class HolidaysBox(wx.ListBox):
             day = item[-1]
             day = "  %i" % day if day < 10 else "%i" % day
             if len(item) == 2:
-                tmpList.append("%s. %s" % (day, month_name[item[0]]))
+                tmpList.append(f"{day}. {month_name[item[0]]}")
             else:
                 tmpList.append("%s. %s %i" % (day, month_name[item[1]], item[0]))
         self.Set(tmpList)
@@ -909,7 +943,7 @@ class CalendarPopup(wx.PopupWindow):
             self.holidays.sort()
         date = self.cal.GetDate()
         self.cal.SetHoliday(day)
-        date.AddDS(wx.DateSpan.Day())
+        date.Add(wx.DateSpan.Day())
         self.cal.SetDate(date)
         self.Refresh()
         evt.Skip()
@@ -957,17 +991,17 @@ class CheckListCtrl(wx.ListCtrl, CheckListCtrlMixin):
         curFile = abspath(join(dirname(__file__), "contextCursor.cur"))
         img = None
         if exists(curFile):
-            img = wx.EmptyImage(32, 32)
+            img = wx.Image(32, 32)
             img.LoadFile(curFile, wx.BITMAP_TYPE_CUR)
         if not img or not img.IsOk():
-            from cStringIO import StringIO
+            from io import BytesIO
             from base64 import b64decode
-            stream = StringIO(b64decode(CUR_STRING))
-            img = wx.ImageFromStream(stream)
+            stream = BytesIO(b64decode(CUR_STRING))
+            img = wx.Image(stream)
             stream.close()
-            img.SetOptionInt(wx.IMAGE_OPTION_CUR_HOTSPOT_X, 0)
-            img.SetOptionInt(wx.IMAGE_OPTION_CUR_HOTSPOT_Y, 0)
-        self.SetCursor(wx.CursorFromImage(img))
+            img.SetOption(wx.IMAGE_OPTION_CUR_HOTSPOT_X, 0)
+            img.SetOption(wx.IMAGE_OPTION_CUR_HOTSPOT_Y, 0)
+        self.SetCursor(wx.Cursor(img))
         self.selRow = -1
         self.back = self.GetBackgroundColour()
         self.fore = self.GetForegroundColour()
@@ -975,10 +1009,10 @@ class CheckListCtrl(wx.ListCtrl, CheckListCtrlMixin):
         self.selFore = wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHTTEXT)
         for i, colLabel in enumerate(text.header):
             self.InsertColumn(i, colLabel)
-        self.InsertStringItem(0, " ")
+        self.InsertItem(0, " ")
         self.SetColumnWidth(0, wx.LIST_AUTOSIZE_USEHEADER)
-        self.SetStringItem(0, 1, "Test Name")
-        self.SetStringItem(0, 2, "8888-88-88 88:88:88")
+        self.SetItem(0, 1, "Test Name")
+        self.SetItem(0, 2, "8888-88-88 88:88:88")
         self.SetColumnWidth(2, wx.LIST_AUTOSIZE_USEHEADER)
         col0 = self.GetColumnWidth(0)
         col23 = self.GetColumnWidth(2)
@@ -991,7 +1025,7 @@ class CheckListCtrl(wx.ListCtrl, CheckListCtrlMixin):
 
 
     def OnItemSelected(self, evt):
-        self.SelRow(evt.m_itemIndex)
+        self.SelRow(evt.GetIndex())
         evt.Skip()
 
 
@@ -1019,7 +1053,7 @@ class CheckListCtrl(wx.ListCtrl, CheckListCtrlMixin):
 
     def AppendRow(self):
         ix = self.GetItemCount()
-        self.InsertStringItem(ix, "")
+        self.InsertItem(ix, "")
         self.CheckItem(ix)
         self.EnsureVisible(ix)
         self.SelRow(ix)
@@ -1039,13 +1073,13 @@ class ManagerDialog(wx.Dialog):
         self.plugin = plugin
         statusRS = self.plugin.GetStatusRS()
 
-        self.idUp      = wx.NewId()
-        self.idDown    = wx.NewId()
-        self.idTop     = wx.NewId()
-        self.idBottom  = wx.NewId()
-        self.idSort    = wx.NewId()
-        self.idRefr    = wx.NewId()
-        self.idPlay    = wx.NewId()
+        self.idUp      = wx.NewIdRef()
+        self.idDown    = wx.NewIdRef()
+        self.idTop     = wx.NewIdRef()
+        self.idBottom  = wx.NewIdRef()
+        self.idSort    = wx.NewIdRef()
+        self.idRefr    = wx.NewIdRef()
+        self.idPlay    = wx.NewIdRef()
         self.SetIcon(self.plugin.info.icon.GetWxIcon())
         self.plugin.manager = self
         self.text = text
@@ -1061,7 +1095,7 @@ class ManagerDialog(wx.Dialog):
             res.sort()
             return res
 
-        f = openFile(stations, encoding='utf-8', mode='r')
+        f = open(stations, encoding='utf-8', newline='')
         data = self.data = [item.split("\t") for item in f.readlines()]
         genres = [item[2] for item in data]
         genres = unique(genres)
@@ -1076,49 +1110,49 @@ class ManagerDialog(wx.Dialog):
         curFile = abspath(join(dirname(__file__), "contextCursor.cur"))
         img = None
         if exists(curFile):
-            img = wx.EmptyImage(32, 32)
+            img = wx.Image(32, 32)
             img.LoadFile(curFile, wx.BITMAP_TYPE_CUR)
         if not img or not img.IsOk():
-            from cStringIO import StringIO
+            from io import BytesIO
             from base64 import b64decode
-            stream = StringIO(b64decode(CUR_STRING))
-            img = wx.ImageFromStream(stream)
+            stream = BytesIO(b64decode(CUR_STRING))
+            img = wx.Image(stream)
             stream.close()
-            img.SetOptionInt(wx.IMAGE_OPTION_CUR_HOTSPOT_X, 0)
-            img.SetOptionInt(wx.IMAGE_OPTION_CUR_HOTSPOT_Y, 0)
+            img.SetOption(wx.IMAGE_OPTION_CUR_HOTSPOT_X, 0)
+            img.SetOption(wx.IMAGE_OPTION_CUR_HOTSPOT_Y, 0)
         self.grid = wx.ListCtrl(self, style = wx.LC_REPORT|wx.LC_NO_HEADER|wx.LC_HRULES|wx.LC_VRULES)
-        self.grid.SetCursor(wx.CursorFromImage(img))
+        self.grid.SetCursor(wx.Cursor(img))
         self.grid.InsertColumn(0,"")
 
         #Button UP
         bmp = wx.ArtProvider.GetBitmap(wx.ART_GO_UP, wx.ART_OTHER, (16, 16))
         btnUP = wx.BitmapButton(self, self.idUp, bmp)
-        btnUP.SetToolTipString(self.text.toolTipUp)
+        btnUP.SetToolTip(self.text.toolTipUp)
         #Button DOWN
         bmp = wx.ArtProvider.GetBitmap(wx.ART_GO_DOWN, wx.ART_OTHER, (16, 16))
         btnDOWN = wx.BitmapButton(self, self.idDown, bmp)
-        btnDOWN.SetToolTipString(self.text.toolTipDown)
+        btnDOWN.SetToolTip(self.text.toolTipDown)
         #Button DEL
         bmp = wx.ArtProvider.GetBitmap(wx.ART_DELETE, wx.ART_OTHER, (16, 16))
         btnDEL = wx.BitmapButton(self, -1, bmp)
-        btnDEL.SetToolTipString(self.text.toolTipDelete)
+        btnDEL.SetToolTip(self.text.toolTipDelete)
 
         btnExp = wx.Button(self, wx.ID_SAVEAS, self.text.export)
-        btnExp.SetToolTipString(self.text.toolTipExport)
+        btnExp.SetToolTip(self.text.toolTipExport)
 
         btnImp = wx.Button(self, wx.ID_OPEN, self.text.imprt)
-        btnImp.SetToolTipString(self.text.toolTipImport)
+        btnImp.SetToolTip(self.text.toolTipImport)
 
         btnImpSR = wx.Button(self, wx.ID_FILE, self.text.importSR)
-        btnImpSR.SetToolTipString(self.text.toolTipImportSR)
+        btnImpSR.SetToolTip(self.text.toolTipImportSR)
 
         bmp = wx.ArtProvider.GetBitmap(wx.ART_HELP_SETTINGS, wx.ART_OTHER, (16, 16))
         btnSort = wx.BitmapButton(self, self.idSort, bmp)
-        btnSort.SetToolTipString(self.text.sort)
+        btnSort.SetToolTip(self.text.sort)
 
         bmp = wx.ArtProvider.GetBitmap(wx.ART_REDO, wx.ART_OTHER, (16, 16))
         btnRefr = wx.BitmapButton(self, self.idRefr, bmp)
-        btnRefr.SetToolTipString(self.text.refresh)
+        btnRefr.SetToolTip(self.text.refresh)
 
 
 
@@ -1190,7 +1224,7 @@ class ManagerDialog(wx.Dialog):
             self.tmpFavs = cpy(self.favs)
             self.grid.DeleteAllItems()
             for row in range(len(self.tmpFavs)):
-                self.grid.InsertStringItem(row, self.tmpFavs[row][1])
+                self.grid.InsertItem(row, self.tmpFavs[row][1])
             self.grid.SetColumnWidth(0, -1)
             self.grid.SetColumnWidth(0, self.grid.GetColumnWidth(0) + 6)
             ListSelection()
@@ -1201,10 +1235,10 @@ class ManagerDialog(wx.Dialog):
 
 
         def onSort(evt):
-            self.tmpFavs = sorted(self.tmpFavs, key=lambda i: strxfrm(i[1].encode(eg.systemEncoding)))
+            self.tmpFavs = sorted(self.tmpFavs, key=lambda i: strxfrm(i[1]))
             self.grid.DeleteAllItems()
             for row in range(len(self.tmpFavs)):
-                self.grid.InsertStringItem(row, self.tmpFavs[row][1])
+                self.grid.InsertItem(row, self.tmpFavs[row][1])
             ListSelection()
             self.Diff()
             self.Colour()
@@ -1332,7 +1366,7 @@ class ManagerDialog(wx.Dialog):
                     self.tmpFavs = p1
             self.grid.DeleteAllItems()
             for row in range(len(self.tmpFavs)):
-                self.grid.InsertStringItem(row, self.tmpFavs[row][1])
+                self.grid.InsertItem(row, self.tmpFavs[row][1])
             if id == self.idUp:
                 if first:
                     b, e = (first-1, first-1+cnt)
@@ -1354,7 +1388,7 @@ class ManagerDialog(wx.Dialog):
 
 
         def onRemDupl(evt):
-            indexes=dict(map(None,[item[0] for item in self.tmpFavs],range(len(self.tmpFavs)))).values()
+            indexes = list(dict(zip([item[0] for item in self.tmpFavs], range(len(self.tmpFavs)))).values())
             indexes.sort()
             tmp = []
             for ix in indexes:
@@ -1445,8 +1479,8 @@ class ManagerDialog(wx.Dialog):
 
         def OnRightClick(evt):
             if not hasattr(self, "popupID1"):
-                self.popupID1 = wx.NewId()
-                self.popupID2 = wx.NewId()
+                self.popupID1 = wx.NewIdRef()
+                self.popupID2 = wx.NewIdRef()
                 self.Bind(wx.EVT_MENU, onDelete, id = self.popupID1)
                 self.Bind(wx.EVT_MENU, onRemDupl, id = self.popupID2)
                 self.Bind(wx.EVT_MENU, Move, id = self.idUp)
@@ -1503,12 +1537,12 @@ class ManagerDialog(wx.Dialog):
         mssgs = []
         if save:
             #Duplications check
-            indexes = dict(map(None,[item[0] for item in self.tmpFavs],range(len(self.tmpFavs)))).values()
+            indexes = list(dict(zip([item[0] for item in self.tmpFavs], range(len(self.tmpFavs)))).values())
             indexes.sort()
             tmp = []
             for ix in indexes:
                 tmp.append(self.tmpFavs[ix])
-            itmList = range(len(tmp))
+            itmList = list(range(len(tmp)))
             if len(self.tmpFavs) > len(tmp):
                 mssgs.append(self.text.message8)
         else:
@@ -1530,25 +1564,25 @@ class ManagerDialog(wx.Dialog):
             if flag and elm > max:
                 break
             item = tmp[i]
-            itemNode = dom.createElement(u'Item-%i' % elm)
-            sourceNode = dom.createElement(u'Source')
-            sourceText = dom.createTextNode(unicode(item[0]))
+            itemNode = dom.createElement('Item-%i' % elm)
+            sourceNode = dom.createElement('Source')
+            sourceText = dom.createTextNode(str(item[0]))
             sourceNode.appendChild(sourceText)
             itemNode.appendChild(sourceNode)
-            titleNode = dom.createElement(u'Title')
-            titleText = dom.createTextNode(unicode(item[1]))
+            titleNode = dom.createElement('Title')
+            titleText = dom.createTextNode(str(item[1]))
             titleNode.appendChild(titleText)
             itemNode.appendChild(titleNode)
-            genreNode = dom.createElement(u'Genre')
-            genreText = dom.createTextNode(unicode(item[2]))
+            genreNode = dom.createElement('Genre')
+            genreText = dom.createTextNode(str(item[2]))
             genreNode.appendChild(genreText)
             itemNode.appendChild(genreNode)
-            languageNode = dom.createElement(u'Language')
-            languageText = dom.createTextNode(unicode(item[3]))
+            languageNode = dom.createElement('Language')
+            languageText = dom.createTextNode(str(item[3]))
             languageNode.appendChild(languageText)
             itemNode.appendChild(languageNode)
-            countryNode = dom.createElement(u'Country')
-            countryText = dom.createTextNode(unicode(item[4]))
+            countryNode = dom.createElement('Country')
+            countryText = dom.createTextNode(str(item[4]))
             countryNode.appendChild(countryText)
             itemNode.appendChild(countryNode)
             node.appendChild(itemNode)
@@ -1556,7 +1590,7 @@ class ManagerDialog(wx.Dialog):
 
     def UpdateRadioSureXml(self):
         # create a backup of original file
-        new_file_name = u'%s\\RadioSure.xml' % self.plugin.xmlpath
+        new_file_name = '%s\\RadioSure.xml' % self.plugin.xmlpath
         old_file_name = new_file_name + "~"
         if exists(old_file_name):
             remove(old_file_name)
@@ -1566,14 +1600,12 @@ class ManagerDialog(wx.Dialog):
             doc = miniDom.parse(old_file_name)
             node = doc.getElementsByTagName('XMLConfigSettings')[0]
             oldFavorites = node.getElementsByTagName('Favorites')[0]
-            newFavorites = doc.createElement(u'Favorites')
+            newFavorites = doc.createElement('Favorites')
             self.CreateFavorites(doc, newFavorites, save = True)
             node.replaceChild(newFavorites, oldFavorites)
             # persist changes to new file
-            f = file(new_file_name, "wb")
-            writer = lookup('utf-8')[3](f)
-            doc.writexml(writer, encoding = 'utf-8')
-            f.close()
+            with open(new_file_name, "w", encoding="utf-8", newline="") as f:
+                doc.writexml(f, encoding = 'utf-8')
             MessageBox(
                 self,
                 self.text.message5, #updated
@@ -1601,11 +1633,10 @@ class ManagerDialog(wx.Dialog):
 
         def UpdateXml():
             closeFlag = self.UpdateRadioSureXml()
-            rs = u'%s\\RadioSure.exe' % self.plugin.RadioSurePath
-            rs = rs.encode(FSE) if isinstance(rs, unicode) else rs
+            rs = '%s\\RadioSure.exe' % self.plugin.RadioSurePath
             args = [rs]
             if isfile(rs):
-                Popen(args)
+                Popen(my_list2cmdline(args))
             return closeFlag
 
         closeFlag = False
@@ -1691,7 +1722,7 @@ class ManagerDialog(wx.Dialog):
         self.tmpFavs.extend(data)
         self.grid.DeleteAllItems()
         for row in range(len(self.tmpFavs)):
-            self.grid.InsertStringItem(row, self.tmpFavs[row][1])
+            self.grid.InsertItem(row, self.tmpFavs[row][1])
         self.grid.SetColumnWidth(0, -1)
         self.grid.SetColumnWidth(0, self.grid.GetColumnWidth(0) + 6)
         self.grid.EnsureVisible(len(self.tmpFavs)-1)
@@ -1725,7 +1756,7 @@ class ManagerDialog(wx.Dialog):
                 defaultDir = self.plugin.xmlpath,
                 defaultFile = "Favorites.xml",
                 wildcard = self.text.wildcard,
-                style=wx.SAVE
+                style=wx.FD_SAVE
                 )
             if dlg.ShowModal() == wx.ID_OK:
                 self.Export(dlg.GetPath(), id)
@@ -1737,7 +1768,7 @@ class ManagerDialog(wx.Dialog):
                 defaultDir = self.plugin.xmlpath,
                 defaultFile = "*.xml",
                 wildcard = self.text.wildcard,
-                style = wx.OPEN | wx.CHANGE_DIR
+                style = wx.FD_OPEN | wx.FD_CHANGE_DIR
                 )
             flg = True
             filePath = None
@@ -1766,7 +1797,7 @@ class ManagerDialog(wx.Dialog):
                 defaultDir = eg.folderPath.ProgramFiles+'\\Screamer',
                 defaultFile = "favorites.xml",
                 wildcard = self.text.wildcard,
-                style = wx.OPEN | wx.CHANGE_DIR
+                style = wx.FD_OPEN | wx.FD_CHANGE_DIR
                 )
             if dlg.ShowModal() == wx.ID_OK:
                 filePath = dlg.GetPath()
@@ -1817,7 +1848,7 @@ class ManagerDialog(wx.Dialog):
             res = []
             stations = tuple(document[0].getElementsByTagName('Station'))
             for station in stations:
-                if "title" in station.attributes.keys():
+                if "title" in list(station.attributes.keys()):
                     title = station.attributes["title"].value
                 else:
                     return None
@@ -1844,23 +1875,21 @@ class ManagerDialog(wx.Dialog):
 
     def Export(self, path, id):
         impl = miniDom.getDOMImplementation()
-        dom = impl.createDocument(None, u'XMLConfigSettings', None)
+        dom = impl.createDocument(None, 'XMLConfigSettings', None)
         root = dom.documentElement
         commentNode = dom.createComment(self.text.xmlComment1)
         dom.insertBefore(commentNode, root)
         commentNode = dom.createComment(self.text.xmlComment2 % str(dt.now())[:19])
         dom.insertBefore(commentNode, root)
-        favNode = dom.createElement(u'Favorites')
+        favNode = dom.createElement('Favorites')
         root.appendChild(favNode)
         if id == wx.ID_SAVEAS and self.grid.GetSelectedItemCount():
             itmList = [itm for itm in range(len(self.tmpFavs)) if self.grid.IsSelected(itm)]
         else:
-            itmList = range(len(self.tmpFavs))
+            itmList = list(range(len(self.tmpFavs)))
         self.CreateFavorites(dom, favNode, itmList)
-        f = file(path, 'wb')
-        writer = lookup('utf-8')[3](f)
-        dom.writexml(writer, encoding = 'utf-8')
-        f.close()
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            dom.writexml(f, encoding = 'utf-8')
 #===============================================================================
 
 class SchedulerDialog(wx.Dialog):
@@ -1892,8 +1921,8 @@ class SchedulerDialog(wx.Dialog):
             if flag:
                 dynamicSizer.Clear(True)
                 self.ctrls=[]
-                self.ctrls.append(wx.NewId())
-                self.ctrls.append(wx.NewId())
+                self.ctrls.append(wx.NewIdRef())
+                self.ctrls.append(wx.NewIdRef())
             if type == -1:
                 return
             if type != 1 and flag:
@@ -1903,11 +1932,11 @@ class SchedulerDialog(wx.Dialog):
                 )
             if type == 0:
                 if flag:
-                    self.ctrls.append(wx.NewId())
-                    dp = wx.DatePickerCtrl(self, self.ctrls[2], size = (86, -1),
-                            style = wx.DP_DROPDOWN | wx.DP_SHOWCENTURY)
+                    self.ctrls.append(wx.NewIdRef())
+                    dp = wxCal.DatePickerCtrl(self, self.ctrls[2], size = (86, -1),
+                            style = wxCal.DP_DROPDOWN | wxCal.DP_SHOWCENTURY)
                     topSizer.Add(dp,0,wx.EXPAND)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     yearlyCtrl = wx.CheckBox(self, self.ctrls[3], self.text.yearly)
                     topSizer.Add(yearlyCtrl, 0, wx.EXPAND|wx.LEFT, 30)
                     dynamicSizer.Add(topSizer, 0, wx.EXPAND|wx.TOP, 2)
@@ -1916,7 +1945,7 @@ class SchedulerDialog(wx.Dialog):
                     yearlyCtrl = wx.FindWindowById(self.ctrls[3])
                 if data:
                     if not data[2]:
-                        val = wx.DateTime_Now()
+                        val = wx.DateTime.Now()
                         data[2] = str(dt.now())[:10]
                     wxDttm = wx.DateTime()
                     wxDttm.Set(
@@ -1933,20 +1962,20 @@ class SchedulerDialog(wx.Dialog):
                         choices.insert(0, list(day_name)[-1])
                     else:
                         choices = list(day_name)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     weekdayCtrl = wx.CheckListBox(
                         self,
                         self.ctrls[2],
                         choices = choices,
                         size=((-1,110)),
                     )
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     holidCheck_2 = wx.CheckBox(
                         self,
                         self.ctrls[3],
                         self.text.holidCheck_2
                     )
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     holidCheck_1 = wx.CheckBox(
                         self,
                         self.ctrls[4],
@@ -1999,7 +2028,7 @@ class SchedulerDialog(wx.Dialog):
                     )
                     topSizer.Add(dateSizer, 0, wx.EXPAND)
                     dynamicSizer.Add(topSizer, 0, wx.EXPAND | wx.TOP,2)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     serialCtrl = wx.CheckListBox(
                         self,
                         self.ctrls[2],
@@ -2012,7 +2041,7 @@ class SchedulerDialog(wx.Dialog):
                         choices.insert(0, list(day_name)[-1])
                     else:
                         choices = list(day_name)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     weekdayCtrl = wx.CheckListBox(
                         self,
                         self.ctrls[3],
@@ -2029,7 +2058,7 @@ class SchedulerDialog(wx.Dialog):
                         0,
                         wx.ALIGN_CENTER | wx.LEFT, 10
                     )
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     monthsCtrl_1 = wx.CheckListBox(
                         self,
                         self.ctrls[4],
@@ -2037,7 +2066,7 @@ class SchedulerDialog(wx.Dialog):
                         size = ((-1, 95)),
                     )
                     dateSizer.Add(monthsCtrl_1, 0, wx.ALIGN_CENTER | wx.LEFT, 10)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     monthsCtrl_2 = wx.CheckListBox(
                         self,
                         self.ctrls[5],
@@ -2045,7 +2074,7 @@ class SchedulerDialog(wx.Dialog):
                         size = ((-1, 95)),
                     )
                     dateSizer.Add(monthsCtrl_2, 0, wx.ALIGN_CENTER | wx.LEFT, -1)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     holidCheck_1 = wx.CheckBox(
                         self,
                         self.ctrls[6],
@@ -2083,7 +2112,7 @@ class SchedulerDialog(wx.Dialog):
                     dateSizer = wx.BoxSizer(wx.HORIZONTAL)
                     topSizer.Add(dateSizer, 0, wx.EXPAND)
                     dynamicSizer.Add(topSizer, 0, wx.EXPAND | wx.TOP, 2)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     q_1_Ctrl = wx.CheckListBox(
                         self,
                         self.ctrls[2],
@@ -2091,7 +2120,7 @@ class SchedulerDialog(wx.Dialog):
                         size = ((40, 125)),
                     )
                     dateSizer.Add(q_1_Ctrl, 0, wx.LEFT, 5)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     q_2_Ctrl = wx.CheckListBox(
                         self,
                         self.ctrls[3],
@@ -2099,7 +2128,7 @@ class SchedulerDialog(wx.Dialog):
                         size = ((46, 125)),
                     )
                     dateSizer.Add(q_2_Ctrl, 0, wx.LEFT, -1)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     q_3_Ctrl = wx.CheckListBox(
                         self,
                         self.ctrls[4],
@@ -2107,7 +2136,7 @@ class SchedulerDialog(wx.Dialog):
                         size = ((46, 125)),
                     )
                     dateSizer.Add(q_3_Ctrl, 0, wx.LEFT, -1)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     q_4_Ctrl = wx.CheckListBox(
                         self,
                         self.ctrls[5],
@@ -2116,7 +2145,7 @@ class SchedulerDialog(wx.Dialog):
                     )
                     dateSizer.Add(q_4_Ctrl, 0, wx.LEFT, -1)
                     dateSizer.Add((-1, 1), 1, wx.EXPAND)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     monthsCtrl_1 = wx.CheckListBox(
                         self,
                         self.ctrls[6],
@@ -2124,7 +2153,7 @@ class SchedulerDialog(wx.Dialog):
                         size = ((-1, 95)),
                     )
                     dateSizer.Add(monthsCtrl_1, 0, wx.ALIGN_CENTER | wx.LEFT, 10)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     monthsCtrl_2 = wx.CheckListBox(
                         self,
                         self.ctrls[7],
@@ -2160,16 +2189,16 @@ class SchedulerDialog(wx.Dialog):
                     monthsCtrl_2.Check(i, bool(val & (2 ** i)))
             elif type == 5:
                 if flag:
-                    self.ctrls.append(wx.NewId())
-                    dp = wx.DatePickerCtrl(self, self.ctrls[2], size = (86, -1),
-                            style = wx.DP_DROPDOWN | wx.DP_SHOWCENTURY)
+                    self.ctrls.append(wx.NewIdRef())
+                    dp = wxCal.DatePickerCtrl(self, self.ctrls[2], size = (86, -1),
+                            style = wxCal.DP_DROPDOWN | wxCal.DP_SHOWCENTURY)
                     topSizer.Add(dp, 0, wx.EXPAND)
                     dynamicSizer.Add(topSizer, 0, wx.EXPAND | wx.TOP, 2)
                 else:
                     dp = wx.FindWindowById(self.ctrls[2])
                 if data:
                     if not data[2]:
-                        val = wx.DateTime_Now()
+                        val = wx.DateTime.Now()
                         data[2] = str(dt.now())[:10]
                     wxDttm = wx.DateTime()
                     wxDttm.Set(
@@ -2199,9 +2228,9 @@ class SchedulerDialog(wx.Dialog):
                     (-1, 22),
                     wx.SP_VERTICAL
                 )
-                initTime = wx.DateTime_Now()
+                initTime = wx.DateTime.Now()
                 initTime.SetSecond(0)
-                initTime.AddTS(wx.TimeSpan.Minute())
+                initTime.Add(wx.TimeSpan.Minute())
                 val = data[0] if data and data[0] else initTime
                 timeCtrl = eg.TimeCtrl(
                     self,
@@ -2240,7 +2269,7 @@ class SchedulerDialog(wx.Dialog):
                 bottomSizer.Add(testBttn, 0, wx.EXPAND | wx.RIGHT)
             else:
                 timeCtrl = wx.FindWindowById(self.ctrls[0])
-                val = data[0] if data and data[0] else wx.DateTime_Now()
+                val = data[0] if data and data[0] else wx.DateTime.Now()
                 timeCtrl.SetValue(val)
                 lenCtrl = wx.FindWindowById(self.ctrls[1])
                 val = data[1] if data and data[1] else "00:00"
@@ -2251,7 +2280,7 @@ class SchedulerDialog(wx.Dialog):
                         wx.StaticBox(self, -1, self.text.choosePeriod),
                         wx.HORIZONTAL
                     )
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     numCtrl = MySpinIntCtrl(self, -1, value = 1, min = 1)
                     numCtrl.SetNumCtrlId(self.ctrls[3])
                     bottomSizer.Add(
@@ -2264,7 +2293,7 @@ class SchedulerDialog(wx.Dialog):
                         wx.ALIGN_CENTER
                     )
                     bottomSizer.Add(numCtrl, 0, wx.LEFT, 4)
-                    self.ctrls.append(wx.NewId())
+                    self.ctrls.append(wx.NewIdRef())
                     unitCtrl = wx.Choice(
                         self,
                         self.ctrls[4],
@@ -2329,7 +2358,7 @@ class SchedulerDialog(wx.Dialog):
                 self.tmpData[self.lastRow][2],
                 self.tmpData[self.lastRow][3]
             )
-            grid.SetStringItem(self.lastRow, 3, next)
+            grid.SetItem(self.lastRow, 3, next)
             Diff()
 
 
@@ -2340,7 +2369,7 @@ class SchedulerDialog(wx.Dialog):
                 self.tmpData[self.lastRow][2],
                 self.tmpData[self.lastRow][3]
             )
-            grid.SetStringItem(self.lastRow, 3, next)
+            grid.SetItem(self.lastRow, 3, next)
             Diff()
 
 
@@ -2351,7 +2380,7 @@ class SchedulerDialog(wx.Dialog):
                     self.tmpData[self.lastRow][2],
                     self.tmpData[self.lastRow][3]
                 )
-                grid.SetStringItem(self.lastRow, 3, next)
+                grid.SetItem(self.lastRow, 3, next)
             else:
                 evt.Skip()
             Diff()
@@ -2364,7 +2393,7 @@ class SchedulerDialog(wx.Dialog):
                 self.tmpData[self.lastRow][2],
                 self.tmpData[self.lastRow][3]
             )
-            grid.SetStringItem(self.lastRow, 3, next)
+            grid.SetItem(self.lastRow, 3, next)
             Diff()
 
 
@@ -2379,7 +2408,7 @@ class SchedulerDialog(wx.Dialog):
                 self.tmpData[self.lastRow][2],
                 self.tmpData[self.lastRow][3]
             )
-            grid.SetStringItem(self.lastRow, 3, next)
+            grid.SetItem(self.lastRow, 3, next)
             Diff()
 
 
@@ -2389,7 +2418,7 @@ class SchedulerDialog(wx.Dialog):
 
 
         def OnSelectCell(evt):
-            self.lastRow = evt.m_itemIndex
+            self.lastRow = evt.GetIndex()
             OpenSchedule()
             Diff()
             evt.Skip() # necessary !!!
@@ -2434,12 +2463,12 @@ class SchedulerDialog(wx.Dialog):
 
         def testValidity(data, test = False):
             mssgs = []
-            tempDict = dict([(item[1].strip(), item[2]) for item in data])
-            if "" in tempDict.iterkeys():
+            tempDict = {item[1].strip(): item[2] for item in data}
+            if "" in iter(tempDict.keys()):
                 mssgs.append(self.text.boxTexts[0])
             if not test and len(tempDict) < len(data):
                 mssgs.append(self.text.boxTexts[1])
-            if -1 in tempDict.itervalues():
+            if -1 in iter(tempDict.values()):
                 mssgs.append(self.text.boxTexts[4])
             for item in data:
                 val = item[7]
@@ -2487,8 +2516,8 @@ class SchedulerDialog(wx.Dialog):
             self.tmpData[lngth][1] = newTitle
             grid.AppendRow()
             grid.SelRow(lngth)
-            grid.SetStringItem(lngth, 1, newTitle)
-            grid.SetStringItem(lngth, 3, nxt)
+            grid.SetItem(lngth, 1, newTitle)
+            grid.SetItem(lngth, 3, nxt)
             OpenSchedule()
             Diff()
 
@@ -2648,7 +2677,7 @@ class SchedulerDialog(wx.Dialog):
 
         def onSchedulerTitle(evt):
             txt = evt.GetString()
-            grid.SetStringItem(self.lastRow, 1, txt)
+            grid.SetItem(self.lastRow, 1, txt)
             self.tmpData[self.lastRow][1] = txt
             Diff()
 
@@ -2660,7 +2689,7 @@ class SchedulerDialog(wx.Dialog):
                     self.tmpData[self.lastRow][2],
                     self.tmpData[self.lastRow][3]
                 )
-                grid.SetStringItem(self.lastRow, 3, next)
+                grid.SetItem(self.lastRow, 3, next)
                 Diff()
             else:
                 evt.Skip()
@@ -2675,18 +2704,18 @@ class SchedulerDialog(wx.Dialog):
             next = next[:19] if next else self.plugin.text.none
             self.plugin.updateLogFile(self.text.testRun % (data[1], next))
             if cmdline:
-                self.plugin.updateLogFile(self.plugin.text.cmdLine % cmdline.decode(FSE))
+                self.plugin.updateLogFile(self.plugin.text.cmdLine % cmdline)
 
 
         def OnRightClick(evt):
             if not hasattr(self, "popupID1"):
-                self.popupID1 = wx.NewId()
-                self.popupID2 = wx.NewId()
-                self.popupID3 = wx.NewId()
-                self.popupID4 = wx.NewId()
-                self.popupID5 = wx.NewId()
-                self.popupID6 = wx.NewId()
-                self.popupID7 = wx.NewId()
+                self.popupID1 = wx.NewIdRef()
+                self.popupID2 = wx.NewIdRef()
+                self.popupID3 = wx.NewIdRef()
+                self.popupID4 = wx.NewIdRef()
+                self.popupID5 = wx.NewIdRef()
+                self.popupID6 = wx.NewIdRef()
+                self.popupID7 = wx.NewIdRef()
                 self.Bind(wx.EVT_MENU, addSchedule, id=self.popupID1)
                 self.Bind(wx.EVT_MENU, duplSchedule, id=self.popupID2)
                 self.Bind(wx.EVT_MENU, delSchedule, id=self.popupID3)
@@ -2715,13 +2744,13 @@ class SchedulerDialog(wx.Dialog):
             rows = len(self.tmpData)
             if rows > 0:
                 for row in range(rows):
-                    grid.InsertStringItem(row, "")
+                    grid.InsertItem(row, "")
                     if self.tmpData[row][0]:
                         grid.CheckItem(row)
-                    grid.SetStringItem(row, 1, self.tmpData[row][1])
-                    grid.SetStringItem(row, 2, self.tmpData[row][4])
+                    grid.SetItem(row, 1, self.tmpData[row][1])
+                    grid.SetItem(row, 2, self.tmpData[row][4])
                     next = self.plugin.NextRun(self.tmpData[row][2], self.tmpData[row][3])
-                    grid.SetStringItem(row, 3, next)
+                    grid.SetItem(row, 3, next)
                 if flag:
                     self.lastRow = 0
                     grid.SelRow(0)
@@ -2754,12 +2783,11 @@ class SchedulerDialog(wx.Dialog):
         filename_label = wx.StaticText(self, -1, self.text.filename)
         schedulerName = wx.TextCtrl(self, -1, "")
         typeChoice = wx.Choice(self, -1, choices = self.text.sched_type)
-        xmltoparse = u'%s\\RadioSure.xml' % self.plugin.xmlpath
-        xmltoparse = xmltoparse.encode(FSE) if isinstance(xmltoparse, unicode) else xmltoparse
+        xmltoparse = '%s\\RadioSure.xml' % self.plugin.xmlpath
         xmldoc = miniDom.parse(xmltoparse)
         recordings = xmldoc.getElementsByTagName('Recordings')
         if not recordings:
-            folder = u'%s\\RadioSure Recordings' % self.plugin.xmlpath
+            folder = '%s\\RadioSure Recordings' % self.plugin.xmlpath
         else:
             folder = recordings[0].getElementsByTagName('Folder')[0].firstChild.data
         recordCtrl = MyFileBrowseButton(
@@ -2868,7 +2896,7 @@ class SchedulerDialog(wx.Dialog):
         bttnSizer.Add((5, -1))
         i = 0
         for bttn in self.text.buttons:
-            id = wx.NewId()
+            id = wx.NewIdRef()
             bttns.append(id)
             b = wx.Button(self, id, bttn)
             bttnSizer.Add(b,1)
@@ -2882,21 +2910,21 @@ class SchedulerDialog(wx.Dialog):
             bttnSizer.Add((5, -1))
             i += 1
         sizer.Add(bttnSizer,0,wx.EXPAND)
-        id = wx.NewId() #testBttn
+        id = wx.NewIdRef() #testBttn
         bttns.append(id)
         self.Bind(wx.EVT_BUTTON, onTestButton, id = id)
-        wx.EVT_CHECKLISTBOX(self, -1, onCheckListBox)
-        EVT_TIMEUPDATE(self, -1, OnTimeChange)
-        wx.EVT_TEXT(self, -1, onPeriodNumber)
-        wx.EVT_CHOICE(self, -1, onPeriodUnit)
-        wx.EVT_DATE_CHANGED(self, -1, onDatePicker)
-        wx.EVT_CHECKBOX(self, -1, onCheckBox)
+        self.Bind(wx.EVT_CHECKLISTBOX, onCheckListBox)
+        self.Bind(EVT_TIMEUPDATE, OnTimeChange)
+        self.Bind(wx.EVT_TEXT, onPeriodNumber)
+        self.Bind(wx.EVT_CHOICE, onPeriodUnit)
+        self.Bind(wxCal.EVT_DATE_CHANGED, onDatePicker)
+        self.Bind(wx.EVT_CHECKBOX, onCheckBox)
         self.Bind(eg.EVT_VALUE_CHANGED, OnUpdateDialog)
         self.Bind(wx.EVT_LIST_ITEM_SELECTED, OnSelectCell)
         typeChoice.Bind(wx.EVT_CHOICE, onTypeChoice)
         schedulerName.Bind(wx.EVT_TEXT, onSchedulerTitle)
         self.grid.Bind(eg.EVT_VALUE_CHANGED, onCheckListCtrl)
-        nameSizer = wx.FlexGridSizer(2, 0, 0, 20)
+        nameSizer = wx.FlexGridSizer(rows=2, cols=0, vgap=0, hgap=20)
         nameSizer.AddGrowableCol(0,1)
         name_label = wx.StaticText(self, -1, self.text.header[1] + ":")
         nameSizer.Add(name_label)
@@ -2919,7 +2947,7 @@ class SchedulerDialog(wx.Dialog):
         sizer.Add(favorite_label, 0, wx.TOP|wx.LEFT, 5)
         sizer.Add(favChoice,0,wx.EXPAND|wx.LEFT|wx.RIGHT, 5)
         sizer.Add((1,4))
-        choicesSizer = wx.FlexGridSizer(2,3,0,10)
+        choicesSizer = wx.FlexGridSizer(rows=0, cols=3, vgap=0, hgap=10)
         choicesSizer.Add(windOpenLbl,0)
         choicesSizer.Add(workModeLbl,0)
         choicesSizer.Add(triggEvtLbl,0)
@@ -3000,14 +3028,14 @@ class SchedulerDialog(wx.Dialog):
         else:
             ix = len(self.tmpData)
             self.tmpData.append(schedule)
-            self.grid.InsertStringItem(ix, "")
+            self.grid.InsertItem(ix, "")
         if schedule[0]:
             self.grid.CheckItem(ix)
         elif self.grid.IsChecked(ix):
             self.grid.ToggleItem(ix)
-        self.grid.SetStringItem(ix, 1, schedule[1])
+        self.grid.SetItem(ix, 1, schedule[1])
         next = self.plugin.NextRun(schedule[2], schedule[3])
-        self.grid.SetStringItem(ix, 3, next)
+        self.grid.SetItem(ix, 3, next)
         if self.lastRow == ix:
             evt = eg.ValueChangedEvent(ix)
             wx.PostEvent(self, evt)
@@ -3015,8 +3043,8 @@ class SchedulerDialog(wx.Dialog):
 
     def RefreshGrid(self, ix, last, next):
         if self.grid.GetItem(ix, 1).GetText() == self.tmpData[ix][1]:
-            self.grid.SetStringItem(ix, 2, last)
-            self.grid.SetStringItem(ix, 3, next)
+            self.grid.SetItem(ix, 2, last)
+            self.grid.SetItem(ix, 3, next)
 
 
     def onClose(self, evt):
@@ -3038,9 +3066,9 @@ class SchedulerDialog(wx.Dialog):
 def HandleRS():
 
     FindRS = eg.WindowMatcher(
-                u'RadioSure.exe',
+                'RadioSure.exe',
                 None,
-                u'#32770',
+                '#32770',
                 None,
                 None,
                 None,
@@ -3080,7 +3108,7 @@ class ObservationThread:
         hwnd = HandleRS()
         if hwnd:
             if self.evtName:
-                data = GetWindowText(hwnd[0]).decode(eg.systemEncoding)
+                data = GetWindowText(hwnd[0])
                 if data != self.oldData and data != "Radio? Sure!":
                     self.oldData = data
                     eg.TriggerEvent(self.evtName, payload = data, prefix = "RadioSure")
@@ -3128,7 +3156,7 @@ def getPathFromReg():
             HKEY_CURRENT_USER,
             "Software\\RadioSure"
         )
-        res = unicode(EnumValue(rs_reg,0)[1])
+        res = str(EnumValue(rs_reg,0)[1])
         CloseKey(rs_reg)
     except:
         res = None
@@ -3193,7 +3221,7 @@ class MenuGrid(gridlib.Grid):
         attr = gridlib.GridCellAttr()
         attr.SetAlignment(wx.ALIGN_LEFT, wx.ALIGN_CENTRE)
         self.SetColAttr(1,attr)
-        self.SetSelectionMode(gridlib.Grid.wxGridSelectRows)
+        self.SetSelectionMode(gridlib.Grid.GridSelectRows)
         self.Bind(gridlib.EVT_GRID_CMD_SELECT_CELL, self.onGridSelectCell, self)
 
 
@@ -3222,10 +3250,10 @@ class MenuGrid(gridlib.Grid):
         elif oldLen < newLen:
             self.AppendRows(newLen-oldLen, False)
         for i in range(len(choices)):
-            chr = u"\u25a0" if choices[i][2] else ""
+            chr = "\u25a0" if choices[i][2] else ""
             self.SetCellValue(i,0,chr)
             self.SetCellValue(i,1," "+choices[i][0])
-            chr = u"\u25ba" if choices[i][3] == -1 else ""
+            chr = "\u25ba" if choices[i][3] == -1 else ""
             self.SetCellValue(i,2, chr)
             self.SetRowSize(i,h)
 
@@ -3263,7 +3291,7 @@ class MyTextDropTarget(EventDropTarget):
 
     def OnData(self, dummyX, dummyY, dragResult):
         if self.GetData() and self.customData.GetDataSize() > 0:
-            txt = self.customData.GetData()
+            txt = bytes(self.customData.GetData()).decode("utf-8")
             ix, evtList = self.object.GetEvtList()
             flag = True
             for lst in evtList:
@@ -3271,7 +3299,7 @@ class MyTextDropTarget(EventDropTarget):
                     flag = False
                     break
             if flag:
-                self.object.InsertImageStringItem(len(evtList[ix]), txt, 0)
+                self.object.InsertItem(len(evtList[ix]), txt, 0)
                 self.object.UpdateEvtList(ix, txt)
             else:
                 PlaySound('SystemExclamation', SND_ASYNC)
@@ -3294,7 +3322,7 @@ class EventListCtrl(wx.ListCtrl):
         self.plugin = plugin
         self.sel = -1
         self.il = wx.ImageList(16, 16)
-        self.il.Add(wx.BitmapFromImage(wx.Image(join(IMAGES_DIR, "event.png"), wx.BITMAP_TYPE_PNG)))
+        self.il.Add(wx.Bitmap(wx.Image(join(IMAGES_DIR, "event.png"), wx.BITMAP_TYPE_PNG)))
         self.SetImageList(self.il, wx.IMAGE_LIST_SMALL)
         self.InsertColumn(0, '')
         self.SetColumnWidth(0, width - 5 - SYS_VSCROLL_X)
@@ -3303,7 +3331,7 @@ class EventListCtrl(wx.ListCtrl):
         self.Bind(wx.EVT_LIST_INSERT_ITEM, self.OnChange)
         self.Bind(wx.EVT_LIST_ITEM_DESELECTED, self.OnChange)
         self.Bind(wx.EVT_LIST_ITEM_RIGHT_CLICK, self.OnRightClick)
-        self.SetToolTipString(self.plugin.text.toolTip)
+        self.SetToolTip(self.plugin.text.toolTip)
 
 
     def OnSelect(self, event):
@@ -3321,8 +3349,8 @@ class EventListCtrl(wx.ListCtrl):
 
     def OnRightClick(self, event):
         if not hasattr(self, "popupID1"):
-            self.popupID1 = wx.NewId()
-            self.popupID2 = wx.NewId()
+            self.popupID1 = wx.NewIdRef()
+            self.popupID2 = wx.NewIdRef()
             self.Bind(wx.EVT_MENU, self.OnDeleteButton, id=self.popupID1)
             self.Bind(wx.EVT_MENU, self.OnDeleteAllButton, id=self.popupID2)
         # make a menu
@@ -3364,7 +3392,7 @@ class EventListCtrl(wx.ListCtrl):
 
     def SetItems(self, evtList):
         for i in range(len(evtList)):
-            self.InsertImageStringItem(i, evtList[i], 0)
+            self.InsertItem(i, evtList[i], 0)
 #===============================================================================
 
 class MenuEventsDialog(wx.MiniFrame):
@@ -3394,31 +3422,31 @@ class MenuEventsDialog(wx.MiniFrame):
         sizer.SetMinSize((450, 308))
         topSizer=wx.GridBagSizer(2, 20)
         textLbl_0=wx.StaticText(self, -1, labels[0])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_0 = EventListCtrl(self, id, self.evtList, 0, self.plugin)
         eventsCtrl_0.SetItems(self.evtList[0])
         dt0 = MyTextDropTarget(eventsCtrl_0)
         eventsCtrl_0.SetDropTarget(dt0)
         textLbl_1=wx.StaticText(self, -1, labels[1])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_1 = EventListCtrl(self, id, self.evtList, 1, self.plugin)
         eventsCtrl_1.SetItems(self.evtList[1])
         dt1 = MyTextDropTarget(eventsCtrl_1)
         eventsCtrl_1.SetDropTarget(dt1)
         textLbl_2=wx.StaticText(self, -1, labels[2])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_2 = EventListCtrl(self, id, self.evtList, 2, self.plugin)
         eventsCtrl_2.SetItems(self.evtList[2])
         dt2 = MyTextDropTarget(eventsCtrl_2)
         eventsCtrl_2.SetDropTarget(dt2)
         textLbl_3=wx.StaticText(self, -1, labels[3])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_3 = EventListCtrl(self, id, self.evtList, 3, self.plugin)
         eventsCtrl_3.SetItems(self.evtList[3])
         dt3 = MyTextDropTarget(eventsCtrl_3)
         eventsCtrl_3.SetDropTarget(dt3)
         textLbl_4=wx.StaticText(self, -1, labels[4])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_4 = EventListCtrl(self, id, self.evtList, 4, self.plugin)
         eventsCtrl_4.SetItems(self.evtList[4])
         dt4 = MyTextDropTarget(eventsCtrl_4)
@@ -3454,7 +3482,7 @@ class MenuEventsDialog(wx.MiniFrame):
         btnsizer.AddButton(btn2)
         btnsizer.Realize()
         sizer.Add(topSizer,0,wx.ALL,10)
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         sizer.Add(btnsizer, 0, wx.EXPAND|wx.RIGHT, 10)
         sizer.Add((1,6))
         self.SetSizer(sizer)
@@ -3597,20 +3625,20 @@ class Menu(wx.Frame):
         self.Bind(wx.EVT_CLOSE, self.onClose)
         self.Bind(gridlib.EVT_GRID_CMD_CELL_LEFT_DCLICK, self.onDoubleClick, self.menuGridCtrl)
         self.Bind(wx.EVT_CHAR_HOOK, self.onFrameCharHook)
-        font = wx.FontFromNativeInfoString(fontInfo)
+        font = wx.Font(fontInfo)
         self.menuGridCtrl.SetFont(font)
-        arial = wx.FontFromNativeInfoString(ARIAL_INFO)
+        arial = wx.Font(ARIAL_INFO)
         self.SetFont(font)
         hght = self.GetTextExtent('X')[1]
         for n in range(1,1000):
             arial.SetPointSize(n)
             self.SetFont(arial)
-            h = self.GetTextExtent(u"\u25a0")[1]
+            h = self.GetTextExtent("\u25a0")[1]
             if h > hght:
                 break
-        arial.SetPointSize(2*n/3)
+        arial.SetPointSize(2*n//3)
         self.SetFont(arial)
-        self.w0 = 2 * self.GetTextExtent(u"\u25a0")[0]
+        self.w0 = 2 * self.GetTextExtent("\u25a0")[0]
         attr = gridlib.GridCellAttr()
         attr.SetFont(arial)
         attr.SetAlignment(wx.ALIGN_CENTRE, wx.ALIGN_CENTRE)
@@ -3618,12 +3646,12 @@ class Menu(wx.Frame):
         for n in range(1,1000):
             arial.SetPointSize(n)
             self.SetFont(arial)
-            h = self.GetTextExtent(u"\u25ba")[1]
+            h = self.GetTextExtent("\u25ba")[1]
             if h > hght:
                 break
-        arial.SetPointSize(n/2)
+        arial.SetPointSize(n//2)
         self.SetFont(arial)
-        self.w2 = 2 * self.GetTextExtent(u"\u25ba")[0]
+        self.w2 = 2 * self.GetTextExtent("\u25ba")[0]
         attr = gridlib.GridCellAttr()
         attr.SetFont(arial)
         attr.SetAlignment(wx.ALIGN_RIGHT, wx.ALIGN_CENTRE)
@@ -3658,9 +3686,9 @@ class Menu(wx.Frame):
             self.menuGridCtrl.SetRowSize(i,h)
             self.menuGridCtrl.SetCellValue(i,1," "+self.choices[i])
             if self.items[i][3] == -1:
-                self.menuGridCtrl.SetCellValue(i,2, u"\u25ba")
+                self.menuGridCtrl.SetCellValue(i,2, "\u25ba")
         height0 = len(self.choices)*h
-        height1 = h*((hs-20)/h)
+        height1 = h*((hs-20)//h)
         height = min(height0, height1)+6
         # menu width calculation:
         width_lst=[]
@@ -3679,10 +3707,10 @@ class Menu(wx.Frame):
                 height += SYS_HSCROLL_Y
             width = ws-50
         width += 6
-        x_pos = x + (ws - width)/2
-        y_pos = y + (hs - height)/2
-        self.SetDimensions(x_pos,y_pos,width,height)
-        self.menuGridCtrl.SetDimensions(2, 2, width-6, height-6, wx.SIZE_AUTO)
+        x_pos = x + (ws - width)//2
+        y_pos = y + (hs - height)//2
+        self.SetSize(x_pos,y_pos,width,height)
+        self.menuGridCtrl.SetSize(2, 2, width-6, height-6, wx.SIZE_AUTO)
         self.Show(True)
         self.Raise()
 
@@ -3816,8 +3844,8 @@ class RadioSure(eg.PluginBase):
 
     text=Text
     menuDlg = None
-    RadioSurePath = u''
-    xmlPath = u''
+    RadioSurePath = ''
+    xmlPath = ''
     data = []
     tmpData = []
     dialog = None
@@ -3835,30 +3863,12 @@ class RadioSure(eg.PluginBase):
     def GetRS_Menu(self, hwnd):
 
         WM_CONTEXTMENU   = 0x007B
-        OBJID_CLIENT     = 0xFFFFFFFC
-
-        class RECT(Structure):
-            _fields_ = [
-                ('left', c_long),
-                ('top', c_long),
-                ('right', c_long),
-                ('bottom', c_long),
-            ]
-
-        class MENUBARINFO(Structure):
-            _fields_ = [
-                ('cbSize',  c_ulong),
-                ('rcBar',  RECT),            # rect of bar, popup, item
-                ('hMenu',  c_long),          # real menu handle of bar, popup
-                ('hwndMenu',  c_long),       # hwnd of item submenu if one
-                ('fBarFocused',  c_int, 1),  # bar, popup has the focus
-                ('fFocused',  c_int, 1),     # item has the focus
-            ]
+        OBJID_CLIENT     = -4  # 0xFFFFFFFC as LONG
 
         findMenu = eg.WindowMatcher(
-                    u'RadioSure.exe',
+                    'RadioSure.exe',
                     None,
-                    u'#32768',
+                    '#32768',
                     None,
                     None,
                     None,
@@ -3897,18 +3907,18 @@ class RadioSure(eg.PluginBase):
         MF_SEPARATOR     = 2048
         SendMessage(hWnd, WM_INITMENUPOPUP, hMenu, 0) #REFRESH MENU STATE !!!
         itemList = []
-        itemName = c_buffer("\000" * 128)
+        itemName = create_unicode_buffer(128)
         count = GetMenuItemCount(hMenu)
         for i in range(count):
-            _user32.GetMenuStringA(c_int(hMenu),
-                                         c_int(i),
-                                         itemName,
-                                         c_int(len(itemName)),
-                                         MF_BYPOSITION)
-            hMenuState = _user32.GetMenuState(c_int(hMenu),
-                                                   c_int(i),
-                                                   MF_BYPOSITION)
-            id = _user32.GetMenuItemID(c_int(hMenu), c_int(i))
+            _user32.GetMenuStringW(hMenu,
+                                   i,
+                                   itemName,
+                                   len(itemName),
+                                   MF_BYPOSITION)
+            hMenuState = _user32.GetMenuState(hMenu,
+                                              i,
+                                              MF_BYPOSITION)
+            id = _user32.GetMenuItemID(hMenu, i)
     #        if hMenuState & (MF_GRAYED|MF_DISABLED|MF_SEPARATOR):
             if hMenuState & (MF_GRAYED|MF_DISABLED):
                 continue
@@ -3922,22 +3932,19 @@ class RadioSure(eg.PluginBase):
 
 
     def GetLanguageXml(self):
-        xmltoparse = u'%s\\RadioSure.xml' % self.xmlpath
-        xmltoparse = xmltoparse.encode(FSE) if isinstance(xmltoparse, unicode) else xmltoparse
+        xmltoparse = '%s\\RadioSure.xml' % self.xmlpath
         xmldoc = miniDom.parse(xmltoparse)
         general = xmldoc.getElementsByTagName('General')
         if general: #NOTE: don't use general[0].getElementsByTagName('Language') !!!!!!!!!!!!!!
             langNodes = [node for node in general[0].childNodes if node.localName =="Language"]
             if langNodes:
                 langFile = abspath(join(self.RadioSurePath+"\\Lang", langNodes[0].firstChild.data))
-                langFile = langFile.encode(FSE) if isinstance(langFile, unicode) else langFile
                 languageXml = miniDom.parse(langFile)
                 return languageXml
 
 
     def GetLastPlayed(self):
-        xmltoparse = u'%s\\RadioSure.xml' % self.xmlpath
-        xmltoparse = xmltoparse.encode(FSE) if isinstance(xmltoparse, unicode) else xmltoparse
+        xmltoparse = '%s\\RadioSure.xml' % self.xmlpath
         xmldoc = miniDom.parse(xmltoparse)
         lastPlayed = xmldoc.getElementsByTagName('LastPlayed')
         if lastPlayed:
@@ -3959,8 +3966,7 @@ class RadioSure(eg.PluginBase):
 
 
     def GetOneInstance(self):
-        xmltoparse = u'%s\\RadioSure.xml' % self.xmlpath
-        xmltoparse = xmltoparse.encode(FSE) if isinstance(xmltoparse, unicode) else xmltoparse
+        xmltoparse = '%s\\RadioSure.xml' % self.xmlpath
         xmldoc = miniDom.parse(xmltoparse)
         advanced = xmldoc.getElementsByTagName('Advanced')
         if advanced:
@@ -4025,13 +4031,12 @@ class RadioSure(eg.PluginBase):
             flags = [item[2] for item in menuItems]
             if True in flags:
                 ix = flags.index(True)
-                return (ix, unicode(menuItems[ix][0].decode(eg.systemEncoding)))
+                return (ix, menuItems[ix][0])
         return (-1, "")
 
 
     def RefreshVariables(self):
-        xmltoparse = u'%s\\RadioSure.xml' % self.xmlpath
-        xmltoparse = xmltoparse.encode(FSE) if isinstance(xmltoparse, unicode) else xmltoparse
+        xmltoparse = '%s\\RadioSure.xml' % self.xmlpath
         if not exists(xmltoparse):
             return
         xmldoc = miniDom.parse(xmltoparse)
@@ -4327,14 +4332,14 @@ class RadioSure(eg.PluginBase):
                     runDateTime = dt.combine(date, runTime)
                 delta = now - runDateTime
                 delta = delta.seconds + 86400 * delta.days
-                share = delta / period
+                share = delta // period
                 share += 1
                 delta = td(seconds = share * period)
                 return str(runDateTime + delta)
             elif data[4] in (2, 3): #unit = day or week
                 period = data[3] if data[4] == 2 else 7 * data[3]
                 delta = (now - runDateTime).days
-                share = delta / period
+                share = delta // period
                 if not delta % period:
                     if now.time() < runTime:
                         return str(dt.combine(now.date(), runTime))
@@ -4346,7 +4351,7 @@ class RadioSure(eg.PluginBase):
                 month = runDateTime.month
                 year = runDateTime.year
                 while now > runDateTime:
-                    year += period / 12
+                    year += period // 12
                     m = month+period % 12
                     if m > 12:
                         year += 1
@@ -4367,10 +4372,10 @@ class RadioSure(eg.PluginBase):
     def updateLogFile(self, line, blank = False):
         if not self.logfile:
             return
-        f = openFile(self.logfile, encoding='utf-8', mode='a')
+        f = open(self.logfile, 'a', encoding='utf-8', newline='')
         if blank:
             f.write("\r\n")
-        f.write("%s  %s\r\n" % (str(dt.now())[:19], line))
+        f.write(f"{str(dt.now())[:19]}  {line}\r\n")
         f.close()
 
 
@@ -4380,7 +4385,7 @@ class RadioSure(eg.PluginBase):
         playRec = modes & 6
         args = []
         if playRec != 6:
-            args.append(u'%s\\RadioSure.exe' % self.RadioSurePath)
+            args.append('%s\\RadioSure.exe' % self.RadioSurePath)
             if playRec:
                 args.append("/record")
             else:
@@ -4389,7 +4394,7 @@ class RadioSure(eg.PluginBase):
                 args.append("/mute")
             if modes & 1:
                 args.append("/hidden")
-            args.append(u'/source="%s"' % params[5])
+            args.append('/source="%s"' % params[5])
             duration = 60*int(params[3][1][:2])+int(params[3][1][-2:])
             if duration:
                 args.append('/duration=%i' % duration)
@@ -4399,10 +4404,10 @@ class RadioSure(eg.PluginBase):
                     recfile = eval(recfile)
                 except:
                     pass
-                args.append(u'/filename="%s"' % recfile)
+                args.append('/filename="%s"' % recfile)
             elif playRec:
-                args.append(u'/filename="%s"' % params[1])
-            Popen(args)
+                args.append('/filename="%s"' % params[1])
+            Popen(my_list2cmdline(args))
         if not immed and next: # new schedule, if valid next run time and not TEST/IMMEDIATELY run
             startTicks = mktime(strptime(next, "%Y-%m-%d %H:%M:%S"))
             eg.scheduler.AddTaskAbsolute(startTicks, self.RadioSureScheduleRun, params[1])
@@ -4429,7 +4434,7 @@ class RadioSure(eg.PluginBase):
         nxt = next[:19] if next else self.text.none
         self.updateLogFile(self.text.execut % (data[ix][1], nxt))
         if cmdline:
-            self.updateLogFile(self.text.cmdLine % cmdline.decode(FSE))
+            self.updateLogFile(self.text.cmdLine % cmdline)
 
 
     def UpdateEGscheduler(self):
@@ -4466,136 +4471,135 @@ class RadioSure(eg.PluginBase):
 
     def dataToXml(self):
         impl = miniDom.getDOMImplementation()
-        dom = impl.createDocument(None, u'Document', None)
+        dom = impl.createDocument(None, 'Document', None)
         root = dom.documentElement
         commentNode = dom.createComment(self.text.xmlComment % str(dt.now())[:19])
         dom.insertBefore(commentNode, root)
         for item in self.data:
-            schedNode = dom.createElement(u'Schedule')
-            schedNode.setAttribute(u'Name', unicode(item[1]))
-            schedNode.setAttribute(u'Type', unicode(item[2]))
-            enableNode = dom.createElement(u'Enable')
-            enableText = dom.createTextNode(unicode(item[0]))
+            schedNode = dom.createElement('Schedule')
+            schedNode.setAttribute('Name', str(item[1]))
+            schedNode.setAttribute('Type', str(item[2]))
+            enableNode = dom.createElement('Enable')
+            enableText = dom.createTextNode(str(item[0]))
             enableNode.appendChild(enableText)
             schedNode.appendChild(enableNode)
-            last_runNode = dom.createElement(u'Last_run')
-            last_runText = dom.createTextNode(unicode(item[4]))
+            last_runNode = dom.createElement('Last_run')
+            last_runText = dom.createTextNode(str(item[4]))
             last_runNode.appendChild(last_runText)
             schedNode.appendChild(last_runNode)
-            sourceNode = dom.createElement(u'Source')
-            sourceText = dom.createTextNode(unicode(item[5]))
+            sourceNode = dom.createElement('Source')
+            sourceText = dom.createTextNode(str(item[5]))
             sourceNode.appendChild(sourceText)
             schedNode.appendChild(sourceNode)
-            filenameNode = dom.createElement(u'Filename')
-            filenameText = dom.createTextNode(unicode(item[6]))
+            filenameNode = dom.createElement('Filename')
+            filenameText = dom.createTextNode(str(item[6]))
             filenameNode.appendChild(filenameText)
             schedNode.appendChild(filenameNode)
-            modesNode = dom.createElement(u'Modes')
-            modesText = dom.createTextNode(unicode(item[7]))
+            modesNode = dom.createElement('Modes')
+            modesText = dom.createTextNode(str(item[7]))
             modesNode.appendChild(modesText)
             schedNode.appendChild(modesNode)
-            dateTimeNode = dom.createElement(u'Datetime')
-            start_timeNode = dom.createElement(u'Start_time')
-            start_timeText = dom.createTextNode(unicode(item[3][0]))
+            dateTimeNode = dom.createElement('Datetime')
+            start_timeNode = dom.createElement('Start_time')
+            start_timeText = dom.createTextNode(str(item[3][0]))
             start_timeNode.appendChild(start_timeText)
             dateTimeNode.appendChild(start_timeNode)
-            durationNode = dom.createElement(u'Duration')
-            durationText = dom.createTextNode(unicode(item[3][1]))
+            durationNode = dom.createElement('Duration')
+            durationText = dom.createTextNode(str(item[3][1]))
             durationNode.appendChild(durationText)
             dateTimeNode.appendChild(durationNode)
             if item[2] == 0:
-                dateNode = dom.createElement(u'Date')
-                dateText = dom.createTextNode(unicode(item[3][2]))
+                dateNode = dom.createElement('Date')
+                dateText = dom.createTextNode(str(item[3][2]))
                 dateNode.appendChild(dateText)
                 dateTimeNode.appendChild(dateNode)
-                yearlyNode = dom.createElement(u'Yearly')
-                yearlyText = dom.createTextNode(unicode(item[3][3]))
+                yearlyNode = dom.createElement('Yearly')
+                yearlyText = dom.createTextNode(str(item[3][3]))
                 yearlyNode.appendChild(yearlyText)
                 dateTimeNode.appendChild(yearlyNode)
             if item[2] == 2:
-                weekdayNode = dom.createElement(u'Weekday')
-                weekdayText = dom.createTextNode(unicode(item[3][2]))
+                weekdayNode = dom.createElement('Weekday')
+                weekdayText = dom.createTextNode(str(item[3][2]))
                 weekdayNode.appendChild(weekdayText)
                 dateTimeNode.appendChild(weekdayNode)
-                holidayNode = dom.createElement(u'HolidayCheck')
-                holidayText = dom.createTextNode(unicode(item[3][4]))
+                holidayNode = dom.createElement('HolidayCheck')
+                holidayText = dom.createTextNode(str(item[3][4]))
                 holidayNode.appendChild(holidayText)
                 dateTimeNode.appendChild(holidayNode)
-                holiday2Node = dom.createElement(u'HolidayCheck_2')
-                holiday2Text = dom.createTextNode(unicode(item[3][3]))
+                holiday2Node = dom.createElement('HolidayCheck_2')
+                holiday2Text = dom.createTextNode(str(item[3][3]))
                 holiday2Node.appendChild(holiday2Text)
                 dateTimeNode.appendChild(holiday2Node)
             if item[2] == 3:
-                orderNode = dom.createElement(u'Order')
-                orderText = dom.createTextNode(unicode(item[3][2]))
+                orderNode = dom.createElement('Order')
+                orderText = dom.createTextNode(str(item[3][2]))
                 orderNode.appendChild(orderText)
                 dateTimeNode.appendChild(orderNode)
-                weekdayNode = dom.createElement(u'Weekday')
-                weekdayText = dom.createTextNode(unicode(item[3][3]))
+                weekdayNode = dom.createElement('Weekday')
+                weekdayText = dom.createTextNode(str(item[3][3]))
                 weekdayNode.appendChild(weekdayText)
                 dateTimeNode.appendChild(weekdayNode)
-                first_halfNode = dom.createElement(u'First_half')
-                first_halfText = dom.createTextNode(unicode(item[3][4]))
+                first_halfNode = dom.createElement('First_half')
+                first_halfText = dom.createTextNode(str(item[3][4]))
                 first_halfNode.appendChild(first_halfText)
                 dateTimeNode.appendChild(first_halfNode)
-                second_halfNode = dom.createElement(u'Second_half')
-                second_halfText = dom.createTextNode(unicode(item[3][5]))
+                second_halfNode = dom.createElement('Second_half')
+                second_halfText = dom.createTextNode(str(item[3][5]))
                 second_halfNode.appendChild(second_halfText)
                 dateTimeNode.appendChild(second_halfNode)
-                holidayNode = dom.createElement(u'HolidayCheck')
-                holidayText = dom.createTextNode(unicode(item[3][6]))
+                holidayNode = dom.createElement('HolidayCheck')
+                holidayText = dom.createTextNode(str(item[3][6]))
                 holidayNode.appendChild(holidayText)
                 dateTimeNode.appendChild(holidayNode)
             if item[2] == 4:
-                q_1_Node = dom.createElement(u'Q_1')
-                q_1_Text = dom.createTextNode(unicode(item[3][2]))
+                q_1_Node = dom.createElement('Q_1')
+                q_1_Text = dom.createTextNode(str(item[3][2]))
                 q_1_Node.appendChild(q_1_Text)
                 dateTimeNode.appendChild(q_1_Node)
-                q_2_Node = dom.createElement(u'Q_2')
-                q_2_Text = dom.createTextNode(unicode(item[3][3]))
+                q_2_Node = dom.createElement('Q_2')
+                q_2_Text = dom.createTextNode(str(item[3][3]))
                 q_2_Node.appendChild(q_2_Text)
                 dateTimeNode.appendChild(q_2_Node)
-                q_3_Node = dom.createElement(u'Q_3')
-                q_3_Text = dom.createTextNode(unicode(item[3][4]))
+                q_3_Node = dom.createElement('Q_3')
+                q_3_Text = dom.createTextNode(str(item[3][4]))
                 q_3_Node.appendChild(q_3_Text)
                 dateTimeNode.appendChild(q_3_Node)
-                q_4_Node = dom.createElement(u'Q_4')
-                q_4_Text = dom.createTextNode(unicode(item[3][5]))
+                q_4_Node = dom.createElement('Q_4')
+                q_4_Text = dom.createTextNode(str(item[3][5]))
                 q_4_Node.appendChild(q_4_Text)
                 dateTimeNode.appendChild(q_4_Node)
-                first_halfNode = dom.createElement(u'First_half')
-                first_halfText = dom.createTextNode(unicode(item[3][6]))
+                first_halfNode = dom.createElement('First_half')
+                first_halfText = dom.createTextNode(str(item[3][6]))
                 first_halfNode.appendChild(first_halfText)
                 dateTimeNode.appendChild(first_halfNode)
-                second_halfNode = dom.createElement(u'Second_half')
-                second_halfText = dom.createTextNode(unicode(item[3][7]))
+                second_halfNode = dom.createElement('Second_half')
+                second_halfText = dom.createTextNode(str(item[3][7]))
                 second_halfNode.appendChild(second_halfText)
                 dateTimeNode.appendChild(second_halfNode)
             if item[2] == 5:
-                dateNode = dom.createElement(u'Date')
-                dateText = dom.createTextNode(unicode(item[3][2]))
+                dateNode = dom.createElement('Date')
+                dateText = dom.createTextNode(str(item[3][2]))
                 dateNode.appendChild(dateText)
                 dateTimeNode.appendChild(dateNode)
-                numberNode = dom.createElement(u'Number')
-                numberText = dom.createTextNode(unicode(item[3][3]))
+                numberNode = dom.createElement('Number')
+                numberText = dom.createTextNode(str(item[3][3]))
                 numberNode.appendChild(numberText)
                 dateTimeNode.appendChild(numberNode)
-                unitNode = dom.createElement(u'Unit')
-                unitText = dom.createTextNode(unicode(item[3][4]))
+                unitNode = dom.createElement('Unit')
+                unitText = dom.createTextNode(str(item[3][4]))
                 unitNode.appendChild(unitText)
                 dateTimeNode.appendChild(unitNode)
             schedNode.appendChild(dateTimeNode)
             root.appendChild(schedNode)
-        f = file(u'%s\\Scheduler.xml' % self.xmlpath, 'wb')
-        writer = lookup('utf-8')[3](f)
-        dom.writexml(writer, encoding = 'utf-8')
-        f.close()
+        with open('%s\\Scheduler.xml' % self.xmlpath, 'w', encoding='utf-8',
+                  newline='') as f:
+            dom.writexml(f, encoding = 'utf-8')
         return f.closed
 
 
     def xmlToData(self):
         data = []
-        xmlfile = u'%s\\Scheduler.xml' % self.xmlpath
+        xmlfile = '%s\\Scheduler.xml' % self.xmlpath
         if not exists(xmlfile):
             return data
         xmldoc = miniDom.parse(xmlfile)
@@ -4722,17 +4726,16 @@ class RadioSure(eg.PluginBase):
             return []
         i = 0
         hwnds = oldHwnds if oldHwnds else []
-        rs = u'%s\\RadioSure.exe' % self.RadioSurePath
-        rs = rs.encode(FSE) if isinstance(rs, unicode) else rs
+        rs = '%s\\RadioSure.exe' % self.RadioSurePath
         args = [rs, "/play"]
         if mut:
             args.append("/mute")
         if hid:
             args.append("/hidden")
         if src:
-            args.append(u'/source="%s"' % src)
+            args.append('/source="%s"' % src)
         if isfile(rs):
-            Popen(args)
+            Popen(my_list2cmdline(args))
             while i < 100 and hwnds == oldHwnds:
                 i += 1
                 hwnds = HandleRS()
@@ -4813,7 +4816,7 @@ class RadioSure(eg.PluginBase):
             self.updateLogFile("File Scheduler.xml saved")
         if self.observThread:
             ot = self.observThread
-            if ot.isAlive():
+            if ot.is_alive():
                 ot.AbortObservation()
             del self.observThread
         self.observThread = None
@@ -4836,7 +4839,7 @@ class RadioSure(eg.PluginBase):
     def __close__(self):
         if self.observThread:
             ot = self.observThread
-            if ot.isAlive():
+            if ot.is_alive():
                 ot.AbortObservation()
 
 
@@ -4888,8 +4891,8 @@ class RadioSure(eg.PluginBase):
                 if exists(RSpath):
                     self.RadioSurePath = RSpath
             else: #Portable installation
-                self.RadioSurePath = u"%s\\RadioSure" % unicode(eg.folderPath.LocalAppData)
-            xmlPath = u"%s\\RadioSure" % unicode(eg.folderPath.LocalAppData)
+                self.RadioSurePath = "%s\\RadioSure" % str(eg.folderPath.LocalAppData)
+            xmlPath = "%s\\RadioSure" % str(eg.folderPath.LocalAppData)
             if exists(xmlPath):
                 self.xmlpath = xmlPath
         if exists(join(self.RadioSurePath, "RadioSure.exe")):
@@ -4928,9 +4931,9 @@ class RadioSure(eg.PluginBase):
         if self.logfile is None:
             logCheckBox.SetValue(True)
             if NotHiddenAttr(self.xmlpath) or NotHidden():
-                self.logfile = u'%s\\RadioSureSchedulerLog.txt' % self.xmlpath
+                self.logfile = '%s\\RadioSureSchedulerLog.txt' % self.xmlpath
             else:
-                self.logfile = u'%s\\RadioSureSchedulerLog.txt' % unicode(eg.folderPath.Documents)
+                self.logfile = '%s\\RadioSureSchedulerLog.txt' % str(eg.folderPath.Documents)
         else:
             val = self.logfile != ""
             logCheckBox.SetValue(val)
@@ -4938,7 +4941,7 @@ class RadioSure(eg.PluginBase):
         logFileCtrl.GetTextCtrl().ChangeValue(self.logfile)
         rsPathCtrl.startDirectory = self.RadioSurePath
         xmlPathCtrl.startDirectory = self.xmlpath
-        logFileCtrl.startDirectory = self.logfile or u"%s\\RadioSure" % unicode(eg.folderPath.LocalAppData)
+        logFileCtrl.startDirectory = self.logfile or "%s\\RadioSure" % str(eg.folderPath.LocalAppData)
         sizerAdd = panel.sizer.Add
         sizerAdd(label1Text, 0)
         sizerAdd(rsPathCtrl,0,wx.TOP|wx.EXPAND,2)
@@ -5048,7 +5051,7 @@ class RadioSure(eg.PluginBase):
             self.logfile = logFileCtrl.GetValue()
             tmpVal = self.logfile
             if not tmpVal:
-                tmpPath = u"%s\\RadioSure" % unicode(eg.folderPath.LocalAppData)
+                tmpPath = "%s\\RadioSure" % str(eg.folderPath.LocalAppData)
                 tmpVal = tmpPath if exists(tmpPath) else self.RadioSurePath
             logFileCtrl.startDirectory = tmpVal
             Validation()
@@ -5123,7 +5126,7 @@ class Run(eg.ActionBase):
 
     def GetLabel(self, play, fav):
         num = str(fav) if play else ''
-        return "%s:  %s" % (self.name, num)
+        return f"{self.name}:  {num}"
 
 
     def Configure(self, play = False, fav = 1):
@@ -5235,6 +5238,7 @@ class SetVolume(eg.ActionBase):
                 step = 50
             else:
                 step = 5
+        step = int(step)
         hwnd = GetCtrlByID(1006) #1006 = ID of ctrl "msctls_trackbar32"
         if hwnd:
             vol = SendMessage(hwnd, TBM_GETPOS, 0, 0)
@@ -5340,7 +5344,7 @@ class SelectFav(eg.ActionBase):
 
 
     def GetLabel(self, fav, mode, number):
-        return "%s %s" % (self.text.txtLabel, str(fav) if mode == 2 else number)
+        return f"{self.text.txtLabel} {str(fav) if mode == 2 else number}"
 
 
     def Configure(self, fav = 1, mode = 0, number = '{eg.event.payload}'):
@@ -5474,7 +5478,7 @@ If the string is empty, the event is not triggered."""
         if evtName or evtName2:
             if self.plugin.observThread:
                 ot = self.plugin.observThread
-                if ot.isAlive():
+                if ot.is_alive():
                     ot.AbortObservation()
                 del self.plugin.observThread
             ot = ObservationThread(
@@ -5493,7 +5497,7 @@ If the string is empty, the event is not triggered."""
         evtName ="",
         evtName2 ="",
     ):
-        return "%s: %.1fs, %s, %s" % (self.name, period, evtName, evtName2)
+        return f"{self.name}: {period:.1f}s, {evtName}, {evtName2}"
 
     def Configure(
         self,
@@ -5515,10 +5519,10 @@ If the string is empty, the event is not triggered."""
         intervalLbl = wx.StaticText(panel, -1, self.text.intervalLabel)
         textLabel = wx.StaticText(panel, -1, self.text.label)
         textControl = wx.TextCtrl(panel, -1, evtName, size = (200,-1))
-        textControl.SetToolTipString(self.text.toolSuffix)
+        textControl.SetToolTip(self.text.toolSuffix)
         textLabel2 = wx.StaticText(panel, -1, self.text.label2)
         textControl2 = wx.TextCtrl(panel, -1, evtName2, size = (200,-1))
-        textControl2.SetToolTipString(self.text.toolSuffix)
+        textControl2.SetToolTip(self.text.toolSuffix)
         AddCtrl = panel.sizer.Add
         AddCtrl(intervalLbl, 0, wx.TOP, 20)
         AddCtrl(periodNumCtrl, 0, wx.TOP, 3)
@@ -5541,7 +5545,7 @@ class StopTitlebarObservation(eg.ActionBase):
     def __call__(self):
         if self.plugin.observThread:
             ot = self.plugin.observThread
-            if ot.isAlive():
+            if ot.is_alive():
                 ot.AbortObservation()
             del self.plugin.observThread
         self.plugin.observThread = None
@@ -5599,7 +5603,7 @@ class EnableSchedule(eg.ActionBase):
 
     def __call__(self, schedule=""):
         schedule = eg.ParseString(schedule)
-        xmlfile = u'%s\\Scheduler.xml' % self.plugin.xmlpath
+        xmlfile = '%s\\Scheduler.xml' % self.plugin.xmlpath
         if not exists(xmlfile):
             return
         data = self.plugin.data
@@ -5619,7 +5623,7 @@ class EnableSchedule(eg.ActionBase):
 
     def Configure(self, schedule=""):
         panel = eg.ConfigPanel()
-        xmlfile = u'%s\\Scheduler.xml' % self.plugin.xmlpath
+        xmlfile = '%s\\Scheduler.xml' % self.plugin.xmlpath
         if not exists(xmlfile):
             return
         data = self.plugin.xmlToData()
@@ -5635,7 +5639,7 @@ class EnableSchedule(eg.ActionBase):
 class EnableAll(eg.ActionBase):
 
     def __call__(self):
-        xmlfile = u'%s\\Scheduler.xml' % self.plugin.xmlpath
+        xmlfile = '%s\\Scheduler.xml' % self.plugin.xmlpath
         if not exists(xmlfile):
             return
         data = self.plugin.data
@@ -5655,7 +5659,7 @@ class DeleteSchedule(eg.ActionBase):
 
     def __call__(self, schedule=""):
         schedule = eg.ParseString(schedule)
-        xmlfile = u'%s\\Scheduler.xml' % self.plugin.xmlpath
+        xmlfile = '%s\\Scheduler.xml' % self.plugin.xmlpath
         if not exists(xmlfile):
             return
         data = self.plugin.data
@@ -5671,7 +5675,7 @@ class DeleteSchedule(eg.ActionBase):
 
     def Configure(self, schedule=""):
         panel = eg.ConfigPanel()
-        xmlfile = u'%s\\Scheduler.xml' % self.plugin.xmlpath
+        xmlfile = '%s\\Scheduler.xml' % self.plugin.xmlpath
         if not exists(xmlfile):
             return
         data = self.plugin.xmlToData()
@@ -5709,7 +5713,7 @@ class RunScheduleImmediately(eg.ActionBase):
                 next = next[:19] if next else self.plugin.text.none
                 self.plugin.updateLogFile(self.text.immedRun % (sched[1], next))
                 if cmdline:
-                    self.plugin.updateLogFile(self.plugin.text.cmdLine % cmdline.decode(FSE))
+                    self.plugin.updateLogFile(self.plugin.text.cmdLine % cmdline)
         else:
             self.PrintError(self.text.notFound % schedule)
             return self.text.notFound % schedule
@@ -5731,7 +5735,7 @@ class AddSchedule(eg.ActionBase):
 
     class text:
         python_expr = "Python expression:"
-        descr = u'''<rst>**Add schedule**.
+        descr = '''<rst>**Add schedule**.
 
 In the edit box, enter a python expression with the parameters of the plan.
 This may be for example *eg.result*, *eg.event.payload* or the entire list
@@ -5745,7 +5749,7 @@ This action works in two ways (depending on the title of the schedule):
     def __call__(self, expr = ""):
         schedule = eg.ParseString(expr)
         schedule = eval(schedule)
-        if len(schedule) == 8 and isinstance(schedule[1], unicode):
+        if len(schedule) == 8 and isinstance(schedule[1], str):
             data = self.plugin.data
             tmpLst = [item[1] for item in data]
             if schedule[1] in tmpLst:
@@ -5840,7 +5844,7 @@ class ShowMenu(eg.ActionClass):
         inverted,
         submenu = 0
     ):
-        return "%s: %s" % (self.name, self.plugin.submenus[submenu])
+        return f"{self.name}: {self.plugin.submenus[submenu]}"
 
 
     def Configure(
@@ -5878,7 +5882,7 @@ class ShowMenu(eg.ActionClass):
         #Font button
         fontLbl=wx.StaticText(panel, -1, self.text.menuFont)
         fontButton = eg.FontSelectButton(panel, value = fontInfo)
-        font = wx.FontFromNativeInfoString(fontInfo)
+        font = wx.Font(fontInfo)
         for n in range(10,20):
             font.SetPointSize(n)
             fontButton.SetFont(font)
@@ -5886,17 +5890,17 @@ class ShowMenu(eg.ActionClass):
             if hght > 20:
                 break
         listBoxCtrl.SetDefaultCellFont(font)
-        arial = wx.FontFromNativeInfoString(ARIAL_INFO)
+        arial = wx.Font(ARIAL_INFO)
         fontButton.SetFont(font)
         for n in range(1,1000):
             arial.SetPointSize(n)
             fontButton.SetFont(arial)
-            h = fontButton.GetTextExtent(u"\u25a0")[1]
+            h = fontButton.GetTextExtent("\u25a0")[1]
             if h > hght:
                 break
-        arial.SetPointSize(2*n/3)
+        arial.SetPointSize(2*n//3)
         fontButton.SetFont(arial)
-        w0 = 2 * fontButton.GetTextExtent(u"\u25a0")[0]
+        w0 = 2 * fontButton.GetTextExtent("\u25a0")[0]
         attr = gridlib.GridCellAttr()
         attr.SetFont(arial)
         attr.SetAlignment(wx.ALIGN_CENTRE, wx.ALIGN_CENTRE)
@@ -5904,12 +5908,12 @@ class ShowMenu(eg.ActionClass):
         for n in range(1,1000):
             arial.SetPointSize(n)
             fontButton.SetFont(arial)
-            h = fontButton.GetTextExtent(u"\u25ba")[1]
+            h = fontButton.GetTextExtent("\u25ba")[1]
             if h > hght:
                 break
-        arial.SetPointSize(n/2)
+        arial.SetPointSize(n//2)
         fontButton.SetFont(arial)
-        w2 = 2 * fontButton.GetTextExtent(u"\u25ba")[0]
+        w2 = 2 * fontButton.GetTextExtent("\u25ba")[0]
         attr = gridlib.GridCellAttr()
         attr.SetFont(arial)
         attr.SetAlignment(wx.ALIGN_RIGHT, wx.ALIGN_CENTRE)
@@ -5941,7 +5945,7 @@ class ShowMenu(eg.ActionClass):
         backSelColourButton = eg.ColourSelectButton(panel,backSel,title = self.text.backgroundSel)
         #Button Dialog "Menu control - assignement of events"
         dialogButton = wx.Button(panel,-1,self.text.dialog)
-        dialogButton.SetToolTipString(self.text.btnToolTip)
+        dialogButton.SetToolTip(self.text.btnToolTip)
         foreSelLbl.Enable(not inverted)
         foreSelColourButton.Enable(not inverted)
         backSelLbl.Enable(not inverted)
@@ -5975,13 +5979,13 @@ class ShowMenu(eg.ActionClass):
         listBoxCtrl.SetColSize(0, w0)
         listBoxCtrl.SetColSize(1, wdth - w0 - w2)
         listBoxCtrl.SetColSize(2, w2)
-        listBoxCtrl.SetGridCursor(-1, 1)
+        # SetGridCursor(-1, 1) crashes wxPython 4.x; no cursor is set instead
         listBoxCtrl.SelectRow(0)
 
 
         def OnMonitor(evt):
             listBoxCtrl.SetFocus()
-            evt.Skip
+            evt.Skip()
         displayChoice.Bind(wx.EVT_CHOICE, OnMonitor)
 
 
@@ -6000,7 +6004,7 @@ class ShowMenu(eg.ActionClass):
                 listBoxCtrl.SetSelectionForeground(self.foreSel)
                 listBoxCtrl.SetSelectionBackground(self.backSel)
             listBoxCtrl.SetFocus()
-            evt.Skip
+            evt.Skip()
         useInvertedCtrl.Bind(wx.EVT_CHECKBOX, OnInverted)
 
 
@@ -6018,7 +6022,7 @@ class ShowMenu(eg.ActionClass):
         def OnFontBtn(evt):
             value = evt.GetValue()
             self.fontInfo = value
-            font = wx.FontFromNativeInfoString(value)
+            font = wx.Font(value)
             for n in range(10,20):
                 font.SetPointSize(n)
                 fontButton.SetFont(font)

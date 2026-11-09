@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -410,18 +409,18 @@ eg.RegisterPlugin(
                                         the ".", "/" or "\" character and may not include any invalid character in
                                         the path's body (such as "|").
                                         For Example:
-                                        "6000 TV\Wednesday\"
+                                        "6000 TV\\Wednesday\"
                                         If the "/SharePath" parameter is not specified, an empty message is returned.
  6010 - Add Shared files to Playlist  | Accept a list of file names separated by the "|" characters as the new playlist.
                                         The file names are appended to the end of the playlist and a 6010 message is fired
                                         off to ackknowledge that processing has ended.
                                         The 'SharePath' value is automatically added to the path of each file.
                                         For example:
-                                        "6010 MyVideo.avi|MP3\MyAudio.mp3"
-                                        With this example and 'SharePath' specified as "/SharePath:X:\Content\",
+                                        "6010 MyVideo.avi|MP3\\MyAudio.mp3"
+                                        With this example and 'SharePath' specified as "/SharePath:X:\\Content\",
                                         Zoom Player will add the files to the playlist as:
-                                        X:\Content\MyVideo.avi
-                                        X:\Content\MP3\MyAudio.mp3
+                                        X:\\Content\\MyVideo.avi
+                                        X:\\Content\\MP3\\MyAudio.mp3
 """
 
 
@@ -718,7 +717,6 @@ import asynchat
 import socket
 import asyncore
 import threading
-from types import ClassType
 
 
 class Text:
@@ -742,15 +740,15 @@ class ZoomPlayerSession(asynchat.async_chat):
         asynchat.async_chat.__init__(self)
 
         # Set up input line terminator
-        self.set_terminator('\r\n')
+        self.set_terminator(b'\r\n')
 
         # Initialize input data buffer
-        self.buffer = ''
+        self.buffer = b''
 
         # create and connect a socket
         self.create_socket(socket.AF_INET, socket.SOCK_STREAM)
         eg.RestartAsyncore()
-        self.settimeout(1.0)
+        self.socket.settimeout(1.0)
         try:
             self.connect(address)
         except:
@@ -793,10 +791,10 @@ class ZoomPlayerSession(asynchat.async_chat):
         condition set by set_terminator.
         """
         # call the plugins handler method
-        self.plugin.ValueUpdate(self.buffer.decode('utf-8'))
+        self.plugin.ValueUpdate(self.buffer.decode('utf-8', 'replace'))
 
         # reset the buffer
-        self.buffer = ''
+        self.buffer = b''
 
 
 
@@ -842,7 +840,7 @@ class ZoomPlayer(eg.PluginBase):
         group = self.AddGroup('Navigational Commands')
         for className, descr, scancode in NV_ACTIONS:
             clsAttributes = dict(name=descr, value=scancode)
-            cls = ClassType(className, (NvAction,), clsAttributes)
+            cls = type(className, (NvAction,), clsAttributes)
             group.AddAction(cls)
 
         group = self.AddGroup('Regular Functions')
@@ -852,7 +850,7 @@ class ZoomPlayer(eg.PluginBase):
                 description=descr,
                 value=className
             )
-            cls = ClassType(className, (FnAction,), clsAttributes)
+            cls = type(className, (FnAction,), clsAttributes)
             group.AddAction(cls)
 
         group = self.AddGroup('Extended Functions')
@@ -862,7 +860,7 @@ class ZoomPlayer(eg.PluginBase):
                 description=descr,
                 value=className
             )
-            cls = ClassType(className, (ExAction,), clsAttributes)
+            cls = type(className, (ExAction,), clsAttributes)
             group.AddAction(cls)
 
         self.AddAction(self.MyCommand)
@@ -1057,13 +1055,13 @@ class ZoomPlayer(eg.PluginBase):
         self.lastMessage[header] = state
         zpEvent = self.zpEvents.get(header, None)
         if zpEvent is not None:
-            if type(zpEvent) == type({}):
+            if isinstance(zpEvent, dict):
                 eventString = zpEvent.get(state, None)
                 if eventString is not None:
                     self.TriggerEvent(eventString)
                 else:
                     self.TriggerEvent(header, [state])
-            elif type(zpEvent) == type(()):
+            elif isinstance(zpEvent, tuple):
                 suffix2 = zpEvent[1].get(state, None)
                 if suffix2 is not None:
                     self.TriggerEvent(zpEvent[0] + "." + suffix2)
@@ -1135,7 +1133,7 @@ class ZoomPlayer(eg.PluginBase):
             self.session = ZoomPlayerSession(self, (self.host, self.port))
             self.isSessionRunning = True
         try:
-            self.session.sendall(cmdstr + "\r\n")
+            self.session.socket.sendall((cmdstr + "\r\n").encode("utf-8"))
         except:
             self.isSessionRunning = False
             self.TriggerEvent('close')

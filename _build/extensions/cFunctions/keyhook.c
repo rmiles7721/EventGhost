@@ -1,13 +1,13 @@
+#define PY_SSIZE_T_CLEAN
 #include "Python.h"
-#define _WIN32_WINNT 0x501
-#include "windows.h"
+#include <windows.h>
 #include "utils.h"
 #include "hooks.h"
 #include "keyhook.h"
 
 #define ALTGR_CODE 10
 
-char* ORDERED_KEY_NAMES[256];
+const char* ORDERED_KEY_NAMES[256];
 const BYTE ORDERED_VK_CODES[256] = {
   192, 13, 14, 21, 15, 16, 17, 193, 22, 23, 0, 194, 24, 255, 195, 196, 1, 4,
   7, 25, 18, 26, 197, 27, 28, 29, 198, 30, 31, 32, 33, 34, 35, 36, 37, 38,
@@ -30,7 +30,7 @@ const BYTE ORDERED_VK_CODES[256] = {
 #define MAX_RES_STRING_CHARS 256
 
 
-PyObject* gPyKeyboardCallback;
+static PyObject* gPyKeyboardCallback = NULL;
 HHOOK gOldKeyHook = NULL;
 KEYHOOK_DATA khData;
 
@@ -129,27 +129,32 @@ BOOL BuildKeyString(char *buffer) {
 }
 
 
-BOOL CallPyCallback(char *keyString) {
-  PyObject *arglist, *pyRes;
+BOOL CallPyCallback(const char *keyString) {
+  PyObject *callback, *pyRes;
   PyGILState_STATE gil;
   BOOL res = FALSE;
 
-  if (gPyKeyboardCallback != NULL) {
-    gil = PyGILState_Ensure();
-    arglist = Py_BuildValue("(sii)", keyString, khData.numPressedKeys, khData.lastNumPressedKeys);
-    pyRes = PyObject_CallObject(gPyKeyboardCallback, arglist);
+  if (gPyKeyboardCallback == NULL || Py_IsFinalizing()) {
+    return FALSE;
+  }
+  gil = PyGILState_Ensure();
+  // Re-read under the GIL; SetKeyboardCallback might have replaced it.
+  callback = gPyKeyboardCallback;
+  if (callback != NULL) {
+    Py_INCREF(callback);
+    pyRes = PyObject_CallFunction(
+      callback, "sii", keyString,
+      (int) khData.numPressedKeys, (int) khData.lastNumPressedKeys);
     if (pyRes == NULL) {
       PyErr_Print();
     } else {
       res = (pyRes == Py_True);
-      Py_XDECREF(pyRes);
+      Py_DECREF(pyRes);
     }
-    Py_DECREF(arglist);
-    PyGILState_Release(gil);
-    return res;
-  } else {
-    return FALSE;
+    Py_DECREF(callback);
   }
+  PyGILState_Release(gil);
+  return res;
 }
 
 
@@ -199,7 +204,7 @@ LRESULT CALLBACK KeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
   isInjected = kbd->flags & LLKHF_INJECTED;
   vkCode = (BYTE) kbd->vkCode;
 
-  DBG("KeyboardProc wParam=%d, lParam=%d", wParam, lParam);
+  DBG("KeyboardProc wParam=%Iu, lParam=%Id", wParam, lParam);
   DBG("    isAltDown=%d", isAltDown);
   DBG("    isUpKey=%d", isUpKey);
   DBG("    isInjected=%d", isInjected);
@@ -364,33 +369,27 @@ void PrepareKeyNames(int universalMods) {
 
 
 PyObject * SetKeyboardCallback(PyObject *self, PyObject *args) {
+  // def SetKeyboardCallback(callback, universalMods=0) => None
   PyObject* newCallback;
-  PyObject* oldCallback;
-  int universalMods;
+  int universalMods = 0;
 
-  if (!PyArg_ParseTuple(args, "Oi", &newCallback, &universalMods)) {
-    PyErr_Print();
+  if (!PyArg_ParseTuple(args, "O|i", &newCallback, &universalMods)) {
     return NULL;
   }
-  oldCallback = gPyKeyboardCallback;
-  if (oldCallback == NULL)
-    oldCallback = Py_None;
-  Py_XDECREF(gPyKeyboardCallback);
-  Py_XINCREF(newCallback);
   if (newCallback == Py_None) {
-    gPyKeyboardCallback = NULL;
+    Py_CLEAR(gPyKeyboardCallback);
   } else {
-    gPyKeyboardCallback = newCallback;
     PrepareKeyNames(universalMods);
+    Py_INCREF(newCallback);
+    Py_XSETREF(gPyKeyboardCallback, newCallback);
   }
   Py_RETURN_NONE;
-  //return Py_BuildValue("(O)", oldCallback);
 }
 
 
 void SetKeyboardHook(HINSTANCE hMod) {
   ResetKeyboardHook();
-  gOldKeyHook = SetWindowsHookEx(
+  gOldKeyHook = SetWindowsHookExW(
     WH_KEYBOARD_LL,
     KeyboardProc,
     (HINSTANCE) hMod,
@@ -403,5 +402,8 @@ void SetKeyboardHook(HINSTANCE hMod) {
 
 
 void UnsetKeyboardHook(void) {
-  UnhookWindowsHookEx(gOldKeyHook);
+  if (gOldKeyHook != NULL) {
+    UnhookWindowsHookEx(gOldKeyHook);
+    gOldKeyHook = NULL;
+  }
 }

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -19,9 +18,10 @@
 import re
 
 # Local imports
-from Dynamic import (
+from .Dynamic import (
     byref,
     c_ubyte,
+    c_void_p,
     cast,
     create_unicode_buffer,
     DWORD,
@@ -32,7 +32,7 @@ from Dynamic import (
     TCHAR,
     WinError,
 )
-from Dynamic.SetupApi import (
+from .Dynamic.SetupApi import (
     DIGCF_PRESENT,
     GUID,
     PSP_DEVICE_INTERFACE_DETAIL_DATA,
@@ -47,7 +47,7 @@ from Dynamic.SetupApi import (
 )
 
 GUID_CLASS_COMPORT = GUID(
-    0x86e0d1e0L,
+    0x86e0d1e0,
     0x8089,
     0x11d0,
     (c_ubyte * 8)(0x9c, 0xe4, 0x08, 0x00, 0x3e, 0x30, 0x1f, 0x73)
@@ -55,7 +55,7 @@ GUID_CLASS_COMPORT = GUID(
 
 #DIGCF_PRESENT = 2
 DIGCF_DEVICEINTERFACE = 16
-INVALID_HANDLE_VALUE = 0
+INVALID_HANDLE_VALUE = c_void_p(-1).value  # HDEVINFO is a pointer
 ERROR_INSUFFICIENT_BUFFER = 122
 SPDRP_HARDWAREID = 1
 SPDRP_FRIENDLYNAME = 12
@@ -73,7 +73,7 @@ def GetComPorts(availableOnly=True):
     if availableOnly:
         flags |= DIGCF_PRESENT
     hdi = SetupDiGetClassDevs(byref(GUID_CLASS_COMPORT), None, 0, flags)
-    if hdi == INVALID_HANDLE_VALUE:
+    if hdi is None or hdi == INVALID_HANDLE_VALUE:
         raise WinError()
     dwRequiredSize = DWORD()
     dwIndex = 0
@@ -156,7 +156,8 @@ def GetComPorts(availableOnly=True):
             if err != ERROR_INSUFFICIENT_BUFFER:
                 raise WinError(err)
         szFriendlyName = stringBuffer.value
-        portName = re.search(r"\((.*)\)", szFriendlyName).group(1)
+        match = re.search(r"\((COM\d+|[^()]*)\)\s*$", szFriendlyName)
+        portName = match.group(1) if match else szFriendlyName
         result.append((portName, szFriendlyName, szHardwareID))
         dwIndex += 1
 
@@ -165,4 +166,4 @@ def GetComPorts(availableOnly=True):
 
 if __name__ == '__main__':
     for port, desc, hwid in GetComPorts():
-        print "%s: %s" % (port, desc)
+        print(f"{port}: {desc}")

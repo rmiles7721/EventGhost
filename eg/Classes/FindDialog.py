@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,8 +16,6 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import wx
-import string
-from types import StringTypes
 
 # Local imports
 import eg
@@ -121,7 +118,7 @@ class FindDialog(wx.Dialog):
             convertFunc = lambda s: s
             key = originalSearchValue
         else:
-            convertFunc = string.lower
+            convertFunc = str.lower
             key = originalSearchValue.lower()
 
         if self.directionRb.GetSelection():
@@ -164,13 +161,9 @@ class FindDialog(wx.Dialog):
                 return
             if searchParameters and isinstance(item, ActionItem):
                 for arg in item.GetArguments():
-                    if type(arg) in StringTypes:
+                    if isinstance(arg, str):
                         text = convertFunc(arg)
-                        try:
-                            pos = text.find(key)
-                        except UnicodeDecodeError:
-                            # silently ignore unicode errors for byte strings
-                            pos = -1
+                        pos = text.find(key)
                         if pos != -1 and matchFunc(text, pos):
                             item.Select()
                             return

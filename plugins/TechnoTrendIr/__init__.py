@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -40,12 +39,13 @@ eg.RegisterPlugin(
 )
 
 import os
-from threading import Lock, Timer, Thread
-from time import clock, sleep
+from threading import Lock
+from time import perf_counter as clock
 from functools import partial
 
 from eg.WinApi.Dynamic import (
-    cdll, DWORD, POINTER, ULONG, HANDLE, BYTE, c_void_p, c_int, CFUNCTYPE, CDLL
+    DWORD, POINTER, ULONG, HANDLE, BYTE, c_void_p, c_int, CFUNCTYPE, CDLL,
+    sizeof,
 )
 
 USBIR_MODE_DIV = 2
@@ -67,6 +67,11 @@ IRCALLBACKFUNC = CFUNCTYPE(
 )
 
 
+def _IsInvalidHandle(handle):
+    # HANDLE (c_void_p) results come back as unsigned ints or None
+    return handle is None or handle in (-1, 2 ** (8 * sizeof(HANDLE)) - 1)
+
+
 class TTIR(eg.IrDecoderPlugin):
 
     def __init__(self):
@@ -81,10 +86,16 @@ class TTIR(eg.IrDecoderPlugin):
         self.dll = None
         self.hOpen = None
         pluginDir = os.path.abspath(os.path.dirname(__file__))
+        # NOTE: the vendor TTUSBIR.dll is 32-bit only; a 64-bit build is
+        # needed to use this plugin with 64-bit EventGhost.
         dll = CDLL(os.path.join(pluginDir, "TTUSBIR.dll"))
+        dll.irOpen.restype = HANDLE
+        dll.irOpen.argtypes = [c_int, c_int, IRCALLBACKFUNC, c_void_p]
+        dll.irClose.argtypes = [HANDLE]
+        dll.irSetPowerLED.argtypes = [HANDLE, c_int]
         self.cCallback = IRCALLBACKFUNC(self.IrCallback)
-        self.hOpen = dll.irOpen(0, USBIR_MODE_DIV, self.cCallback, 0)
-        if self.hOpen == -1:
+        self.hOpen = dll.irOpen(0, USBIR_MODE_DIV, self.cCallback, None)
+        if _IsInvalidHandle(self.hOpen):
             raise self.Exceptions.DeviceNotFound
 #        self.irGetUniqueCode = dll.ir_GetUniqueCode
 #        self.irGetUniqueCode.restype  = DWORD
@@ -106,9 +117,9 @@ class TTIR(eg.IrDecoderPlugin):
 
     def OnComputerResume(self, dummySuspendType):
         self.hOpen = self.dll.irOpen(
-            0, USBIR_MODE_DIV, self.cCallback, 0
+            0, USBIR_MODE_DIV, self.cCallback, None
         )
-        if self.hOpen == -1:
+        if _IsInvalidHandle(self.hOpen):
             raise self.Exceptions.DeviceNotFound
 
 
@@ -131,7 +142,7 @@ class TTIR(eg.IrDecoderPlugin):
             self.dataLock.acquire()
             #print "---", length / 4, clock() - self.lastTime
             append = self.data.append
-            for i in xrange(self.startByte, min(length/4, 500)):
+            for i in range(self.startByte, min(length // 4, 500)):
                 value = buf[i] & 0x00ffffff
                 append(value)
                 if value > 12000:

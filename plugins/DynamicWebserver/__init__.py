@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 # plugins/DynamicWebserver/__init__.py
 #
 # This file is a plugin for EventGhost.
@@ -25,7 +24,7 @@ eg.RegisterPlugin(
     ),
     version = "1.0.503",
     guid = "{2FC713FF-0093-4271-A520-F0F6BB05A0E8}",
-    description = u'''<rst>Implements a small webserver,
+    description = '''<rst>Implements a small webserver,
 that you can use to generate events through HTML-pages.
 
 ========================
@@ -56,35 +55,34 @@ Use the Webserver plugin instead.
 )
 
 
-import BaseHTTPServer
-import SimpleHTTPServer
+import http.server
 import os
 import posixpath
-import urllib
+import urllib.parse
 import threading
-import httplib
+import http.client
 import mimetypes
 import base64
 import re
 
 
 
-class MyServer(BaseHTTPServer.HTTPServer):
+class MyServer(http.server.HTTPServer):
     pass
     #def handle_error(self, request, client_address):
     #    eg.PrintError("HTTP Error")
 
 
 
-class MyHTTPRequestHandler(SimpleHTTPServer.SimpleHTTPRequestHandler):
+class MyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
 
     def webvars(self, match ):
         try:
-            value=getattr(eg.globals,match.group()[13:-2])
-            return value
-        except:
-            return ""
+            value = getattr(eg.globals, match.group()[13:-2].decode("latin-1"))
+            return str(value).encode("utf-8")
+        except Exception:
+            return b""
 
     def do_GET(self):
         """Serve a GET request."""
@@ -96,7 +94,7 @@ class MyHTTPRequestHandler(SimpleHTTPServer.SimpleHTTPRequestHandler):
             if authHeader is not None:
                 (authType, authData) = authHeader.split(' ', 2)
                 if authType.lower() == 'basic':
-                    if base64.decodestring(authData) == self.server.authString:
+                    if base64.b64decode(authData).decode("utf-8", "replace") == self.server.authString:
                         authenticated= True
             if not authenticated:
                 self.send_response(401)
@@ -116,7 +114,7 @@ class MyHTTPRequestHandler(SimpleHTTPServer.SimpleHTTPRequestHandler):
             if not f:
                 return
             tempwpage=f.read()
-            tempwpage=re.sub('{{eg.globals..*?}}', self.webvars, tempwpage)
+            tempwpage=re.sub(rb'{{eg.globals..*?}}', self.webvars, tempwpage)
             self.wfile.write(tempwpage)
             # self.copyfile(f, self.wfile)
             f.close()
@@ -124,7 +122,7 @@ class MyHTTPRequestHandler(SimpleHTTPServer.SimpleHTTPRequestHandler):
             if len(p) < 2:
                 return
             a = p[1].split('&')
-            event = urllib.unquote_plus(a[0]).decode("latin1")
+            event = urllib.parse.unquote_plus(a[0])
             withoutRelease = False
             payload = None
             if len(a) > 1:
@@ -136,7 +134,7 @@ class MyHTTPRequestHandler(SimpleHTTPServer.SimpleHTTPRequestHandler):
                     payload = []
                     for i in range(startPos, len(a)):
                         payload.append(
-                            urllib.unquote_plus(a[i]).decode("latin1")
+                            urllib.parse.unquote_plus(a[i])
                         )
             if event.strip() == "ButtonReleased":
                 self.EndLastEvent()
@@ -144,16 +142,14 @@ class MyHTTPRequestHandler(SimpleHTTPServer.SimpleHTTPRequestHandler):
                 self.TriggerEnduringEvent(event, payload)
             else:
                 self.TriggerEvent(event, payload)
-        except Exception, ex:
+        except Exception as ex:
             eg.PrintError("Webserver socket error", self.path)
             eg.PrintError(Exception, ex)
             if f is not None:
                 f.close()
-            if ex.args[0] == 10053: # Software caused connection abort
-                pass
-            elif ex.args[0] == 10054: # Connection reset by peer
-                pass
-            else:
+            if not isinstance(
+                ex, (ConnectionAbortedError, ConnectionResetError)
+            ):
                 raise
 
     def log_message(self, format, *args):
@@ -183,13 +179,9 @@ class MyHTTPRequestHandler(SimpleHTTPServer.SimpleHTTPRequestHandler):
             else:
                 return self.list_directory(path)
         ctype = self.guess_type(path)
-        if ctype.startswith('text/'):
-            mode = 'r'
-        else:
-            mode = 'rb'
         try:
-            f = open(path, mode)
-        except IOError:
+            f = open(path, 'rb')
+        except OSError:
             self.send_error(404, "File not found")
             return None
         self.send_response(200)
@@ -211,9 +203,9 @@ class MyHTTPRequestHandler(SimpleHTTPServer.SimpleHTTPRequestHandler):
         # stolen from SimpleHTTPServer.SimpleHTTPRequestHandler
         # but changed to handle files from a defined basepath instead
         # of os.getcwd()
-        path = posixpath.normpath(urllib.unquote(path))
+        path = posixpath.normpath(urllib.parse.unquote(path))
         words = path.split('/')
-        words = filter(None, words)
+        words = [_f for _f in words if _f]
         path = self.server.basepath
         for word in words:
             drive, word = os.path.splitdrive(word)
@@ -277,7 +269,7 @@ class DynamicWebserver(eg.PluginClass):
     def __stop__(self):
         if self.running:
             self.abort = True
-            conn = httplib.HTTPConnection("localhost:%d" % self.port)
+            conn = http.client.HTTPConnection("localhost:%d" % self.port)
             conn.request("QUIT", "/")
             conn.getresponse()
             self.httpd_thread = None
@@ -334,7 +326,7 @@ class DynamicWebserver(eg.PluginClass):
         eg.EqualizeWidths(labels)
 
         ACV = wx.ALIGN_CENTER_VERTICAL
-        sizer = wx.FlexGridSizer(3, 2, 5, 5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         sizer.Add(labels[0], 0, ACV)
         sizer.Add(portCtrl)
         sizer.Add(labels[1], 0, ACV)
@@ -346,7 +338,7 @@ class DynamicWebserver(eg.PluginClass):
         staticBoxSizer.Add(sizer, 0, wx.LEFT|wx.RIGHT|wx.BOTTOM, 5)
         panel.sizer.Add(staticBoxSizer, 0, wx.EXPAND)
 
-        sizer = wx.FlexGridSizer(3, 2, 5, 5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         sizer.Add(labels[3], 0, ACV)
         sizer.Add(authRealmCtrl)
         sizer.Add(labels[4], 0, ACV)

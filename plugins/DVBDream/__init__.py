@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # Plugins/DVBDream/__init__.py
 #
@@ -96,7 +95,7 @@ ACTIONS = (
 from eg.WinApi import SendMessageTimeout
 
 MyWindowMatcher = eg.WindowMatcher(
-    u'dvbdream.exe', None, u'Tfmain', None, None, None, True, 0.0, 0
+    'dvbdream.exe', None, 'Tfmain', None, None, None, True, 0.0, 0
 )
 
 class MyActionTemplate(eg.ActionClass):

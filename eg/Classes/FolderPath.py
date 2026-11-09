@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -85,8 +84,8 @@ BUFFER = create_unicode_buffer(MAX_PATH)
 GetTempPathW(MAX_PATH, BUFFER)
 temporaryFiles = BUFFER.value[:-1]
 
-class FolderPath(object):
-    __ALL__ = CSIDL.keys() + ["TemporaryFiles"]
+class FolderPath:
+    __ALL__ = list(CSIDL.keys()) + ["TemporaryFiles"]
     TemporaryFiles = temporaryFiles
     __repr__ = object.__repr__
 
@@ -146,7 +145,10 @@ class FolderPath(object):
         return eg.Cli.PythonPaths.sitePackagesDir
 
     def __getattr__(self, name):
-        csidl = CSIDL[name]
+        try:
+            csidl = CSIDL[name]
+        except KeyError:
+            raise AttributeError(name) from None
         SHGetFolderPathW(
             0,
             csidl | CSIDL_FLAG_DONT_VERIFY,

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -19,8 +18,8 @@
 from collections import deque
 from functools import partial
 from sys import exc_info, _getframe
-from threading import currentThread, Event, Thread
-from time import clock
+from threading import current_thread as currentThread, Event, Thread
+from time import perf_counter as clock
 from traceback import extract_stack, format_list
 
 # Local imports
@@ -32,7 +31,7 @@ from eg.WinApi.Dynamic import (
     WM_QUIT
 )
 
-class ThreadWorker(object):
+class ThreadWorker:
     """
     General purpose message pumping thread, that is used in many places.
     """
@@ -127,12 +126,12 @@ class ThreadWorker(object):
             self.__queue.append(action)
             SetEvent(self.__wakeEvent)
             action.processed.wait(timeout)
-            if timeout is not None and not action.processed.isSet():
+            if timeout is not None and not action.processed.is_set():
                 eg.PrintStack()
                 raise Exception("Timeout while calling %s" % func.__name__)
             if action.exceptionInfo is not None:
-                excType, excValue, excTraceback = action.exceptionInfo
-                raise excType, excValue, excTraceback
+                excValue = action.exceptionInfo[1]
+                raise excValue.with_traceback(action.exceptionInfo[2])
             return action.returnValue
         return Wrapper
 
@@ -187,7 +186,7 @@ class ThreadWorker(object):
         self.Call(StopCall)
         if timeout > 0.0:
             self.__thread.join(timeout)
-            return self.__thread.isAlive()
+            return self.__thread.is_alive()
 
     def Wait(self, timeout):
         endTime = clock() + timeout
@@ -291,7 +290,7 @@ class ThreadWorker(object):
             DispatchMessage(byref(msg))
 
 
-class ThreadWorkerAction(object):
+class ThreadWorkerAction:
     """
     Represents an item that will be put on the ThreadWorker queue to be
     executed there.

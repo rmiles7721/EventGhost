@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,13 +16,12 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 from os.path import join
-from types import ClassType
 
 # Local imports
 import eg
 from eg.Utils import SetDefault
 
-class ActionGroup(object):
+class ActionGroup:
     __slots__ = [
         "plugin", "name", "description", "icon", "items", "expanded",
     ]
@@ -53,7 +51,7 @@ class ActionGroup(object):
         if not issubclass(actionCls, eg.ActionBase):
             raise Exception("Actions must be subclasses of eg.ActionBase")
         if clsName is not None:
-            actionCls = ClassType(
+            actionCls = type(actionCls)(
                 clsName,
                 (actionCls, ),
                 dict(name=name, description=description, value=value),
@@ -76,7 +74,7 @@ class ActionGroup(object):
             icon = eg.Icons.ActionSubIcon(icon)
 
         text = self.Translate(plugin, actionCls, actionClsName)
-        actionCls = ClassType(
+        actionCls = type(actionCls)(
             actionClsName,
             (actionCls, ),
             dict(
@@ -140,14 +138,14 @@ class ActionGroup(object):
         plugin = self.plugin
         if identifier is not None:
             description = name if description is None else description
-            defaultText = ClassType(
+            defaultText = type(
                 identifier,
                 (),
                 {"name": name, "description": description}
             )
             translatedText = getattr(plugin.text, identifier, None)
             if translatedText is None:
-                translatedText = ClassType(identifier, (), {})
+                translatedText = type(identifier, (), {})
                 setattr(plugin.text, identifier, translatedText)
             SetDefault(translatedText, defaultText)
             name = translatedText.name
@@ -159,10 +157,10 @@ class ActionGroup(object):
     def Translate(self, plugin, actionCls, actionClsName):
         defaultText = actionCls.text
         if defaultText is None:
-            defaultText = ClassType(actionClsName, (), {})
+            defaultText = type(actionClsName, (), {})
         translatedText = getattr(plugin.text, actionClsName, None)
         if translatedText is None:
-            translatedText = ClassType(actionClsName, (), {})
+            translatedText = type(actionClsName, (), {})
             setattr(plugin.text, actionClsName, translatedText)
         SetDefault(translatedText, defaultText)
         if not hasattr(translatedText, "name"):
@@ -176,7 +174,7 @@ class ActionGroup(object):
         return translatedText
 
 
-class ActionInfo(object):
+class ActionInfo:
     __slots__ = ["icon"]
 
     def __init__(self, icon):

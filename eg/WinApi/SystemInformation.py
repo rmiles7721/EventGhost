@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,8 +15,8 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-from ctypes import byref, sizeof, Structure, windll
-from ctypes.wintypes import BYTE, DWORD, LPVOID, POINTER, WCHAR, WORD
+from ctypes import byref, c_size_t, sizeof, Structure, windll
+from ctypes.wintypes import BYTE, DWORD, LPVOID, WCHAR, WORD
 
 VER_NT_WORKSTATION = 1
 VER_SUITE_ENTERPRISE = 0x0002
@@ -111,7 +110,7 @@ class SYSTEM_INFO(Structure):
         ('dwPageSize', DWORD),
         ('lpMinimumApplicationAddress', LPVOID),
         ('lpMaximumApplicationAddress', LPVOID),
-        ('dwActiveProcessorMask', POINTER(DWORD)),
+        ('dwActiveProcessorMask', c_size_t),  # DWORD_PTR
         ('dwNumberOfProcessors', DWORD),
         ('dwProcessorType', DWORD),
         ('dwAllocationGranularity', DWORD),
@@ -200,6 +199,17 @@ def GetWindowsVersionString():
             )]
         except KeyError:
             os_type = "Unknown OS %d.%d" % (major_version, minor_version)
+        if (major_version, minor_version) == (10, 0):
+            build = osvi.dwBuildNumber
+            if osvi.wProductType == VER_NT_WORKSTATION:
+                if build >= 22000:
+                    os_type = "11"
+            elif build >= 26100:
+                os_type = "Server 2025"
+            elif build >= 20348:
+                os_type = "Server 2022"
+            elif build >= 17763:
+                os_type = "Server 2019"
         dwType = DWORD()
         windll.kernel32.GetProductInfo(
             major_version, minor_version, 0, 0, byref(dwType)
@@ -224,4 +234,4 @@ def GetWindowsVersionString():
     return "Microsoft Windows " + name
 
 if __name__ == "__main__":
-    print GetWindowsVersionString()
+    print(GetWindowsVersionString())

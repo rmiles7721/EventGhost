@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -21,7 +20,8 @@ import wx
 from threading import Thread
 from wx.html import HtmlWindow as wxHtmlWindow
 from wx.html import (
-    EVT_HTML_LINK_CLICKED, HTML_OPEN, HTML_URL_IMAGE, HW_DEFAULT_STYLE
+    EVT_HTML_LINK_CLICKED, HTML_OPEN, HTML_REDIRECT, HTML_URL_IMAGE,
+    HW_DEFAULT_STYLE
 )
 
 # Local imports
@@ -80,9 +80,9 @@ class HtmlWindow(wxHtmlWindow):
             (self.basePath is not None) and
             not url.startswith(self.basePath)
         ):
-            return self.basePath + "/" + url
+            return HTML_REDIRECT, self.basePath + "/" + url
         else:
-            return HTML_OPEN
+            return HTML_OPEN, url
 
     def SetBasePath(self, basePath):
         self.basePath = basePath
@@ -94,7 +94,7 @@ class HtmlWindow(wxHtmlWindow):
             html = DecodeReST(html[5:])
         wxHtmlWindow.SetPage(
             self,
-            '<html><body bgcolor="%s" text="%s">%s</body></html>' % (
+            '<html><body bgcolor="{}" text="{}">{}</body></html>'.format(
                 self.GetBackgroundColour().GetAsString(wx.C2S_HTML_SYNTAX),
                 self.GetForegroundColour().GetAsString(wx.C2S_HTML_SYNTAX),
                 html

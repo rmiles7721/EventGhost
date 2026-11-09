@@ -28,7 +28,7 @@ HINSTANCE gInst = NULL;
 #pragma data_seg()
 #pragma comment(linker, "/SECTION:.shared,RWS")
 
-#define DBG OutputDebugString
+#define DBG OutputDebugStringA
 
 //
 // DLL main function
@@ -74,7 +74,7 @@ LRESULT CALLBACK KeyboardProc(INT nCode, WPARAM wParam, LPARAM lParam)
 	cds.lpData = &data;
 
 	// ask the controlling program if the hook should be passed
-    BOOL bRes = SendMessage(gHwnd, WM_COPYDATA, 0, (LPARAM)(VOID*)&cds);  
+    LRESULT bRes = SendMessageW(gHwnd, WM_COPYDATA, 0, (LPARAM)(VOID*)&cds);  
 
     if(!bRes) 
         // pass hook to next handler
@@ -92,7 +92,7 @@ BOOL Start(HWND hWnd)
 {
     // remember the windows and hook handle for further instances
     gHwnd = hWnd;
-    gHook = SetWindowsHookEx(WH_KEYBOARD, KeyboardProc, gInst, 0);
+    gHook = SetWindowsHookExW(WH_KEYBOARD, KeyboardProc, gInst, 0);
     return (gHook != NULL);
 }
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -76,15 +75,17 @@ def ImportAll():
     Traverse(eg.corePluginDir, "eg.CorePluginModule")
 
 def Init():
-    import WinApi.pywin32_patches # NOQA
-    import WinApi.wx_patches # NOQA
-    import WinApi.GenPaths  # NOQA
+    from .WinApi import pywin32_patches # NOQA
+    from .WinApi import wx_patches # NOQA
+    from .WinApi import GenPaths  # NOQA
 
 
 def InitGui():
-    import __builtin__
-    __builtin__.raw_input = RawInput
-    __builtin__.input = Input
+    import builtins
+    # Python 3's input() returns a string (like Python 2's raw_input()).
+    # raw_input is kept for old user scripts.
+    builtins.raw_input = RawInput
+    builtins.input = RawInput
 
     eg.scheduler.start()
     eg.messageReceiver.Start()
@@ -133,12 +134,12 @@ def InitGui():
 
     eg.Print(eg.text.MainFrame.Logger.welcomeText)
 
-    import LoopbackSocket
+    from . import LoopbackSocket
     eg.socketSever = LoopbackSocket.Start()
 
 def InitPathsAndBuiltins():
     import cFunctions
-    import __builtin__
+    import builtins
 
     eg.folderPath = eg.FolderPath()
     eg.mainDir = eg.folderPath.mainDir
@@ -167,7 +168,7 @@ def InitPathsAndBuiltins():
         else:
             chdir(eg.mainDir)
 
-    __builtin__.wx = wx
+    builtins.wx = wx
 
     corePluginPackage = ModuleType("eg.CorePluginModule")
     corePluginPackage.__path__ = [eg.corePluginDir]
@@ -194,10 +195,6 @@ def InitPil():
     import PIL.GifImagePlugin
     PIL.Image._initialized = 2
 
-# replace builtin input() with a small dialog
-def Input(prompt=None):
-    return eval(eg.SimpleInputDialog.RawInput(prompt))
-
-# replace builtin raw_input() with a small dialog
+# replace builtin input() (and the legacy raw_input()) with a small dialog
 def RawInput(prompt=None):
     return eg.SimpleInputDialog.RawInput(prompt)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,7 +16,7 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import wx
-from time import clock
+from time import perf_counter as clock
 
 # Local imports
 import eg
@@ -47,12 +46,14 @@ class DropSource(wx.DropSource):
         wx.DropSource.__init__(self, win)
         # create our own data format and use it in a
         # custom data object
-        customData = wx.CustomDataObject("DragItem")
-        customData.SetData(text)
+        if isinstance(text, bytes):
+            text = text.decode("utf-8")
+        customData = wx.CustomDataObject(wx.DataFormat("DragItem"))
+        customData.SetData(text.encode("utf-8"))
 
         # Now make a data object for the text and also a composite
         # data object holding both of the others.
-        textData = wx.TextDataObject(text.decode("UTF-8"))
+        textData = wx.TextDataObject(text)
 
         data = wx.DataObjectComposite()
         data.Add(textData)
@@ -67,20 +68,20 @@ class DropSource(wx.DropSource):
         self.SetData(data)
 
 
-class DropTarget(wx.PyDropTarget):
+class DropTarget(wx.DropTarget):
     """
     This class represents a target for a drag and drop operation of the
     TreeCtrl.
     """
     @eg.AssertInMainThread
     def __init__(self, treeCtrl):
-        wx.PyDropTarget.__init__(self)
+        wx.DropTarget.__init__(self)
         self.treeCtrl = treeCtrl
         self.srcNode = eg.EventItem
         # specify the type of data we will accept
         textData = wx.TextDataObject()
-        self.customData = wx.CustomDataObject(wx.CustomDataFormat("DragItem"))
-        self.customData.SetData("")
+        self.customData = wx.CustomDataObject(wx.DataFormat("DragItem"))
+        self.customData.SetData(b"")
         compositeData = wx.DataObjectComposite()
         compositeData.Add(textData)
         compositeData.Add(self.customData)
@@ -90,7 +91,7 @@ class DropTarget(wx.PyDropTarget):
         self.whereToDrop = None
         self.lastDropTime = clock()
         self.lastTargetItemId = None
-        timerId = wx.NewId()
+        timerId = wx.NewIdRef()
         self.autoScrollTimer = wx.Timer(self.treeCtrl, timerId)
         self.treeCtrl.Bind(wx.EVT_TIMER, self.OnDragTimerEvent, id=timerId)
 
@@ -115,8 +116,8 @@ class DropTarget(wx.PyDropTarget):
                 if self.lastHighlighted is not None:
                     tree.SetItemDropHighlight(self.lastHighlighted, False)
                 if self.customData.GetDataSize() > 0:
-                    label = self.customData.GetData()
-                    self.customData.SetData("")
+                    label = bytes(self.customData.GetData()).decode("utf-8")
+                    self.customData.SetData(b"")
                     parent, pos = self.whereToDrop
                     eg.UndoHandler.NewEvent(tree.document).Do(
                         parent,
@@ -146,7 +147,7 @@ class DropTarget(wx.PyDropTarget):
         if not (flags & HITTEST_FLAG):
             return wx.DragNone
 
-        dstNode = tree.GetPyData(dstItemId)
+        dstNode = tree.GetItemData(dstItemId)
         srcNode = self.srcNode
 
         # check if dstNode would get a parent of the srcNode
@@ -237,7 +238,7 @@ class DropTarget(wx.PyDropTarget):
         """
         parent = dstNode.parent
         pos = parent.GetChildIndex(dstNode)
-        for i in xrange(pos + 1, len(parent.childs)):
+        for i in range(pos + 1, len(parent.childs)):
             child = parent.childs[i]
             if child.DropTest(self.srcNode) == HINT_MOVE_AFTER:
                 dstItemId = tree.visibleNodes[child]
@@ -252,7 +253,7 @@ class DropTarget(wx.PyDropTarget):
         """
         parent = dstNode.parent
         pos = parent.GetChildIndex(dstNode)
-        for i in xrange(pos - 1, -1, -1):
+        for i in range(pos - 1, -1, -1):
             child = parent.childs[i]
             if child.DropTest(self.srcNode) == HINT_MOVE_BEFORE:
                 dstItemId = tree.visibleNodes[child]
@@ -268,7 +269,7 @@ class DropTarget(wx.PyDropTarget):
         tree.SetItemDropHighlight(dstItemId, True)
         self.lastHighlighted = dstItemId
         whereToDrop = (dstNode, 0)
-        for i in xrange(len(dstNode.childs) - 1, -1, -1):
+        for i in range(len(dstNode.childs) - 1, -1, -1):
             child = dstNode.childs[i]
             if child.DropTest(self.srcNode) & HINT_MOVE_AFTER:
                 tree.SetInsertMark(tree.visibleNodes.get(child, 0), 1)
@@ -279,7 +280,7 @@ class DropTarget(wx.PyDropTarget):
         return whereToDrop
 
 
-class EditControlProxy(object):
+class EditControlProxy:
     def __init__(self, parent):
         self.parent = parent
         self.realControl = None
@@ -375,7 +376,8 @@ class TreeCtrl(wx.TreeCtrl):
 
     @eg.AssertInMainThread
     def ClearInsertMark(self):
-        SendMessageTimeout(self.hwnd, 4378, 0, long(0), 1, 100, None)
+        # TVM_SETINSERTMARK = 4378
+        SendMessageTimeout(self.hwnd, 4378, 0, 0, 1, 100, None)
         self.insertionMark = None
 
     @eg.AssertInMainThread
@@ -428,7 +430,7 @@ class TreeCtrl(wx.TreeCtrl):
             node.GetLabel(),
             node.imageIndex,
             -1,
-            wx.TreeItemData(node)
+            node
         )
         self.visibleNodes[node] = itemId
         self.SetItemHasChildren(itemId, True)
@@ -442,7 +444,7 @@ class TreeCtrl(wx.TreeCtrl):
             node.GetLabel(),
             node.imageIndex,
             -1,
-            wx.TreeItemData(node)
+            node
         )
         node.SetAttributes(self, itemId)
         self.visibleNodes[node] = itemId
@@ -457,13 +459,13 @@ class TreeCtrl(wx.TreeCtrl):
         if pos == -1 or pos >= len(parentNode.childs):
             return self.CreateTreeItem(node, parentId)
         else:
-            itemId = self.InsertItemBefore(
+            itemId = self.InsertItem(
                 parentId,
                 pos,
                 node.GetLabel(),
                 node.imageIndex,
                 -1,
-                wx.TreeItemData(node)
+                node
             )
             node.SetAttributes(self, itemId)
             self.visibleNodes[node] = itemId
@@ -503,7 +505,7 @@ class TreeCtrl(wx.TreeCtrl):
                 if not self.IsExpanded(child):
                     self.Expand(child)
                 _expand(child)
-                child, cookie = self.GetNextChild(child, cookie)
+                child, cookie = self.GetNextChild(item, cookie)
 
         if not self.IsExpanded(item_id):
             self.Expand(item_id)
@@ -545,7 +547,7 @@ class TreeCtrl(wx.TreeCtrl):
         itemId = self.GetFirstVisibleItem()
         if not itemId.IsOk():
             return None
-        return self.GetPyData(itemId)
+        return self.GetItemData(itemId)
 
     @eg.AssertInMainThread
     def GetSelectedNode(self):
@@ -555,12 +557,12 @@ class TreeCtrl(wx.TreeCtrl):
         itemId = self.GetSelection()
         if not itemId.IsOk():
             return None
-        return self.GetPyData(itemId)
+        return self.GetItemData(itemId)
 
     @eg.AssertInMainThread
     def SetInsertMark(self, treeItem, after):
         if treeItem:
-            lParam = long(treeItem.m_pItem)
+            lParam = int(treeItem.GetID())
             if self.insertionMark == (lParam, after):
                 return
             # TVM_SETINSERTMARK = 4378
@@ -574,7 +576,7 @@ class TreeCtrl(wx.TreeCtrl):
         childId, cookie = self.GetFirstChild(itemId)
         while childId.IsOk():
             self.TraverseDelete(childId)
-            node = self.GetPyData(childId)
+            node = self.GetItemData(childId)
             del self.visibleNodes[node]
             childId, cookie = self.GetNextChild(childId, cookie)
 
@@ -589,7 +591,7 @@ class TreeCtrl(wx.TreeCtrl):
         Handles wx.EVT_TREE_BEGIN_DRAG
         """
         srcItemId = event.GetItem()
-        srcNode = self.GetPyData(srcItemId)
+        srcNode = self.GetItemData(srcItemId)
         if not srcNode.isMoveable:
             return
         self.SelectItem(srcItemId)
@@ -615,7 +617,7 @@ class TreeCtrl(wx.TreeCtrl):
         """
         Handles wx.EVT_TREE_BEGIN_LABEL_EDIT
         """
-        node = self.GetPyData(event.GetItem())
+        node = self.GetItemData(event.GetItem())
         if not node.isRenameable or self.FindFocus() is not self:
             event.Veto()
             return
@@ -634,7 +636,7 @@ class TreeCtrl(wx.TreeCtrl):
         self.editLabelId = None
         eg.Notify("FocusChange", self)
         itemId = event.GetItem()
-        node = self.GetPyData(itemId)
+        node = self.GetItemData(itemId)
         newLabel = event.GetLabel()
         if not event.IsEditCancelled() and node.GetLabel() != newLabel:
             eg.UndoHandler.Rename(self.document).Do(node, newLabel)
@@ -656,7 +658,7 @@ class TreeCtrl(wx.TreeCtrl):
         """
         itemId = event.GetItem()
         if itemId.IsOk():
-            node = self.GetPyData(itemId)
+            node = self.GetItemData(itemId)
             if node.isConfigurable:
                 wx.CallAfter(self.document.OnCmdConfigure, node)
         event.Skip()
@@ -677,7 +679,7 @@ class TreeCtrl(wx.TreeCtrl):
         self.Bind(wx.EVT_TREE_ITEM_COLLAPSING, self.OnItemCollapsingEvent)
         self.DeleteChildren(itemId)
         self.SetItemHasChildren(itemId)
-        node = self.GetPyData(itemId)
+        node = self.GetItemData(itemId)
         self.expandedNodes.discard(node)
 
     @eg.AssertInMainThread
@@ -688,7 +690,7 @@ class TreeCtrl(wx.TreeCtrl):
         itemId = event.GetItem()
         self.ClearInsertMark()
         if not self.IsExpanded(itemId):
-            node = self.GetPyData(itemId)
+            node = self.GetItemData(itemId)
             self.expandedNodes.add(node)
             for subNode in node.childs:
                 self.CreateTreeItem(subNode, itemId)
@@ -721,7 +723,7 @@ class TreeCtrl(wx.TreeCtrl):
         """
         itemId = self.HitTest(event.GetPosition())[0]
         if itemId.IsOk():
-            node = self.GetPyData(itemId)
+            node = self.GetItemData(itemId)
             if node.isConfigurable:
                 while wx.GetMouseState().LeftIsDown():
                     wx.GetApp().Yield()
@@ -741,7 +743,7 @@ class TreeCtrl(wx.TreeCtrl):
         """
         Handles wx.EVT_TREE_SEL_CHANGED
         """
-        node = self.GetPyData(event.GetItem())
+        node = self.GetItemData(event.GetItem())
         self.document.selection = node
         eg.Notify("SelectionChange", node)
         event.Skip()
@@ -777,10 +779,11 @@ class TreeCtrl(wx.TreeCtrl):
 
     @eg.AssertInMainThread
     @eg.LogIt
-    def OnNodeAdded(self, (node, pos)):
+    def OnNodeAdded(self, nodeAndPos):
         """
         Handles eg.Notify("NodeAdded")
         """
+        node, pos = nodeAndPos
         parentNode = node.parent
         if parentNode in self.visibleNodes:
             parentId = self.visibleNodes[parentNode]
@@ -817,10 +820,11 @@ class TreeCtrl(wx.TreeCtrl):
 
     @eg.AssertInMainThread
     @eg.LogIt
-    def OnNodeDeleted(self, (node, parent)):
+    def OnNodeDeleted(self, nodeAndParent):
         """
         Handles eg.Notify("NodeDeleted")
         """
+        node, parent = nodeAndParent
         if parent in self.visibleNodes:
             if node in self.visibleNodes:
                 itemId = self.visibleNodes.pop(node)
@@ -849,8 +853,8 @@ class TreeCtrl(wx.TreeCtrl):
                     childNode not in self.visibleNodes and
                     parent not in self.expandedNodes
                 ):
-                        self.Expand(self.visibleNodes[parent])
+                    self.Expand(self.visibleNodes[parent])
                 parent = childNode
-            if parent not in self. expandedNodes:
+            if parent not in self.expandedNodes:
                 self.Expand(self.visibleNodes[parent])
         self.SelectItem(self.visibleNodes[node])

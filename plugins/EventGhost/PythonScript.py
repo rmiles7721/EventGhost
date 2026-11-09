@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -85,12 +84,11 @@ class PythonScript(eg.ActionBase):
             tbType, tbValue, tbTraceback = sys.exc_info()
             for entry in traceback.extract_tb(tbTraceback)[1:]:
                 filename, linenum, funcname, source = entry
-                filename = filename.decode('mbcs')
                 try:
                     filenum = int(filename)
-                except:
+                except ValueError:
                     filenum = None
-                if source is None and filenum is not None:
+                if filenum is not None and filenum in self.scriptDict:
                     treeItem.PrintError(
                         '  Python script "%s", line %d, in %s' % (
                             filename, linenum, funcname
@@ -120,8 +118,8 @@ class PythonScript(eg.ActionBase):
         while panel.Affirmed():
             panel.SetResult(editCtrl.GetValue())
         if not panel.dialog.IsMaximized():
-            Config.size = panel.dialog.GetSizeTuple()
-            Config.position = panel.dialog.GetPositionTuple()
+            Config.size = tuple(panel.dialog.GetSize())
+            Config.position = tuple(panel.dialog.GetPosition())
 
     def GetLabel(self, dummySourceCode=""):
         return self.name

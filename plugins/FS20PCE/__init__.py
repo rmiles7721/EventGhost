@@ -27,8 +27,6 @@ eg.RegisterPlugin(
     guid = '{5EF0F083-8281-4aec-8399-9675DB0D8C58}'
 )
 
-import binascii
-import sys
 import wx.lib.mixins.listctrl as listmix
 from wx.lib.masked import TextCtrl
 from eg.WinApi.HID import HIDThread
@@ -106,15 +104,16 @@ class FS20PCE(eg.PluginClass):
         self.mappings = None
 
     def RawCallback(self, data):
-        if not data or len(data) != 13 or ord(data[0]) != 2 or ord(data[1]) != 11:
+        data = bytes(data) if data else b""
+        if not data or len(data) != 13 or data[0] != 2 or data[1] != 11:
             self.PrintError("invalid data")
             return
 
-        self.version = ord(data[12])
+        self.version = data[12]
 
-        houseCode = binascii.hexlify(data[2:6])
-        deviceCode = binascii.hexlify(data[6:8])
-        command = ord(data[8])
+        houseCode = data[2:6].hex()
+        deviceCode = data[6:8].hex()
+        command = data[8]
         names = self.GetGroupNames(houseCode, deviceCode)
 
         #cancel pending events
@@ -134,9 +133,9 @@ class FS20PCE(eg.PluginClass):
                     #may happen due to multithreaded access to eg.scheduler's internal list
                     pass
 
-            validTime = ord(data[9]) > 15
+            validTime = data[9] > 15
             if validTime:
-                timeStr = binascii.hexlify(data[9:12])
+                timeStr = data[9:12].hex()
                 timeStr = timeStr[1:]#cut the one
                 eventTime = float(timeStr) * 0.25
             else:
@@ -159,7 +158,7 @@ class FS20PCE(eg.PluginClass):
                 commandStr0, commandStr1 = DoubleCommands[command]
                 payload0 = (eventTime, commandStr1)
             else:
-                commandStr0 = binascii.hexlify(data[8]).upper()
+                commandStr0 = data[8:9].hex().upper()
                 commandStr1 = None
                 payload0 = None
 
@@ -203,11 +202,11 @@ class FS20PCE(eg.PluginClass):
         #create the following python command to show version number
         #eg.plugins.FS20PCE.plugin.PrintVersion()
         if self.version == None:
-            print "Need to receive data first. Please press a button and try again."
+            print("Need to receive data first. Please press a button and try again.")
         else:
-            versionMajor = self.version / 16
+            versionMajor = self.version // 16
             versionMinor = self.version % 16
-            print "Firmware version %d.%d" % (versionMajor, versionMinor)
+            print("Firmware version %d.%d" % (versionMajor, versionMinor))
 
     def StopCallback(self):
         self.TriggerEvent("Stopped")
@@ -311,18 +310,18 @@ class FS20PCE(eg.PluginClass):
             event.Skip()
 
         def OnAddButton(event):
-            idx = mappingsList.InsertStringItem(sys.maxint, houseCodeTextCtrl.GetValue())
-            mappingsList.SetStringItem(idx, 1, deviceAddressTextCtrl.GetValue())
-            mappingsList.SetStringItem(idx, 2, groupNameCtrl.GetValue())
+            idx = mappingsList.InsertItem(mappingsList.GetItemCount(), houseCodeTextCtrl.GetValue())
+            mappingsList.SetItem(idx, 1, deviceAddressTextCtrl.GetValue())
+            mappingsList.SetItem(idx, 2, groupNameCtrl.GetValue())
             mappingsList.Select(idx)
             EnableButtons(event)
             event.Skip()
 
         def OnUpdateButton(event):
             idx = mappingsList.GetFirstSelected()
-            mappingsList.SetStringItem(idx, 0, houseCodeTextCtrl.GetValue())
-            mappingsList.SetStringItem(idx, 1, deviceAddressTextCtrl.GetValue())
-            mappingsList.SetStringItem(idx, 2, groupNameCtrl.GetValue())
+            mappingsList.SetItem(idx, 0, houseCodeTextCtrl.GetValue())
+            mappingsList.SetItem(idx, 1, deviceAddressTextCtrl.GetValue())
+            mappingsList.SetItem(idx, 2, groupNameCtrl.GetValue())
             EnableButtons(event)
             event.Skip()
 
@@ -346,9 +345,9 @@ class FS20PCE(eg.PluginClass):
         #add items
         if mappings:
             for item in mappings:
-                idx = mappingsList.InsertStringItem(sys.maxint, item[0])
-                mappingsList.SetStringItem(idx, 1, item[1])
-                mappingsList.SetStringItem(idx, 2, item[2])
+                idx = mappingsList.InsertItem(mappingsList.GetItemCount(), item[0])
+                mappingsList.SetItem(idx, 1, item[1])
+                mappingsList.SetItem(idx, 2, item[2])
 
         #layout
         for i in range(mappingsList.GetColumnCount()):
@@ -377,12 +376,12 @@ class FS20PCE(eg.PluginClass):
 
         groupNameCtrl = wx.TextCtrl(panel)
 
-        editSizer = wx.GridSizer(3, 2)
-        editSizer.Add(wx.StaticText(panel, -1, Text.houseCode + ":"), wx.ALIGN_CENTER_VERTICAL)
+        editSizer = wx.GridSizer(rows=0, cols=2, vgap=0, hgap=0)
+        editSizer.Add(wx.StaticText(panel, -1, Text.houseCode + ":"), 0, wx.ALIGN_CENTER_VERTICAL)
         editSizer.Add(houseCodeTextCtrl, 0)
-        editSizer.Add(wx.StaticText(panel, -1, Text.deviceAddress + ":"), wx.ALIGN_CENTER_VERTICAL)
+        editSizer.Add(wx.StaticText(panel, -1, Text.deviceAddress + ":"), 0, wx.ALIGN_CENTER_VERTICAL)
         editSizer.Add(deviceAddressTextCtrl, 0)
-        editSizer.Add(wx.StaticText(panel, -1, Text.groupName + ":"), wx.ALIGN_CENTER_VERTICAL)
+        editSizer.Add(wx.StaticText(panel, -1, Text.groupName + ":"), 0, wx.ALIGN_CENTER_VERTICAL)
         editSizer.Add(groupNameCtrl, 0)
 
 
@@ -390,7 +389,7 @@ class FS20PCE(eg.PluginClass):
         updateButton = wx.Button(panel, -1, Text.update)
         deleteButton = wx.Button(panel, -1, Text.delete)
 
-        buttonsSizer = wx.GridSizer(1, 3)
+        buttonsSizer = wx.GridSizer(rows=0, cols=3, vgap=0, hgap=0)
         buttonsSizer.Add(addButton)
         buttonsSizer.Add(deleteButton)
         buttonsSizer.Add(updateButton)

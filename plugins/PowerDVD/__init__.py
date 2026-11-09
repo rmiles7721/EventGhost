@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -31,6 +30,15 @@ eg.RegisterPlugin(
 
 
 import ctypes
+from ctypes.wintypes import HWND, LPCWSTR
+
+_user32 = ctypes.WinDLL("user32")
+FindWindow = _user32.FindWindowW
+FindWindow.argtypes = [LPCWSTR, LPCWSTR]
+FindWindow.restype = HWND
+FindWindowEx = _user32.FindWindowExW
+FindWindowEx.argtypes = [HWND, HWND, LPCWSTR, LPCWSTR]
+FindWindowEx.restype = HWND
 
 
 class SendAction(eg.ActionBase):
@@ -56,14 +64,14 @@ class SendAction(eg.ActionBase):
         hwnds = []
 
         # Main window
-        hwndMainWindow = ctypes.windll.user32.FindWindowA(None, "PowerDVD")
+        hwndMainWindow = FindWindow(None, "PowerDVD")
         if hwndMainWindow:
             hwnds.append(hwndMainWindow)
 
         # Player window
         if hwndMainWindow:
-            hwndPlayerWindow = ctypes.windll.user32.FindWindowExA(
-                hwndMainWindow, 0, 0, 0)
+            hwndPlayerWindow = FindWindowEx(
+                hwndMainWindow, None, None, None)
             if hwndPlayerWindow:
                 hwnds.append(hwndPlayerWindow)
 

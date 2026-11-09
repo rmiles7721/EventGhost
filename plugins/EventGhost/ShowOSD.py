@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -38,17 +37,18 @@ from eg.WinApi.Utils import GetMonitorDimensions
 HWND_FLAGS = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED
 
 SKIN_DIR = join(
-    abspath(dirname(__file__.decode('mbcs'))),
+    abspath(dirname(__file__)),
     "OsdSkins"
 )
-SKINS = [name[:-3] for name in listdir(SKIN_DIR) if name.endswith(".py")]
-SKINS.sort()
+SKINS = sorted(
+    name[:-3] for name in listdir(SKIN_DIR) if name.endswith(".py")
+)
 
 DEFAULT_FONT_INFO = wx.Font(
     18,
-    wx.SWISS,
-    wx.NORMAL,
-    wx.BOLD
+    wx.FONTFAMILY_SWISS,
+    wx.FONTSTYLE_NORMAL,
+    wx.FONTWEIGHT_BOLD
 ).GetNativeFontInfoDesc()
 
 
@@ -270,7 +270,7 @@ class OSDFrame(wx.Frame):
             )
         )
         self.hwnd = self.GetHandle()
-        self.bitmap = wx.EmptyBitmap(0, 0)
+        self.bitmap = wx.Bitmap()  # wx 3.3 asserts on 0x0 bitmaps
         # we need a timer to possibly cancel it
         self.timer = threading.Timer(0.0, eg.DummyFunc)
         self.Bind(wx.EVT_PAINT, self.OnPaint)
@@ -306,19 +306,19 @@ class OSDFrame(wx.Frame):
             option.xMargin = xMargin
             option.yMargin = yMargin
             option.transparentColour = transparentColour
-            bitmap = wx.EmptyBitmap(width, height)
+            bitmap = wx.Bitmap(width, height)
             option.bitmap = bitmap
             memoryDC.SelectObject(bitmap)
             return width, height
 
         def Copy(x, y, width, height, toX, toY):
-            bmp = wx.BitmapFromImage(image.GetSubImage((x, y, width, height)))
+            bmp = wx.Bitmap(image.GetSubImage((x, y, width, height)))
             memoryDC.DrawBitmap(bmp, toX, toY)
 
         def Scale(x, y, width, height, toX, toY, toWidth, toHeight):
             subImage = image.GetSubImage((x, y, width, height))
             subImage.Rescale(toWidth, toHeight, wx.IMAGE_QUALITY_HIGH)
-            bmp = wx.BitmapFromImage(subImage)
+            bmp = wx.Bitmap(subImage)
             memoryDC.DrawBitmap(bmp, toX, toY)
 
         scriptGlobals = dict(Setup=Setup, Copy=Copy, Scale=Scale)
@@ -326,7 +326,8 @@ class OSDFrame(wx.Frame):
 
         bitmap = option.bitmap
         memoryDC.SelectObject(wx.NullBitmap)
-        bitmap.SetMask(wx.Mask(bitmap, option.transparentColour))
+        if option.transparentColour is not None:
+            bitmap.SetMask(wx.Mask(bitmap, option.transparentColour))
         memoryDC.SelectObject(bitmap)
         memoryDC.SetTextForeground(textColour)
         memoryDC.SetTextBackground(textColour)
@@ -343,7 +344,10 @@ class OSDFrame(wx.Frame):
 
     @eg.LogIt
     def OnPaint(self, dummyEvent=None):
-        wx.BufferedPaintDC(self, self.bitmap)
+        if self.bitmap.IsOk():
+            wx.BufferedPaintDC(self, self.bitmap)
+        else:
+            wx.PaintDC(self)
 
     @eg.LogIt
     def OnTimeout(self):
@@ -367,7 +371,7 @@ class OSDFrame(wx.Frame):
     ):
         self.timer.cancel()
         if osdText.strip() == "":
-            self.bitmap = wx.EmptyBitmap(0, 0)
+            self.bitmap = wx.Bitmap()
             SetWindowPos(self.hwnd, 0, 0, 0, 0, 0, HWND_FLAGS | SWP_HIDEWINDOW)
             SetEvent(event)
             return
@@ -383,12 +387,12 @@ class OSDFrame(wx.Frame):
             maskColour = (0, 0, 2)
             if maskColour in forbiddenColours:
                 maskColour = (0, 0, 3)
-        maskBrush = wx.Brush(maskColour, wx.SOLID)
+        maskBrush = wx.Brush(maskColour, wx.BRUSHSTYLE_SOLID)
         memoryDC.SetBackground(maskBrush)
 
         if fontInfo is None:
             fontInfo = DEFAULT_FONT_INFO
-        font = wx.FontFromNativeInfoString(fontInfo)
+        font = wx.Font(fontInfo)
         memoryDC.SetFont(font)
 
         textLines = osdText.splitlines()
@@ -411,7 +415,7 @@ class OSDFrame(wx.Frame):
             width, height = bitmap.GetSize()
         elif outlineColour is None:
             width, height = textWidth, textHeight
-            bitmap = wx.EmptyBitmap(width, height)
+            bitmap = wx.Bitmap(width, height)
             memoryDC.SelectObject(bitmap)
 
             # fill the DC background with the maskColour
@@ -430,13 +434,13 @@ class OSDFrame(wx.Frame):
             # colour, because the region of the window will add these
             # half filled pixels also. Otherwise we would get an ugly
             # border with mask-coloured pixels.
-            memoryDC.SetBackground(wx.Brush(textColour, wx.SOLID))
+            memoryDC.SetBackground(wx.Brush(textColour, wx.BRUSHSTYLE_SOLID))
             memoryDC.SelectObject(bitmap)
             memoryDC.Clear()
             memoryDC.SelectObject(wx.NullBitmap)
         else:
             width, height = textWidth + 5, textHeight + 5
-            outlineBitmap = wx.EmptyBitmap(width, height, 1)
+            outlineBitmap = wx.Bitmap(width, height, 1)
             outlineDC = wx.MemoryDC()
             outlineDC.SetFont(font)
             outlineDC.SelectObject(outlineBitmap)
@@ -447,15 +451,15 @@ class OSDFrame(wx.Frame):
             outlineBitmap.SetMask(wx.Mask(outlineBitmap))
             outlineDC.SelectObject(outlineBitmap)
 
-            bitmap = wx.EmptyBitmap(width, height)
+            bitmap = wx.Bitmap(width, height)
             memoryDC.SetTextForeground(outlineColour)
             memoryDC.SelectObject(bitmap)
             memoryDC.Clear()
 
             Blit = memoryDC.Blit
             logicalFunc = wx.COPY
-            for x in xrange(5):
-                for y in xrange(5):
+            for x in range(5):
+                for y in range(5):
                     Blit(
                         x, y, width, height, outlineDC, 0, 0, logicalFunc, True
                     )
@@ -465,7 +469,7 @@ class OSDFrame(wx.Frame):
             memoryDC.SelectObject(wx.NullBitmap)
             bitmap.SetMask(wx.Mask(bitmap, maskColour))
 
-        region = wx.RegionFromBitmap(bitmap)
+        region = wx.Region(bitmap)
         self.SetShape(region)
         self.bitmap = bitmap
         monitorDimensions = GetMonitorDimensions()
@@ -495,7 +499,7 @@ def AlignLeft(width, offset):
 
 
 def AlignCenter(width, offset):
-    return (width / 2) + offset
+    return (width // 2) + offset
 
 
 def AlignRight(width, offset):

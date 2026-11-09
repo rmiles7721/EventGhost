@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -174,7 +173,7 @@ class SendKeys(eg.ActionBase):
             "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19",
             "F20", "F21", "F22", "F23", "F24"
         )
-        keyLabels, keyWords = zip(*keyChoices)
+        keyLabels, keyWords = list(zip(*keyChoices))
         keyLabels += fKeys
         keyWords += fKeys
         textCtrl = panel.TextCtrl(data, style=wx.TE_NOHIDESEL)

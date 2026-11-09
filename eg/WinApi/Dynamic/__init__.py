@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -40,7 +39,7 @@ if __name__ == "__main__":
     try:
         ctypeslib = __import__("ctypeslib.dynamic_module")
     except ImportError:
-        print "ctypeslib is not installed!"
+        print("ctypeslib is not installed!")
     else:
         try:
             ctypeslib.dynamic_module.include(
@@ -64,9 +63,11 @@ if __name__ == "__main__":
                 "#include <AccCtrl.h>\n"
                 "#include <Aclapi.h>\n"
             )
-        except WindowsError:
-            print "GCC_XML most likely not installed"
-INVALID_HANDLE_VALUE = -1
+        except OSError:
+            print("GCC_XML most likely not installed")
+# HANDLE results (restype c_void_p) are unsigned, so INVALID_HANDLE_VALUE is
+# 0xFFFFFFFFFFFFFFFF on x64 (0xFFFFFFFF on x86), not -1.
+INVALID_HANDLE_VALUE = c_void_p(-1).value
 HWND_TOPMOST = -1
 HWND_NOTOPMOST = -2
 
@@ -173,8 +174,16 @@ GetClassLongW = _user32.GetClassLongW
 GetClassLongW.restype = DWORD
 GetClassLongW.argtypes = [HWND, c_int]
 GetClassLong = GetClassLongW  # alias
-FARPROC = WINFUNCTYPE(c_int)
-WNDENUMPROC = FARPROC
+# 64-bit safe variant for handle values (GCL_HICON, GCL_HICONSM, ...)
+if sizeof(c_void_p) == 8:
+    GetClassLongPtrW = _user32.GetClassLongPtrW
+    GetClassLongPtrW.restype = c_size_t
+    GetClassLongPtrW.argtypes = [HWND, c_int]
+else:
+    GetClassLongPtrW = GetClassLongW
+GetClassLongPtr = GetClassLongPtrW  # alias
+FARPROC = WINFUNCTYPE(c_ssize_t)  # INT_PTR (WINAPI *FARPROC)()
+WNDENUMPROC = WINFUNCTYPE(BOOL, HWND, LPARAM)
 EnumChildWindows = _user32.EnumChildWindows
 EnumChildWindows.restype = BOOL
 EnumChildWindows.argtypes = [HWND, WNDENUMPROC, LPARAM]
@@ -193,9 +202,9 @@ CreatePen.argtypes = [c_int, c_int, COLORREF]
 GetSystemMetrics = _user32.GetSystemMetrics
 GetSystemMetrics.restype = c_int
 GetSystemMetrics.argtypes = [c_int]
-LONG_PTR = c_long
+LONG_PTR = c_ssize_t
 LRESULT = LONG_PTR
-ULONG_PTR = c_ulong
+ULONG_PTR = c_size_t
 PDWORD_PTR = POINTER(ULONG_PTR)
 SendMessageTimeoutW = _user32.SendMessageTimeoutW
 SendMessageTimeoutW.restype = LRESULT
@@ -320,7 +329,7 @@ _SECURITY_ATTRIBUTES._fields_ = [
 SetEvent = _kernel32.SetEvent
 SetEvent.restype = BOOL
 SetEvent.argtypes = [HANDLE]
-WAIT_OBJECT_0 = 0L  # Variable c_ulong '0ul'
+WAIT_OBJECT_0 = 0  # Variable c_ulong '0ul'
 WAIT_TIMEOUT = 258  # Variable c_long '258l'
 QS_ALLINPUT = 1279  # Variable c_int '1279'
 MsgWaitForMultipleObjects = _user32.MsgWaitForMultipleObjects
@@ -426,11 +435,13 @@ PBYTE = POINTER(BYTE)
 GetKeyboardState = _user32.GetKeyboardState
 GetKeyboardState.restype = BOOL
 GetKeyboardState.argtypes = [PBYTE]
-UINT_PTR = c_uint
-TIMERPROC = FARPROC
+UINT_PTR = c_size_t
+TIMERPROC = WINFUNCTYPE(None, HWND, UINT, UINT_PTR, DWORD)
 SetTimer = _user32.SetTimer
 SetTimer.restype = UINT_PTR
-SetTimer.argtypes = [HWND, UINT_PTR, UINT, TIMERPROC]
+# lpTimerFunc as c_void_p so that None (no callback) and TIMERPROC
+# instances are both accepted
+SetTimer.argtypes = [HWND, UINT_PTR, UINT, c_void_p]
 LPBYTE = POINTER(BYTE)
 SetKeyboardState = _user32.SetKeyboardState
 SetKeyboardState.restype = BOOL
@@ -438,6 +449,8 @@ SetKeyboardState.argtypes = [LPBYTE]
 INPUT = tagINPUT
 INPUT_KEYBOARD = 1  # Variable c_int '1'
 KEYEVENTF_KEYUP = 2  # Variable c_int '2'
+KEYEVENTF_UNICODE = 4
+WM_CHAR = 258
 class tagGUITHREADINFO(Structure):
     pass
 PGUITHREADINFO = POINTER(tagGUITHREADINFO)
@@ -535,9 +548,9 @@ GetVolumeInformation = GetVolumeInformationW  # alias
 WaitForSingleObject = _kernel32.WaitForSingleObject
 WaitForSingleObject.restype = DWORD
 WaitForSingleObject.argtypes = [HANDLE, DWORD]
-INFINITE = 4294967295L  # Variable c_uint '-1u'
-MAXDWORD = 4294967295L  # Variable c_uint '-1u'
-GENERIC_READ = 2147483648L  # Variable c_ulong '-2147483648ul'
+INFINITE = 4294967295  # Variable c_uint '-1u'
+MAXDWORD = 4294967295  # Variable c_uint '-1u'
+GENERIC_READ = 2147483648  # Variable c_ulong '-2147483648ul'
 GENERIC_WRITE = 1073741824  # Variable c_long '1073741824l'
 OPEN_EXISTING = 3  # Variable c_int '3'
 FILE_ATTRIBUTE_NORMAL = 128  # Variable c_int '128'
@@ -744,12 +757,15 @@ SHELLEXECUTEINFOW = _SHELLEXECUTEINFOW
 SHELLEXECUTEINFO = SHELLEXECUTEINFOW
 class N18_SHELLEXECUTEINFOW5DOLLAR_249E(Union):
     pass
-N18_SHELLEXECUTEINFOW5DOLLAR_249E._pack_ = 1
+# shellapi.h uses pshpack1 on 32-bit and pshpack8 (natural) on 64-bit
+if sizeof(c_void_p) == 4:
+    N18_SHELLEXECUTEINFOW5DOLLAR_249E._pack_ = 1
 N18_SHELLEXECUTEINFOW5DOLLAR_249E._fields_ = [
     ('hIcon', HANDLE),
     ('hMonitor', HANDLE),
 ]
-_SHELLEXECUTEINFOW._pack_ = 1
+if sizeof(c_void_p) == 4:
+    _SHELLEXECUTEINFOW._pack_ = 1
 _SHELLEXECUTEINFOW._anonymous_ = ['_0']
 _SHELLEXECUTEINFOW._fields_ = [
     ('cbSize', DWORD),
@@ -867,7 +883,7 @@ CLSIDFromString = _ole32.CLSIDFromString
 CLSIDFromString.restype = HRESULT
 CLSIDFromString.argtypes = [LPOLESTR, LPCLSID]
 ERROR_NO_MORE_ITEMS = 259  # Variable c_long '259l'
-ENUM_CURRENT_SETTINGS = 4294967295L  # Variable c_ulong '-1u'
+ENUM_CURRENT_SETTINGS = 4294967295  # Variable c_ulong '-1u'
 EDS_RAWMODE = 2  # Variable c_int '2'
 class _DISPLAY_DEVICEW(Structure):
     pass
@@ -1347,7 +1363,7 @@ tagCOPYDATASTRUCT._fields_ = [
 PCOPYDATASTRUCT = POINTER(tagCOPYDATASTRUCT)
 WM_COPYDATA = 74  # Variable c_int '74'
 def CreateWindowW(lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam):
-    return CreateWindowExW(0L, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam)  # macro
+    return CreateWindowExW(0, lpClassName, lpWindowName, dwStyle, x, y, nWidth, nHeight, hWndParent, hMenu, hInstance, lpParam)  # macro
 CreateWindow = CreateWindowW  # alias
 DestroyWindow = _user32.DestroyWindow
 DestroyWindow.restype = BOOL
@@ -1422,7 +1438,7 @@ SC_SCREENSAVE = 61760  # Variable c_int '61760'
 SC_MONITORPOWER = 61808  # Variable c_int '61808'
 TOKEN_ADJUST_PRIVILEGES = 32  # Variable c_int '32'
 WSTRING = c_wchar_p
-SE_SHUTDOWN_NAME = u'SeShutdownPrivilege'  # Variable WSTRING '(const wchar_t*)"S\\000e\\000S\\000h\\000u\\000t\\000d\\000o\\000w\\000n\\000P\\000r\\000i\\000v\\000i\\000l\\000e\\000g\\000e\\000\\000"'
+SE_SHUTDOWN_NAME = 'SeShutdownPrivilege'  # Variable WSTRING '(const wchar_t*)"S\\000e\\000S\\000h\\000u\\000t\\000d\\000o\\000w\\000n\\000P\\000r\\000i\\000v\\000i\\000l\\000e\\000g\\000e\\000\\000"'
 SE_PRIVILEGE_ENABLED = 2  # Variable c_long '2l'
 EWX_LOGOFF = 0  # Variable c_int '0'
 SPI_SETDESKWALLPAPER = 20  # Variable c_int '20'
@@ -1491,6 +1507,20 @@ GetWindowLongW = _user32.GetWindowLongW
 GetWindowLongW.restype = LONG
 GetWindowLongW.argtypes = [HWND, c_int]
 GetWindowLong = GetWindowLongW  # alias
+if sizeof(c_void_p) == 8:
+    GetWindowLongPtrW = _user32.GetWindowLongPtrW
+    GetWindowLongPtrW.restype = LONG_PTR
+    GetWindowLongPtrW.argtypes = [HWND, c_int]
+    SetWindowLongPtrW = _user32.SetWindowLongPtrW
+    SetWindowLongPtrW.restype = LONG_PTR
+    SetWindowLongPtrW.argtypes = [HWND, c_int, LONG_PTR]
+else:
+    GetWindowLongPtrW = GetWindowLongW
+    SetWindowLongPtrW = _user32.SetWindowLongW
+    SetWindowLongPtrW.restype = LONG
+    SetWindowLongPtrW.argtypes = [HWND, c_int, LONG]
+GetWindowLongPtr = GetWindowLongPtrW  # alias
+SetWindowLongPtr = SetWindowLongPtrW  # alias
 EnumWindows = _user32.EnumWindows
 EnumWindows.restype = BOOL
 EnumWindows.argtypes = [WNDENUMPROC, LPARAM]

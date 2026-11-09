@@ -1198,7 +1198,7 @@ static BOOL MceIrImportProntoRC5(PUCHAR pData, ULONG Length, PUCHAR *pBuf, PULON
     //Read 15 bytes of header
     if (Length < 20)
         return FALSE;
-    if (sscanf_s((PCHAR)pData, "%04x %04x %04x %04x", &Proto, &Clock, &Seq1, &Seq2) != 4) 
+    if (sscanf_s((PCHAR)pData, "%04hx %04hx %04hx %04hx", &Proto, &Clock, &Seq1, &Seq2) != 4) 
         return FALSE;
     if (Proto != PRONTO_PROTO_RC5)
         return FALSE;
@@ -1206,7 +1206,7 @@ static BOOL MceIrImportProntoRC5(PUCHAR pData, ULONG Length, PUCHAR *pBuf, PULON
         return FALSE;
 
     pData += 20;
-    if (sscanf_s((PCHAR)pData, "%04x %04x", &System, &Command) != 2)
+    if (sscanf_s((PCHAR)pData, "%04hx %04hx", &System, &Command) != 2)
         return FALSE;
     if (System > 31)
         return FALSE;
@@ -1293,7 +1293,7 @@ static BOOL MceIrImportProntoRC5X(PUCHAR pData, ULONG Length, PUCHAR *pBuf, PULO
         //Read 15 bytes of header
         if (Length < 20)
             break;
-        if (sscanf_s((PCHAR)pData, "%04x %04x %04x %04x", &Proto, &Clock, &Seq1, &Seq2) != 4) 
+        if (sscanf_s((PCHAR)pData, "%04hx %04hx %04hx %04hx", &Proto, &Clock, &Seq1, &Seq2) != 4) 
             break;
         if (Proto != PRONTO_PROTO_RC5X) 
             break;
@@ -1301,7 +1301,7 @@ static BOOL MceIrImportProntoRC5X(PUCHAR pData, ULONG Length, PUCHAR *pBuf, PULO
             break;
 
         pData += 20;
-        if (sscanf_s((PCHAR)pData, "%04x %04x %04x", &System, &Command, &Data) != 3) 
+        if (sscanf_s((PCHAR)pData, "%04hx %04hx %04hx", &System, &Command, &Data) != 3) 
             break;
         if (System > 31) 
             break;
@@ -1398,12 +1398,12 @@ static BOOL MceIrImportProntoRC6(PUCHAR pData, ULONG Length, PUCHAR *pBuf, PULON
     {
         //Read 15 bytes of header
         if (Length < 20) break;
-        if (sscanf_s((PCHAR)pData, "%04x %04x %04x %04x", &Proto, &Clock, &Seq1, &Seq2) != 4) break;
+        if (sscanf_s((PCHAR)pData, "%04hx %04hx %04hx %04hx", &Proto, &Clock, &Seq1, &Seq2) != 4) break;
         if (Proto != PRONTO_PROTO_RC6) break;
         if (Seq1 + Seq2 != 1) break;
 
         pData += 20;
-        if (sscanf_s((PCHAR)pData, "%04x %04x", &System, &Command) != 2) break;
+        if (sscanf_s((PCHAR)pData, "%04hx %04hx", &System, &Command) != 2) break;
         if (System > 255) break;
         if (Command > 255) break;
 
@@ -1493,12 +1493,12 @@ static BOOL MceIrImportProntoRC6A(PUCHAR pData, ULONG Length, PUCHAR *pBuf, PULO
     {
         //Read 15 bytes of header
         if (Length < 20) break;
-        if (sscanf_s((PCHAR)pData, "%04x %04x %04x %04x", &Proto, &Clock, &Seq1, &Seq2) != 4) break;
+        if (sscanf_s((PCHAR)pData, "%04hx %04hx %04hx %04hx", &Proto, &Clock, &Seq1, &Seq2) != 4) break;
         if (Proto != PRONTO_PROTO_RC6A) break;
         if (Seq1 + Seq2 != 2) break;
 
         pData += 20;
-        if (sscanf_s((PCHAR)pData, "%04x %04x %04x", &Customer, &System, &Command) != 3) break;
+        if (sscanf_s((PCHAR)pData, "%04hx %04hx %04hx", &Customer, &System, &Command) != 3) break;
         if (System > 255) break;
         if (Command > 255) break;
         if ((Customer > 127) && (Customer < 32768)) break;
@@ -1595,7 +1595,7 @@ static BOOL MceIrImportProntoLearned(PUCHAR pData, ULONG Length, PUCHAR *pBuf, P
         if (Length < 20) break;
         pHeader = (PCHAR)pData + 5;
 
-        if (sscanf_s(pHeader, " %04x %04x %04x", &Clock, &Seq1, &Seq2) != 3) break;
+        if (sscanf_s(pHeader, " %04hx %04hx %04hx", &Clock, &Seq1, &Seq2) != 3) break;
         if (Clock == 0) break;
 
         pBuffer = pData2 = (PUCHAR) HeapAlloc(GetProcessHeap(), 0, (Length << 4));
@@ -1644,7 +1644,7 @@ static BOOL MceIrImportProntoLearned(PUCHAR pData, ULONG Length, PUCHAR *pBuf, P
                 }
                 pPronto += 5;
                 if (pPronto > pData + Length) break;
-                if (sscanf_s((PCHAR)pPronto, " %04x", &Remaining) != 1)  break;
+                if (sscanf_s((PCHAR)pPronto, " %04hx", &Remaining) != 1)  break;
                 Seq--;
                 Remaining = (USHORT)(((Remaining * Carrier) + 25) / 50);
                 NextIsPulse = !NextIsPulse;

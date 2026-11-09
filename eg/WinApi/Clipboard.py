@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -20,8 +19,7 @@ from time import sleep
 import ctypes
 
 # Local imports
-import eg
-from Dynamic import (
+from .Dynamic import (
     c_char_p,
     c_wchar_p,
     cast,
@@ -40,24 +38,33 @@ from Dynamic import (
     sizeof,
 )
 
-memcpy = ctypes.cdll.msvcrt.memcpy
+_GlobalFree = ctypes.WinDLL("kernel32").GlobalFree
+_GlobalFree.restype = ctypes.c_void_p
+_GlobalFree.argtypes = [ctypes.c_void_p]
+
 
 def GetClipboardText():
     if not SafeOpenClipboard():
         return
-    text = u""
+    text = ""
 
     try:
         hClipMem = GetClipboardData(CF_UNICODETEXT)
         if hClipMem:
-            text = cast(GlobalLock(hClipMem), c_wchar_p).value
-            GlobalUnlock(hClipMem)
+            lpMem = GlobalLock(hClipMem)
+            if lpMem:
+                text = cast(lpMem, c_wchar_p).value or ""
+                GlobalUnlock(hClipMem)
         else:
+            # Windows normally synthesizes CF_UNICODETEXT from CF_TEXT, so
+            # this is only a fallback.
             hClipMem = GetClipboardData(CF_TEXT)
             if hClipMem:
-                text = cast(GlobalLock(hClipMem), c_char_p).value
-                GlobalUnlock(hClipMem)
-                text = text.decode(eg.systemEncoding)
+                lpMem = GlobalLock(hClipMem)
+                if lpMem:
+                    data = cast(lpMem, c_char_p).value or b""
+                    GlobalUnlock(hClipMem)
+                    text = data.decode("mbcs", "replace")
     finally:
         CloseClipboard()
 
@@ -81,13 +88,21 @@ def SetClipboardText(text):
     charBuffer = create_unicode_buffer(text)
     charBufferSize = sizeof(charBuffer)
     hGlobalMem = GlobalAlloc(GHND, charBufferSize)
+    if not hGlobalMem:
+        return
     lpGlobalMem = GlobalLock(hGlobalMem)
-    memcpy(lpGlobalMem, charBuffer, charBufferSize)
+    if not lpGlobalMem:
+        _GlobalFree(hGlobalMem)
+        return
+    ctypes.memmove(lpGlobalMem, charBuffer, charBufferSize)
     GlobalUnlock(hGlobalMem)
     if not SafeOpenClipboard():
+        _GlobalFree(hGlobalMem)
         return
     try:
         EmptyClipboard()
-        SetClipboardData(CF_UNICODETEXT, hGlobalMem)
+        if not SetClipboardData(CF_UNICODETEXT, hGlobalMem):
+            # ownership is only transferred to the system on success
+            _GlobalFree(hGlobalMem)
     finally:
         CloseClipboard()

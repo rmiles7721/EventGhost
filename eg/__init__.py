@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,8 +15,17 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import stackless
 import sys
+import warnings
+
+# comtypes warns on every Python >= 3.15 because enum classes in *generated*
+# type library wrappers may behave differently. EventGhost only uses
+# comtypes.GUID and never generates wrappers, so the warning doesn't apply.
+warnings.filterwarnings(
+    "ignore",
+    message=r"You are running 'comtypes' on Python",
+    category=FutureWarning,
+)
 
 # the following three import are needed if we are running from source and the
 # Python distribution was not installed by the installer. See the following
@@ -28,26 +36,39 @@ import pythoncom  # NOQA
 import win32api  # NOQA
 
 # Local imports
-import Cli
-from Utils import *  # NOQA
-from Classes.WindowsVersion import WindowsVersion
+from . import Cli
+from .Utils import *  # NOQA
+from .Classes.WindowsVersion import WindowsVersion
 
 
 APP_NAME = "EventGhost"
 
 
-class DynamicModule(object):
+class DynamicModule:
     def __init__(self):
         mod = sys.modules[__name__]
         self.__dict__ = mod.__dict__
         self.__orignal_module__ = mod
         sys.modules[__name__] = self
 
-        import __builtin__
-        __builtin__.eg = self
+        import builtins
+        builtins.eg = self
 
     def __getattr__(self, name):
-        mod = __import__("eg.Classes." + name, None, None, [name], 0)
+        # Python 3's hasattr()/getattr(default) and the import machinery only
+        # swallow AttributeError, so a missing eg.Classes module has to be
+        # reported as AttributeError (Python 2's hasattr swallowed anything).
+        if name.startswith("__"):
+            raise AttributeError(name)
+        moduleName = "eg.Classes." + name
+        try:
+            mod = __import__(moduleName, None, None, [name], 0)
+        except ModuleNotFoundError as exc:
+            if exc.name != moduleName:
+                raise
+            raise AttributeError(
+                f"module 'eg' has no attribute {name!r}"
+            ) from None
         self.__dict__[name] = attr = getattr(mod, name)
         return attr
 
@@ -90,7 +111,7 @@ class DynamicModule(object):
             except:
                 eg.PrintDebugNotice(sys.exc_info()[1])
         eg.Tasklet(eg.app.MainLoop)().run()
-        stackless.run()
+        eg.Tasklet.RunScheduler()
 
 
 eg = DynamicModule()
@@ -100,16 +121,16 @@ if "pylint" in sys.modules:
     def RaiseAssignments():
         pass
 
-    from Init import ImportAll
+    from .Init import ImportAll
     ImportAll()
 
-    from StaticImports import *  # NOQA
-    import Core
+    from .StaticImports import *  # NOQA
+    from . import Core
 
     useTreeItemGUID = Core.eg.useTreeItemGUID
     CORE_PLUGIN_GUIDS = Core.eg.CORE_PLUGIN_GUIDS
 
-    import LoopbackSocket
+    from . import LoopbackSocket
 
     socketSever = LoopbackSocket.Start()
     ID_TEST = Core.eg.ID_TEST
@@ -197,7 +218,7 @@ if "pylint" in sys.modules:
     ):
         pass
 
-    from WinApi.SendKeys import SendKeysParser
+    from .WinApi.SendKeys import SendKeysParser
     SendKeys = SendKeysParser()
 
     PluginClass = PluginBase
@@ -222,9 +243,9 @@ if "pylint" in sys.modules:
     CorePluginModule = None
     UserPluginModule = None
 
-    from Core import *  # NOQA
+    from .Core import *  # NOQA
 
-import Core  # NOQA
+from . import Core  # NOQA
 
 if eg.debugLevel:
     eg.RaiseAssignments()

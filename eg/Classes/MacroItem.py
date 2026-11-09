@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -20,8 +19,8 @@ import wx
 
 # Local imports
 import eg
-from ContainerItem import ContainerItem
-from TreeItem import HINT_MOVE_INSIDE, HINT_MOVE_BEFORE_OR_AFTER
+from .ContainerItem import ContainerItem
+from .TreeItem import HINT_MOVE_INSIDE, HINT_MOVE_BEFORE_OR_AFTER
 
 class MacroItem(ContainerItem):
     xmlTag = "Macro"

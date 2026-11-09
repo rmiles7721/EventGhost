@@ -1,0 +1,17 @@
+# Additional Python packages needed to build EventGhost (Python 3.15 x64).
+#
+#     python -m pip install -r requirements.txt -r _build\requirements-build.txt
+#
+# Non-Python tools: Inno Setup 6.3+, HTML Help Workshop 1.32 (for the CHM
+# docs) and the x64 Visual C++ 2015-2022 redistributable (see
+# _build\builder\CheckDependencies.py).
+
+# freezes EventGhost.exe, py.exe and pyw.exe (py2exe has no Python 3.15 support)
+pyinstaller==6.22.3
+# docs (CHM/HTML)
+Sphinx==9.2.0
+# website and docs templates
+Jinja2==3.1.6
+docutils==0.23
+# website synchronisation / upload (SftpSync.py, Upload.py)
+paramiko==5.1.0

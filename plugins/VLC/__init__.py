@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # Copyright (C) 2006 MonsterMagnet
 #
@@ -70,8 +69,7 @@ import wx
 import os
 import asynchat
 import socket
-import _winreg
-import codecs
+import winreg
 from win32api import ShellExecute
 from threading import Event
 from datetime import timedelta
@@ -79,14 +77,14 @@ from datetime import timedelta
 
 
 def GetVlcPath():
-    """
+    r"""
     Tries to get the path of VLC's executable through querying the Windows
     registry.
     Not querying HKLM\Software\VideoLAN\VLC to avoid multiple queries
     neccessary due to registry virtualization on 64 bit systems.
     """
     try:
-        path = _winreg.QueryValue(_winreg.HKEY_LOCAL_MACHINE, "SOFTWARE\Classes\VLC.OPENFolder\shell\Open\command").split("\"")[1]
+        path = winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Classes\VLC.OPENFolder\shell\Open\command").split("\"")[1]
     except:
         return None
 
@@ -97,16 +95,20 @@ def GetVlcPath():
 
 
 def GetChoices():
-    f = codecs.open(eg.folderPath.RoamingAppData+"\\vlc\\vlcrc",'r','utf-8')
     tmpLst = []
-    for line in f:
-        if line[:4] == "#key" and "=" in line:
-            i = line.find("=")
-            tmpLst.append((prev,line[1:i]))
-        else:
-            i = line.rfind("(")
-            prev = line[1:i]
-    f.close()
+    prev = ""
+    with open(
+        eg.folderPath.RoamingAppData + "\\vlc\\vlcrc",
+        encoding='utf-8',
+        errors='replace',
+    ) as f:
+        for line in f:
+            if line[:4] == "#key" and "=" in line:
+                i = line.find("=")
+                tmpLst.append((prev, line[1:i]))
+            else:
+                i = line.rfind("(")
+                prev = line[1:i]
     return tmpLst
 
 
@@ -118,10 +120,10 @@ class VlcSession(asynchat.async_chat):
         asynchat.async_chat.__init__(self)
 
         # Set up input line terminator
-        self.set_terminator('\r\n')
+        self.set_terminator(b'\r\n')
 
         # Initialize input data buffer
-        self.data = ''
+        self.data = b''
         self.plugin = plugin
         self.create_socket(socket.AF_INET, socket.SOCK_STREAM)
         eg.RestartAsyncore()
@@ -134,7 +136,7 @@ class VlcSession(asynchat.async_chat):
     def handle_connect(self):
         # connection succeeded
         self.plugin.TriggerEvent("Connected")
-        self.socket.sendall(self.plugin.connectedevent)
+        self.socket.sendall(self.plugin.connectedevent.encode('utf-8'))
 
 
     def handle_expt(self):
@@ -158,7 +160,7 @@ class VlcSession(asynchat.async_chat):
 
     def found_terminator(self):
         self.plugin.ValueUpdate(self.data)
-        self.data = ''
+        self.data = b''
 
 
 
@@ -215,7 +217,7 @@ class Start(eg.ActionBase):
         resultCtrl = eg.StaticTextBox(panel)
         def OnTextChange(event=None):
             cmdLineArgs = cmdLineCtrl.GetValue()
-            cmdString = '"%s" %s' % (vlcPath, self.GetCmdLineArgs(cmdLineArgs))
+            cmdString = f'"{vlcPath}" {self.GetCmdLineArgs(cmdLineArgs)}'
             resultCtrl.SetValue(cmdString)
             if event:
                 event.Skip()
@@ -297,7 +299,7 @@ class GetSomeInfo(eg.ActionBase):
 
 
     def __call__(self, index = 0):
-        if self.plugin.waitFlag.isSet():
+        if self.plugin.waitFlag.is_set():
             self.plugin.lastMessage = []
             self.plugin.waitFlag.clear()
             self.plugin.Push(self.CHOICES[index] + "\r\n")
@@ -309,7 +311,7 @@ class GetSomeInfo(eg.ActionBase):
 
 
     def GetLabel(self, index):
-        return "%s: %s" % (self.name,self.text.choices[index])
+        return f"{self.name}: {self.text.choices[index]}"
 
 
     def Configure(self, index = 0):
@@ -340,7 +342,7 @@ class SimulateKey(eg.ActionBase):
 
     def GetLabel(self, index):
         choices = GetChoices()
-        return "%s: %s" % (self.name,choices[index][0])
+        return f"{self.name}: {choices[index][0]}"
 
 
     def Configure(self, index = 0):
@@ -375,7 +377,7 @@ class GetHotkeys(eg.ActionBase):
 class GetTime(eg.ActionBase):
 
     def __call__(self):
-        if self.plugin.waitFlag.isSet():
+        if self.plugin.waitFlag.is_set():
             self.plugin.waitFlag.clear()
             self.plugin.Push('get_time' + "\r\n")
             self.plugin.waitFlag.wait(0.05)
@@ -396,7 +398,7 @@ class GetTime(eg.ActionBase):
 class GetLength(eg.ActionBase):
 
     def __call__(self):
-        if self.plugin.waitFlag.isSet():
+        if self.plugin.waitFlag.is_set():
             self.plugin.lastMessage = []
             self.plugin.waitFlag.clear()
             self.plugin.Push('get_length' + "\r\n")
@@ -412,7 +414,7 @@ class GetLength(eg.ActionBase):
 class SwitchTrack(eg.ActionBase):
 
     def __call__(self):
-        if self.plugin.waitFlag.isSet():
+        if self.plugin.waitFlag.is_set():
             self.plugin.lastMessage = []
             self.plugin.waitFlag.clear()
             self.plugin.Push(self.value[0] + "\r\n")
@@ -452,12 +454,12 @@ class MyCommand(eg.ActionBase):
 
 
     def __call__(self, text):
-        self.plugin.Push(eg.ParseString(text).encode('utf-8') + "\r\n")
+        self.plugin.Push(eg.ParseString(text) + "\r\n")
 
 
     def Configure(self, text="marq-marquee EventGhost"):
         panel = eg.ConfigPanel()
-        mySizer = wx.FlexGridSizer(rows=3)
+        mySizer = wx.FlexGridSizer(rows=3, cols=0, vgap=0, hgap=0)
         staticText = panel.StaticText(self.text.label)
         textCtrl = panel.TextCtrl(text)
         mySizer.Add(staticText, 0, wx.EXPAND|wx.ALL, 5)
@@ -482,8 +484,8 @@ class Seek(eg.ActionBase):
     def __call__(self, value, unit = 0, pos = 0, dir = 0):
         val = eg.ParseString(value)
         if pos: #Absolute
-            self.plugin.Push("seek %s%s\r\n" % (val,("","%")[unit]))
-        elif self.plugin.waitFlag.isSet():
+            self.plugin.Push("seek {}{}\r\n".format(val,("","%")[unit]))
+        elif self.plugin.waitFlag.is_set():
             val = int(val)
             dir = (1,-1)[dir]
             self.plugin.waitFlag.clear()
@@ -500,15 +502,15 @@ class Seek(eg.ActionBase):
             if not unit: #Seconds
                 pos += dir*val
             else:        #Percents
-                pos += dir*val*length/100
+                pos += dir*val*length//100
             self.plugin.Push("seek %s\r\n" % str(pos))
 
 
     def GetLabel(self, value, unit, pos, dir):
         if pos:
-            return "%s: %s%s, %s" % (self.name,value,("","%")[unit],self.text.posChoice[pos])
+            return "{}: {}{}, {}".format(self.name,value,("","%")[unit],self.text.posChoice[pos])
         else:
-            return "%s: %s%s, %s, %s" % (self.name,value,("","%")[unit],self.text.posChoice[pos],self.text.dirChoice[dir])
+            return "{}: {}{}, {}, {}".format(self.name,value,("","%")[unit],self.text.posChoice[pos],self.text.dirChoice[dir])
 
 
     def Configure(self, value="60", unit = 0, pos = 0, dir = 0):
@@ -602,8 +604,8 @@ class VLC(eg.PluginBase):
 
 
     def ValueUpdate(self, text):
-        state = text.decode('utf-8')
-        if not self.waitFlag.isSet():
+        state = text.decode('utf-8', 'replace')
+        if not self.waitFlag.is_set():
             self.lastMessage.append(state)
             return
         if self.showFeedbackEvents:
@@ -617,7 +619,7 @@ class VLC(eg.PluginBase):
             self.isDispatcherRunning = True
         try:
             if self.dispatcher.connected:
-                self.dispatcher.socket.sendall(data)
+                self.dispatcher.socket.sendall(data.encode('utf-8'))
             return True
         except:
             self.isDispatcherRunning = False

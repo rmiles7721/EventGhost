@@ -39,7 +39,7 @@ TELLSTICK_BELL         = 4
 TELLSTICK_TOGGLE       = 8
 TELLSTICK_DIM          = 16
 
-from ctypes import windll, c_char_p
+from ctypes import windll, c_char_p, c_int
 
 class TellStick(eg.PluginClass):
 
@@ -55,13 +55,19 @@ class TellStick(eg.PluginClass):
             self.dll = windll.LoadLibrary("TellUsbD101.dll")
         except:
             raise eg.Exception("TellUsbD101.dll not found.")
+        self.dll.devGetName.restype = c_char_p
+        self.dll.devGetName.argtypes = [c_int]
+
+    def GetName(self, device):
+        name = self.dll.devGetName(device)
+        return name.decode("mbcs") if name else ""
 
 
 
-class DeviceBase(object):
+class DeviceBase:
 
     def GetLabel(self, device):
-        return self.name + " " + (c_char_p(self.plugin.dll.devGetName(device))).value
+        return self.name + " " + self.plugin.GetName(device)
 
     def Configure(self, device=0):
         deviceList = []
@@ -76,13 +82,13 @@ class DeviceBase(object):
             methods = self.plugin.dll.devMethods(id)
             if (methods & self.method):
                 index = len(deviceList)
-                name = (c_char_p(self.plugin.dll.devGetName(id))).value
+                name = self.plugin.GetName(id)
                 if (id == device):
                     selected = index
                 indexToIdMap[index] = id
                 deviceList.append(name)
         if (len(deviceList) == 0):
-            print "There is no devices supporting '" + self.name + "'"
+            print("There is no devices supporting '" + self.name + "'")
             return
         panel = eg.ConfigPanel(self)
         deviceCtrl = wx.Choice(panel, -1, choices=deviceList)
@@ -90,9 +96,8 @@ class DeviceBase(object):
         panel.sizer.Add(
             wx.StaticText(panel, -1, "Device:"),
             0,
-            wx.ALIGN_CENTER_VERTICAL
         )
-        panel.sizer.Add(deviceCtrl, 0, wx.ALIGN_CENTER_VERTICAL)
+        panel.sizer.Add(deviceCtrl, 0)
         while panel.Affirmed():
             if self.plugin.dll is not None:
                 device = indexToIdMap[deviceCtrl.GetSelection()]
@@ -109,7 +114,7 @@ class TurnOn(DeviceBase, eg.ActionClass):
 
     def __call__(self, device):
         ret = self.plugin.dll.devTurnOn(device)
-        if (ret <> True):
+        if (ret != True):
             raise eg.Exception("An error occurred while trying to transmit")
 
 
@@ -121,7 +126,7 @@ class TurnOff(DeviceBase, eg.ActionClass):
 
     def __call__(self, device):
         ret = self.plugin.dll.devTurnOff(device)
-        if (ret <> True):
+        if (ret != True):
             raise eg.Exception("An error occurred while trying to transmit")
 
 
@@ -133,7 +138,7 @@ class Bell(DeviceBase, eg.ActionClass):
 
     def __call__(self, device):
         ret = self.plugin.dll.devBell(device)
-        if (ret <> True):
+        if (ret != True):
             raise eg.Exception("An error occurred while trying to transmit")
 
 
@@ -145,13 +150,13 @@ class Dim(eg.ActionClass):
 
     def __call__(self, device, level):
         ret = self.plugin.dll.devDim(device, level)
-        if (ret <> True):
+        if (ret != True):
             raise eg.Exception("An error occurred while trying to transmit")
 
 
     def GetLabel(self, device, level):
-        percent = int((level*100)/256)
-        return "Dim " + (c_char_p(self.plugin.dll.devGetName(device))).value + " to " + str(percent) + "%"
+        percent = level * 100 // 256
+        return "Dim " + self.plugin.GetName(device) + " to " + str(percent) + "%"
 
 
     def Configure(self, device=0, level=128):
@@ -167,13 +172,13 @@ class Dim(eg.ActionClass):
             methods = self.plugin.dll.devMethods(id)
             if (methods & self.method):
                 index = len(deviceList)
-                name = (c_char_p(self.plugin.dll.devGetName(id))).value
+                name = self.plugin.GetName(id)
                 if (id == device):
                     selected = index
                 indexToIdMap[index] = id
                 deviceList.append(name)
         if (len(deviceList) == 0):
-            print "There is no devices supporting '" + self.name + "'"
+            print("There is no devices supporting '" + self.name + "'")
             return
         panel = eg.ConfigPanel(self)
         deviceCtrl = wx.Choice(panel, -1, choices=deviceList)
@@ -182,15 +187,13 @@ class Dim(eg.ActionClass):
         panel.sizer.Add(
             wx.StaticText(panel, -1, "Device:"),
             0,
-            wx.ALIGN_CENTER_VERTICAL
         )
-        panel.sizer.Add(deviceCtrl, 0, wx.ALIGN_CENTER_VERTICAL)
+        panel.sizer.Add(deviceCtrl, 0)
         panel.sizer.Add(
             wx.StaticText(panel, -1, "Level:"),
             0,
-            wx.ALIGN_CENTER_VERTICAL
         )
-        panel.sizer.Add(levelCtrl, 0, wx.ALIGN_CENTER_VERTICAL)
+        panel.sizer.Add(levelCtrl, 0)
         while panel.Affirmed():
             if self.plugin.dll is not None:
                 device = indexToIdMap[deviceCtrl.GetSelection()]

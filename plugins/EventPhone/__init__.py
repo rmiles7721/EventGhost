@@ -27,9 +27,9 @@ import eg
 eg.RegisterPlugin(
     name = "EventPhone Remote",
     description=(
-        u'Plugin for the EventPhone iPhone/Ipod Touch\u2122 native application.'
-        u'\n\n<p>'
-        u'<center><img src="picture.jpg" /></a></center>'
+        'Plugin for the EventPhone iPhone/Ipod Touch\u2122 native application.'
+        '\n\n<p>'
+        '<center><img src="picture.jpg" /></a></center>'
     ),
     version = "1.0.1",
     kind = "remote",
@@ -99,10 +99,10 @@ class ServerHandler(asynchat.async_chat):
         asynchat.async_chat.__init__(self, sock)
 
         # Set up input line terminator
-        self.set_terminator('\n')
+        self.set_terminator(b'\n')
 
         # Initialize input data buffer
-        self.data = ''
+        self.data = b''
         self.state = self.state1
         self.ip = addr[0]
         self.payload = [self.ip]
@@ -123,10 +123,12 @@ class ServerHandler(asynchat.async_chat):
         self.data = self.data + data
 
 
-    if DEBUG:
-        def push(self, data):
-            log(">>", repr(data))
-            asynchat.async_chat.push(self, data)
+    def push(self, data):
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        if DEBUG:
+            log(">>" + repr(data))
+        asynchat.async_chat.push(self, data)
 
 
     def found_terminator(self):
@@ -135,10 +137,13 @@ class ServerHandler(asynchat.async_chat):
         command terminator in the input stream
         """
         # Take the complete line
-        line = self.data
+        try:
+            line = self.data.decode("utf-8")
+        except UnicodeDecodeError:
+            line = self.data.decode("mbcs", "replace")
 
         # Reset input buffer
-        self.data = ''
+        self.data = b''
 
         #call state handler
         self.state(line)
@@ -179,7 +184,6 @@ class ServerHandler(asynchat.async_chat):
 
 
     def state3(self, line):
-        line = line.decode(eg.systemEncoding)
         if line == "close":
             self.initiate_close()
         elif line[:8] == "payload ":
@@ -202,7 +206,9 @@ class Server(asyncore.dispatcher):
         self.handler = handler
         self.cookie = hex(random.randrange(65536))
         self.cookie = self.cookie[len(self.cookie) - 4:]
-        self.hex_md5 = md5(self.cookie + ":" + password).hexdigest().upper()
+        self.hex_md5 = md5(
+            (self.cookie + ":" + password).encode("utf-8")
+        ).hexdigest().upper()
 
         # Call parent class constructor explicitly
         asyncore.dispatcher.__init__(self)
@@ -252,8 +258,8 @@ class EventPhone(eg.PluginBase):
         self.info.eventPrefix = prefix
         try:
             self.server = Server(self.port, self.password, self)
-        except socket.error, exc:
-            raise self.Exception(exc[1])
+        except OSError as exc:
+            raise self.Exception(exc.strerror or str(exc))
 
 
     def __stop__(self):

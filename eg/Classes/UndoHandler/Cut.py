@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -35,7 +34,9 @@ class Cut(UndoHandlerBase):
             self.treePosition = eg.TreePosition(selection)
             data = selection.GetXmlString()
             selection.Delete()
-            return data.decode("utf-8")
+            if isinstance(data, bytes):
+                data = data.decode("utf-8")
+            return data
 
         data = eg.actionThread.Func(ProcessInActionThread)()
         self.document.AppendUndoHandler(self)

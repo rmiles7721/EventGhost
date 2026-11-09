@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,6 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
+import importlib
 import os
 from os.path import exists, isdir, join
 
@@ -31,7 +31,7 @@ class PluginManager:
         if ident in self.database:
             return self.database[ident]
         else:
-            for guid, info in self.database.iteritems():
+            for guid, info in self.database.items():
                 if info.pluginName == ident:
                     return info
         return None
@@ -41,7 +41,7 @@ class PluginManager:
         Get a list of all PluginInfo for all plugins in the plugin directory
         """
         self.ScanAllPlugins()
-        infoList = self.database.values()
+        infoList = list(self.database.values())
         infoList.sort(key=lambda pluginInfo: pluginInfo.name.lower())
         return infoList
 
@@ -70,6 +70,8 @@ class PluginManager:
         plugins.
         """
         self.database.clear()
+        # plugins may have been added/installed since the last scan
+        importlib.invalidate_caches()
 
         # scan through all directories in the plugin directory
         for root in eg.pluginDirs:
@@ -86,7 +88,7 @@ class PluginManager:
                 self.database[info.guid] = info
 
 
-class ActionsMapping(object):
+class ActionsMapping:
     def __init__(self, info):
         self.info = info
         self.actions = {}

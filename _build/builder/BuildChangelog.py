@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,6 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import codecs
 from agithub.GitHub import GitHub
 from collections import OrderedDict
 from os.path import join
@@ -39,7 +37,7 @@ class BuildChangelog(builder.Task):
 
     def DoTask(self):
         if not self.buildSetup.gitConfig["token"]:
-            print "WARNING: Skipping changelog build due to invalid token."
+            print("WARNING: Skipping changelog build due to invalid token.")
             return
 
         buildSetup = self.buildSetup
@@ -135,30 +133,30 @@ class BuildChangelog(builder.Task):
 
         # prepare the grouped output
         buildDate = strftime("%Y-%m-%d", localtime(buildSetup.buildTime))
-        releaseUrl = "https://github.com/{0}/{1}/releases/tag/v{2}".format(
+        releaseUrl = "https://github.com/{}/{}/releases/tag/v{}".format(
             user, repo, buildSetup.appVersion
         )
         changes = dict(
-            md=["## [{0}]({1}) ({2})\n".format(
+            md=["## [{}]({}) ({})\n".format(
                 buildSetup.appVersion,
                 releaseUrl,
                 buildDate
             )],
-            bb=["[size=150][b][url={0}]{1}[/url] ({2})[/b][/size]\n".format(
+            bb=["[size=150][b][url={}]{}[/url] ({})[/b][/size]\n".format(
                 releaseUrl,
                 buildSetup.appVersion,
                 buildDate
             )]
         )
-        print "## {0} ({1})".format(buildSetup.appVersion, buildDate)
-        for title, items in prs.iteritems():
+        print(f"## {buildSetup.appVersion} ({buildDate})")
+        for title, items in prs.items():
             if items:
-                changes['md'].append("\n**{0}:**\n\n".format(title))
-                changes['bb'].append("\n[b]{0}:[/b]\n[list]\n".format(title))
-                print "\n{0}:\n".format(title)
+                changes['md'].append(f"\n**{title}:**\n\n")
+                changes['bb'].append(f"\n[b]{title}:[/b]\n[list]\n")
+                print(f"\n{title}:\n")
                 for pr in items:
                     changes['md'].append(
-                        u"* {0} [\#{1}]({2}) ([{3}]({4}))\n".format(
+                        "* {} [\\#{}]({}) ([{}]({}))\n".format(
                             EscapeMarkdown(pr["title"]),
                             pr["number"],
                             pr["html_url"],
@@ -167,8 +165,8 @@ class BuildChangelog(builder.Task):
                         )
                     )
                     changes['bb'].append(
-                        u"[*] {0} [url={1}]{2}[/url] "
-                        u"([url={3}]{4}[/url])\n".format(
+                        "[*] {} [url={}]{}[/url] "
+                        "([url={}]{}[/url])\n".format(
                             pr["title"],
                             pr["html_url"],
                             pr["number"],
@@ -176,28 +174,28 @@ class BuildChangelog(builder.Task):
                             EscapeMarkdown(pr["user"]["login"])
                         )
                     )
-                    print u"* {0} #{1} ({2})".format(
+                    print("* {} #{} ({})".format(
                         pr["title"],
                         pr["number"],
                         pr["user"]["login"],
-                    )
+                    ))
                 changes['bb'].append("[/list]")
 
         if len(changes['md']) == 1:
             text = "\nOnly minor changes in this release.\n"
             changes['md'].append(text)
             changes['bb'].append(text)
-            print text.strip()
+            print(text.strip())
 
         # write a changelog file in bbcode for the news section in forum
         changes['bb'].append(
-            u"\n\n[size=110][url=https://github.com/EventGhost/EventGhost/"
-            u"releases/download/v{0}/EventGhost_{0}_Setup.exe]Download now"
-            u"[/url][/size]\n".format(buildSetup.appVersion)
+            "\n\n[size=110][url=https://github.com/EventGhost/EventGhost/"
+            "releases/download/v{0}/EventGhost_{0}_Setup.exe]Download now"
+            "[/url][/size]\n".format(buildSetup.appVersion)
         )
         try:
             fn = join(buildSetup.outputDir, "CHANGELOG_THIS_RELEASE.bb")
-            out = codecs.open(fn, "w", "utf8")
+            out = open(fn, "w", encoding="utf-8")
             out.writelines(changes['bb'])
             out.close()
         except:
@@ -206,7 +204,7 @@ class BuildChangelog(builder.Task):
         # write a file with current changes in markdown for release description
         try:
             fn = join(buildSetup.outputDir, "CHANGELOG_THIS_RELEASE.md")
-            out = codecs.open(fn, "w", "utf8")
+            out = open(fn, "w", encoding="utf-8")
             out.writelines(changes['md'][1:])
             out.close()
         except:
@@ -215,8 +213,8 @@ class BuildChangelog(builder.Task):
         # and now the full changelog file (in markdown format)
         # read the existing changelog...
         try:
-            infile = codecs.open(changelog_path, "r", "utf8")
-        except IOError:
+            infile = open(changelog_path, "r", encoding="utf-8")
+        except OSError:
             old_changes = ''
         else:
             old_changes = infile.read()
@@ -224,14 +222,14 @@ class BuildChangelog(builder.Task):
 
         # ... and put the new changelog on top
         try:
-            outfile = codecs.open(changelog_path, "w+", "utf8")
-        except IOError:
+            outfile = open(changelog_path, "w+", encoding="utf-8")
+        except OSError:
             import sys
             import wx
             parent = wx.GetApp().GetTopWindow()
 
-            msg = "CHANGELOG.md couldn't be written.\n({0})".format(
-                sys.exc_value
+            msg = "CHANGELOG.md couldn't be written.\n({})".format(
+                sys.exc_info()[1]
             )
             dlg = wx.MessageDialog(parent, msg, caption="Error",
                                    style=wx.OK | wx.ICON_ERROR)

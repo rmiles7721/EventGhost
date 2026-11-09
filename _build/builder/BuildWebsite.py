@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,11 +15,8 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import errno
 import os
 import time
-from docutils.core import publish_parts
-from jinja2 import Environment, FileSystemLoader
 from os.path import abspath, join
 
 # Local imports
@@ -36,6 +32,7 @@ class BuildWebsite(builder.Task):
             self.activated = bool(self.buildSetup.args.sync)
 
     def DoTask(self):
+        from jinja2 import Environment, FileSystemLoader
         buildSetup = self.buildSetup
         menuTabs = (HomePage, DocsPage, WikiPage, ForumPage, DownloadPage)
         env = Environment(
@@ -44,22 +41,20 @@ class BuildWebsite(builder.Task):
             ),
             trim_blocks=True
         )
-        env.globals = {
+        env.globals.update({
             "files": GetSetupFiles(join(buildSetup.websiteDir, "downloads")),
             "MENU_TABS": menuTabs,
-        }
-        env.filters = {'rst2html': rst2html}
+        })
+        env.filters["rst2html"] = rst2html
         for page in menuTabs:
             path = os.path.abspath(join(buildSetup.websiteDir, page.outfile))
-            try:
-                os.makedirs(os.path.dirname(path))
-            except os.error, exc:
-                if exc.errno != errno.EEXIST:
-                    raise
-            env.get_template(page.template).stream(CURRENT=page).dump(path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            env.get_template(page.template).stream(CURRENT=page).dump(
+                path, encoding="utf-8"
+            )
 
 
-class FileData(object):
+class FileData:
     def __init__(self, path):
         self.path = path
         self.target = os.path.basename(path)
@@ -70,7 +65,7 @@ class FileData(object):
         self.size = "%0.1f MB" % (fileStat.st_size / 1024.0 / 1024)
 
 
-class Page(object):
+class Page:
     def __init__(self):
         pass
 
@@ -121,14 +116,16 @@ def GetSetupFiles(srcDir):
                 fileData = FileData(path)
                 files.append(fileData)
 
-    def Cmp(x, y):
-        x = x.target.split("_")[1].replace("r", "").split(".")
-        y = y.target.split("_")[1].replace("r", "").split(".")
-        x = [int(s) for s in x]
-        y = [int(s) for s in y]
-        return cmp(x, y)
+    def SortKey(fileData):
+        version = fileData.target.split("_")[1].replace("r", "")
+        key = []
+        for part in version.replace("-", ".").split("."):
+            digits = "".join(c for c in part if c.isdigit())
+            key.append(int(digits) if digits else 0)
+        return key
 
-    return list(reversed(sorted(files, cmp=Cmp)))
+    return sorted(files, key=SortKey, reverse=True)
 
 def rst2html(rst):
+    from docutils.core import publish_parts
     return publish_parts(rst, writer_name="html")["fragment"]

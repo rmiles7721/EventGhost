@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -35,5 +34,5 @@ class TranslatableStringsMeta(type):
         return defaultText
 
 
-class TranslatableStrings:
-    __metaclass__ = TranslatableStringsMeta
+class TranslatableStrings(metaclass=TranslatableStringsMeta):
+    pass

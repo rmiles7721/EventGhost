@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -50,7 +49,7 @@ class MasterPasswordDialog(wx.Dialog):
         event.Skip()
 
 
-class Password(object):
+class Password:
     database = {}
     instances = weakref.WeakKeyDictionary()
     masterkey = "EventGhost"
@@ -65,7 +64,7 @@ class Password(object):
         self.guid = guid
 
     def __new__(cls, *args, **kwargs):
-        self = super(Password, cls).__new__(cls)
+        self = super().__new__(cls)
         cls.instances[self] = 1
         return self
 
@@ -73,9 +72,6 @@ class Password(object):
         return "eg.Password(%r)" % self.guid
 
     def __str__(self):
-        return self.Get()
-
-    def __unicode__(self):
         return self.Get()
 
     def Get(self):
@@ -87,25 +83,29 @@ class Password(object):
     @classmethod
     def GetDatabaseContent(cls):
         newDatabase = {}
-        for instance in cls.instances.keys():
+        for instance in list(cls.instances.keys()):
             guid = instance.guid
             try:
                 newDatabase[guid] = cls.database[guid]
             except KeyError:
                 pass
         if len(newDatabase) == 0:
-            return ""
-        text = pickle.dumps(newDatabase)
-        key = cls.masterkey
-        # The length of the key must be a multiple of 16
-        key = key + "X" * (16 - len(key) % 16)
+            return b""
+        # protocol 2 keeps the data readable by older EventGhost versions
+        text = pickle.dumps(newDatabase, 2)
         hashObj = hashlib.md5()
         hashObj.update(text)
         textHash = hashObj.digest()
         length = len(textHash + text) + 4
-        padding = ("X" * (32 - length % 32))
-        paddedString = textHash + struct.pack("L", length) + text + padding
-        return AES.new(key, AES.MODE_ECB).encrypt(paddedString)
+        padding = (b"X" * (32 - length % 32))
+        paddedString = textHash + struct.pack("<I", length) + text + padding
+        return AES.new(cls._GetKey(), AES.MODE_ECB).encrypt(paddedString)
+
+    @classmethod
+    def _GetKey(cls):
+        key = cls.masterkey.encode("utf-8")
+        # The length of the key must be a multiple of 16
+        return key + b"X" * (16 - len(key) % 16)
 
     def Set(self, password):
         self.database[self.guid] = password
@@ -115,12 +115,13 @@ class Password(object):
         if not data:
             cls.database = {}
             return
-        key = cls.masterkey
-        # The length of the key must be a multiple of 16
-        key = key + "X" * (16 - (len(key) % 16))
-        paddedString = AES.new(key, AES.MODE_ECB).decrypt(data)
+        if len(data) % 16:
+            eg.PrintError("Decryption error.")
+            cls.database = {}
+            return
+        paddedString = AES.new(cls._GetKey(), AES.MODE_ECB).decrypt(data)
         textHash = paddedString[:16]
-        length = struct.unpack("L", paddedString[16:20])[0]
+        length = struct.unpack("<I", paddedString[16:20])[0]
         plaintext = paddedString[20:length]
         hashObj = hashlib.md5()
         hashObj.update(plaintext)
@@ -129,7 +130,11 @@ class Password(object):
             eg.PrintError("Decryption error.")
             cls.database = {}
             return
-        cls.database = pickle.loads(plaintext)
+        try:
+            cls.database = pickle.loads(plaintext, encoding="utf-8")
+        except UnicodeDecodeError:
+            # Python 2 8-bit strings that are not UTF-8
+            cls.database = pickle.loads(plaintext, encoding="latin-1")
 
 
 def GetMachineKey():
@@ -138,13 +143,7 @@ def GetMachineKey():
     GetVolumeInformation(
         "C:\\", None, 0, byref(volumeSerialBuffer), None, None, None, 0
     )
-    value = volumeSerialBuffer.value
-    volumeSerial = (
-        chr((value >> 24) & 0xFF) +
-        chr((value >> 16) & 0xFF) +
-        chr((value >> 8) & 0xFF) +
-        chr(value & 0xFF)
-    )
+    volumeSerial = volumeSerialBuffer.value.to_bytes(4, "big")
     # The last 6 bytes of the UUID returned from UuidCreateSequential contain
     # the hardware MAC address.
     uuid = ctypes.create_string_buffer(16)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -21,7 +20,6 @@ import logging
 import os
 import sys
 import tempfile
-import threading
 from os.path import abspath, dirname, exists, join
 
 # Local imports
@@ -35,8 +33,11 @@ from builder.Utils import (
 
 logger = logging.getLogger()
 
+# Oldest Python version EventGhost can be built with (64-bit only).
+MIN_PYTHON = (3, 15)
 
-class Task(object):
+
+class Task:
     value = None
     visible = True
     enabled = True
@@ -59,7 +60,7 @@ class Task(object):
         logger.log(22, " ".join(args))
 
 
-class Builder(object):
+class Builder:
     def __init__(self):
         if not VirtualEnv.Running() and VirtualEnv.Exists():
             VirtualEnv.Activate()
@@ -79,13 +80,16 @@ class Builder(object):
         self.outputDir = join(self.buildDir, "output")
         self.websiteDir = join(self.outputDir, "website")
 
-        if Is64bitInterpreter():
+        if not Is64bitInterpreter():
             print(
-                "ERROR: Sorry, EventGhost can't be built with the 64-bit "
+                "ERROR: Sorry, EventGhost must be built with the 64-bit "
                 "version of Python!"
             )
             sys.exit(1)
-        elif not exists(self.pyVersionDir):
+        elif (
+            sys.version_info[:2] < MIN_PYTHON or
+            not exists(self.pyVersionDir)
+        ):
             print(
                 "ERROR: Sorry, EventGhost can't be built with Python %d.%d!"
                 % sys.version_info[:2]
@@ -115,7 +119,7 @@ class Builder(object):
 
         LogToFile(join(self.outputDir, "Build.log"), self.args.verbose)
 
-        from CheckDependencies import CheckDependencies
+        from .CheckDependencies import CheckDependencies
         if not CheckDependencies(self):
             sys.exit(1)
 
@@ -132,7 +136,7 @@ class Builder(object):
                 msg = "WARNING: Specified `github.token` is invalid!\n" + msg
             if not IsCIBuild():
                 token = ""
-                print msg
+                print(msg)
             else:
                 token = os.environ.get("GITHUB_TOKEN")
             self.gitConfig = {
@@ -160,7 +164,10 @@ class Builder(object):
         parser.add_argument(
             "-b", "--build",
             action="store_true",
-            help="build imports, lib%s, and interpreters" % self.pyVersionStr,
+            help=(
+                "build imports and freeze EventGhost.exe, py.exe, pyw.exe "
+                "and lib%s with PyInstaller" % self.pyVersionStr
+            ),
         )
         parser.add_argument(
             "-c", "--check",
@@ -212,15 +219,15 @@ class Builder(object):
         return parser.parse_args()
 
     def Start(self):
-        from Tasks import TASKS
+        from .Tasks import TASKS
         self.tasks = [task(self) for task in TASKS]
-        from Config import Config
+        from .Config import Config
         self.config = Config(self, join(self.outputDir, "Build.ini"))
         for task in self.tasks:
             task.Setup()
         (self.appVersion, self.appVersionInfo) = GetVersion(self)
         if self.showGui:
-            import Gui
+            from . import Gui
             Gui.Main(self)
         else:
             builder.Tasks.Main(self)

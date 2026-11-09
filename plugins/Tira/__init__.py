@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -125,7 +124,7 @@ class Tira(eg.RawReceiverPlugin):
 
 
     def MyEventCallback(self, eventString):
-        eventsuffix = eventString
+        eventsuffix = eventString.decode("latin-1")
         self.TriggerEvent(eventsuffix)
         return 0
 
@@ -147,7 +146,8 @@ class TransmitIR(eg.ActionBase):
         if self.plugin.dll is None:
             raise self.Exceptions.DeviceNotReady
         if self.plugin.dll.tira_transmit(
-            repeatCount-1, frequency, c_char_p(irData), len(irData)
+            repeatCount-1, frequency, c_char_p(irData.encode("latin-1")),
+            len(irData)
         ):
             raise self.Exception("Error in tira_transmit")
 
@@ -195,7 +195,7 @@ class TransmitIR(eg.ActionBase):
             dlg.Destroy()
 
         captureButton = wx.Button(panel, -1, "Learn IR Code")
-        lowerSizer.Add(captureButton, 0, wx.ALIGN_RIGHT)
+        lowerSizer.Add(captureButton, 0)
         captureButton.Bind(wx.EVT_BUTTON, OnCapture)
 
         panel.sizer.Add(lowerSizer, 0, wx.EXPAND)
@@ -267,10 +267,8 @@ class IRLearnDialog(wx.Dialog):
             else:
                 time.sleep(0.01)
         if self.shouldRun:
-            result = ""
-            for x in data[:size.value]:
-                result += chr(x)
-            self.result = result
+            # irData is kept as a latin-1 str for config compatibility
+            self.result = bytes(data[:size.value]).decode("latin-1")
             dll.tira_delete(data)
         else:
             dll.tira_cancel_capture()

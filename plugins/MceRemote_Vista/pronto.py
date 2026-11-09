@@ -21,7 +21,7 @@ def ConvertIrCodeToProntoRaw(freq,data):
     if len(prontoData) % 2 != 0:
         prontoData.append(SignalFree)
 
-    prontoData[3] = ( len(prontoData)-4 )/ 2
+    prontoData[3] = ( len(prontoData)-4 ) // 2
     out = '%04X'%int(prontoData[0])
     for v in prontoData[1:]:
         out = out + ' %04X'%int(v)
@@ -251,6 +251,6 @@ def Pronto2MceTimings(pronto,nRepeat = 0):
     freq, timings = myFunc(prontoData,nRepeat)
     try:
         freq, timings = myFunc(prontoData,nRepeat)
-    except Exception, exc:
+    except Exception as exc:
         raise exc
     return freq, timings

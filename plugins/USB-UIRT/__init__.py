@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -58,9 +57,9 @@ eg.RegisterPlugin(
 import wx
 from ctypes import (
     c_int, c_uint, c_ulong, byref, c_ubyte, c_char_p, c_void_p, POINTER,
-    WINFUNCTYPE, Structure, GetLastError, create_string_buffer, WinDLL,
-    string_at,
+    WINFUNCTYPE, Structure, get_last_error, create_string_buffer, WinDLL,
 )
+from ctypes.wintypes import BOOL, HANDLE
 import datetime
 import threading
 
@@ -108,8 +107,9 @@ class Text:
                 "your remote until learning is complete..."
 
 
-INVALID_HANDLE_VALUE = -1
+INVALID_HANDLE_VALUE = c_void_p(-1).value
 UINT32 = c_uint
+HUUHANDLE = c_void_p
 
 class UUINFO(Structure):
     _fields_ = (
@@ -139,8 +139,39 @@ UUIRTDRV_IRFMT_LEARN_FORCEFREQ = 0x0400
 UUIRTDRV_IRFMT_LEARN_FREQDETECT    = 0x0800
 
 
-UUCALLBACKPROC = WINFUNCTYPE(c_int, POINTER(c_ubyte), c_ulong, c_ulong)
+UUCALLBACKPROC = WINFUNCTYPE(c_int, POINTER(c_ubyte), c_ulong, c_void_p)
 LEARNCALLBACKPROC = WINFUNCTYPE(c_int, c_uint, c_uint, c_ulong, c_void_p)
+
+
+def LoadDriver():
+    # Declare prototypes so handles/pointers are not truncated on x64.
+    dll = WinDLL('uuirtdrv', use_last_error=True)
+    dll.UUIRTGetDrvInfo.argtypes = [POINTER(c_uint)]
+    dll.UUIRTGetDrvInfo.restype = BOOL
+    dll.UUIRTOpenEx.argtypes = [c_char_p, c_int, c_void_p, c_void_p]
+    dll.UUIRTOpenEx.restype = HUUHANDLE
+    dll.UUIRTClose.argtypes = [HUUHANDLE]
+    dll.UUIRTClose.restype = BOOL
+    dll.UUIRTGetUUIRTInfo.argtypes = [HUUHANDLE, POINTER(UUINFO)]
+    dll.UUIRTGetUUIRTInfo.restype = BOOL
+    dll.UUIRTSetUUIRTConfig.argtypes = [HUUHANDLE, UINT32]
+    dll.UUIRTSetUUIRTConfig.restype = BOOL
+    dll.UUIRTSetReceiveCallback.argtypes = [HUUHANDLE, c_void_p, c_void_p]
+    dll.UUIRTSetReceiveCallback.restype = BOOL
+    dll.UUIRTSetRawReceiveCallback.argtypes = [
+        HUUHANDLE, UUCALLBACKPROC, c_void_p
+    ]
+    dll.UUIRTSetRawReceiveCallback.restype = BOOL
+    dll.UUIRTTransmitIR.argtypes = [
+        HUUHANDLE, c_char_p, c_int, c_int, c_int, HANDLE, c_void_p, c_void_p
+    ]
+    dll.UUIRTTransmitIR.restype = BOOL
+    dll.UUIRTLearnIR.argtypes = [
+        HUUHANDLE, c_int, c_char_p, LEARNCALLBACKPROC, c_void_p,
+        POINTER(c_int), c_uint, c_void_p, c_void_p
+    ]
+    dll.UUIRTLearnIR.restype = BOOL
+    return dll
 
 
 class USB_UIRT(eg.IrDecoderPlugin):
@@ -167,8 +198,8 @@ class USB_UIRT(eg.IrDecoderPlugin):
         self.args = (ledRX, ledTX, legacyRX, repeatStopCodes)
         self.codeFormat = UUIRTDRV_IRFMT_PRONTO
         try:
-            dll = WinDLL('uuirtdrv')
-        except:
+            dll = LoadDriver()
+        except Exception:
             raise self.Exceptions.DriverNotFound
         puDrvVersion = c_uint(0)
         if not dll.UUIRTGetDrvInfo(byref(puDrvVersion)):
@@ -180,9 +211,9 @@ class USB_UIRT(eg.IrDecoderPlugin):
             self.deviceStr = "USB-UIRT-%s" % self.info.evalName[-1]
         else:
             self.deviceStr = "USB-UIRT"
-        hDrvHandle = dll.UUIRTOpenEx(self.deviceStr, 0, 0, 0)
+        hDrvHandle = dll.UUIRTOpenEx(self.deviceStr.encode('ascii'), 0, None, None)
         if hDrvHandle == INVALID_HANDLE_VALUE:
-            err = GetLastError()
+            err = get_last_error()
             if err == UUIRTDRV_ERR_NO_DLL:
                 raise self.Exceptions.DriverNotFound
             elif err == UUIRTDRV_ERR_NO_DEVICE:
@@ -214,7 +245,7 @@ class USB_UIRT(eg.IrDecoderPlugin):
         res = dll.UUIRTSetRawReceiveCallback(
             self.hDrvHandle,
             self.receiveProc,
-            0
+            None
         )
         if not res:
             self.dll = None
@@ -234,11 +265,11 @@ class USB_UIRT(eg.IrDecoderPlugin):
                 raise self.Exception("Error calling UUIRTClose")
 
             # fix for USB-UIRT driver bug, See OnComputerSuspend for details.
-            self.hDrvHandle = dll.UUIRTOpenEx(self.deviceStr, 0, 0, 0)
+            self.hDrvHandle = dll.UUIRTOpenEx(self.deviceStr.encode('ascii'), 0, None, None)
             # without the UUIRTSetUUIRTConfig call, the driver seems to need
             # much more time to close.
             self.SetConfig(*self.args)
-            dll.UUIRTSetReceiveCallback(self.hDrvHandle, None, 0)
+            dll.UUIRTSetReceiveCallback(self.hDrvHandle, None, None)
             dll.UUIRTClose(self.hDrvHandle)
             self.dll = None
 
@@ -253,8 +284,8 @@ class USB_UIRT(eg.IrDecoderPlugin):
         if dll is None:
             return
         dll.UUIRTClose(self.hDrvHandle)
-        self.hDrvHandle = dll.UUIRTOpenEx(self.deviceStr, 0, 0, 0)
-        dll.UUIRTSetReceiveCallback(self.hDrvHandle, None, 0)
+        self.hDrvHandle = dll.UUIRTOpenEx(self.deviceStr.encode('ascii'), 0, None, None)
+        dll.UUIRTSetReceiveCallback(self.hDrvHandle, None, None)
 
 
     def OnComputerResume(self, suspendType):
@@ -262,8 +293,8 @@ class USB_UIRT(eg.IrDecoderPlugin):
         if dll is None:
             return
         dll.UUIRTClose(self.hDrvHandle)
-        self.hDrvHandle = dll.UUIRTOpenEx(self.deviceStr, 0, 0, 0)
-        dll.UUIRTSetRawReceiveCallback(self.hDrvHandle, self.receiveProc, 0)
+        self.hDrvHandle = dll.UUIRTOpenEx(self.deviceStr.encode('ascii'), 0, None, None)
+        dll.UUIRTSetRawReceiveCallback(self.hDrvHandle, self.receiveProc, None)
         self.SetConfig(*self.args)
 
 
@@ -337,7 +368,7 @@ class USB_UIRT(eg.IrDecoderPlugin):
             wx.StaticBox(panel, -1, text.uuInfo),
             wx.VERTICAL
         )
-        infoSizer = wx.FlexGridSizer(3, 2)
+        infoSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=0, hgap=0)
         infoSizer.AddMany([
             (panel.StaticText(text.uuProtocol), 0, wx.EXPAND),
             (panel.StaticText(protocolVersion), 0, wx.EXPAND),
@@ -401,13 +432,13 @@ class TransmitIR(eg.ActionClass):
             code = ""
         if not self.plugin.dll.UUIRTTransmitIR(
             self.plugin.hDrvHandle,    # hHandle
-            c_char_p(code),     # IRCode
+            code.encode('ascii'), # IRCode
             codeFormat,         # codeFormat
             repeatCount,        # repeatCount
             inactivityWaitTime, # inactivityWaitTime
-            0,                  # hEvent
-            0,                  # reserved1
-            0                   # reserved2
+            None,               # hEvent
+            None,               # reserved1
+            None                # reserved2
         ):
             raise self.Exceptions.DeviceNotReady
 
@@ -489,7 +520,7 @@ class TransmitIR(eg.ActionClass):
         gridSizer.Add(
             learnButton,
             (0,5),
-            flag=wx.ALIGN_RIGHT|wx.EXPAND
+            flag=wx.EXPAND
         )
         gridSizer.AddGrowableCol(4, 1)
 
@@ -589,9 +620,9 @@ class IRLearnDialog(eg.Dialog):
 
         rightSizer = wx.BoxSizer(wx.VERTICAL)
         rightSizer.Add((15, 15))
-        rightSizer.Add(burstButton, 0, wx.EXPAND|wx.ALIGN_RIGHT)
+        rightSizer.Add(burstButton, 0, wx.EXPAND)
         rightSizer.Add((5, 5))
-        rightSizer.Add(cancelButton, 0, wx.EXPAND|wx.ALIGN_RIGHT)
+        rightSizer.Add(cancelButton, 0, wx.EXPAND)
         rightSizer.Add((0, 0), 1)
         rightSizer.Add(carrierFreqSizer, 0, wx.EXPAND)
 
@@ -642,7 +673,7 @@ class IRLearnDialog(eg.Dialog):
 
 
     def LearnThread(self):
-        learnBuffer = create_string_buffer('\000' * 2048)
+        learnBuffer = create_string_buffer(2048)
         self.dll.UUIRTLearnIR(
             self.hDrvHandle,                       # hHandle
             self.codeFormat,                       # codeFormat
@@ -651,28 +682,40 @@ class IRLearnDialog(eg.Dialog):
             0x5a5a5a5a,                            # userData
             byref(self.bAbortLearn),               # *pAbort
             0,                                     # param1
-            0,                                     # reserved0
-            0                                      # reserved1
+            None,                                  # reserved0
+            None                                   # reserved1
         )
         if self.bAbortLearn.value != 1:
-            self.OnLearnSuccess(learnBuffer.value)
+            self.OnLearnSuccess(learnBuffer.value.decode('ascii', 'replace'))
         self.learnThreadAbortEvent.set()
 
 
     def LearnCallback(self, progress, sigQuality, carrierFreq, userData):
+        # called from the learn thread -> marshal GUI updates to main thread
+        wx.CallAfter(self.UpdateLearnProgress, progress, sigQuality, carrierFreq)
+        return 0
+
+
+    def UpdateLearnProgress(self, progress, sigQuality, carrierFreq):
+        if not self:  # dialog already destroyed
+            return
         if progress > 0:
             self.burstButton.Enable(True)
         self.progressCtrl.SetValue(progress)
         self.sigQualityCtrl.SetValue(sigQuality)
         self.carrierFreqCtrl.SetLabel(
-            "%d.%03d kHz" % (carrierFreq / 1000, carrierFreq % 1000)
+            "%d.%03d kHz" % (carrierFreq // 1000, carrierFreq % 1000)
         )
-        return 0
 
 
     def OnLearnSuccess(self, code):
         self.code = code
-        self.Close()
+        wx.CallAfter(self.CloseIfAlive)
+
+
+    def CloseIfAlive(self):
+        if self:
+            self.Close()
 
 
     def OnRawBox(self, event):

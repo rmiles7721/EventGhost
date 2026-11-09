@@ -1,4 +1,3 @@
-﻿# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -21,11 +20,10 @@ import sys
 import os
 import site
 import winreg
-from types import ModuleType
 
 
 version = sys.version_info[:2]
-currentDir = os.path.dirname(__file__.decode('mbcs'))
+currentDir = os.path.dirname(os.path.abspath(__file__))
 install_directory, folder_name = os.path.split(currentDir)
 
 while not folder_name:
@@ -38,14 +36,14 @@ sitePackagesDir = os.path.join(
     "site-packages"
 )
 
-sys.path.insert(0, mainDir.encode('mbcs'))
-sys.path.insert(1, sitePackagesDir.encode('mbcs'))
+sys.path.insert(0, mainDir)
+sys.path.insert(1, sitePackagesDir)
 
-os.environ['REQUESTS_CA_BUNDLE'] = os.path.join(
-    sitePackagesDir,
-    'requests',
-    'cacert.pem'
-)
+# Only point requests at a bundled CA file if we actually ship one there
+# (when running from source the venv's requests/certifi is used).
+_caBundle = os.path.join(sitePackagesDir, 'requests', 'cacert.pem')
+if os.path.exists(_caBundle):
+    os.environ['REQUESTS_CA_BUNDLE'] = _caBundle
 
 try:
     if "PYTHONPATH" in os.environ:

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -39,8 +38,42 @@ from eg.WinApi.Dynamic import (
     OPEN_EXISTING,
     FILE_ATTRIBUTE_NORMAL,
     FILE_FLAG_OVERLAPPED,
-    INVALID_HANDLE_VALUE,
 )
+from ctypes import c_void_p, c_char_p, c_ubyte, c_ushort, c_ulong
+from ctypes.wintypes import BOOL
+
+INVALID_HANDLE_VALUE = c_void_p(-1).value
+
+
+def SetupPrototypes(dll):
+    """Declare the ftd2xx prototypes so handles are not truncated on x64."""
+    FT_HANDLE = c_void_p
+    dll.FT_W32_CreateFile.restype = FT_HANDLE
+    dll.FT_W32_CreateFile.argtypes = [
+        c_char_p, DWORD, DWORD, c_void_p, DWORD, DWORD, c_void_p
+    ]
+    for name in ("FT_W32_WriteFile", "FT_W32_ReadFile"):
+        func = getattr(dll, name)
+        func.restype = BOOL
+        func.argtypes = [FT_HANDLE, c_void_p, DWORD, c_void_p, c_void_p]
+    dll.FT_W32_ClearCommError.restype = BOOL
+    dll.FT_W32_ClearCommError.argtypes = [FT_HANDLE, c_void_p, c_void_p]
+    dll.FT_W32_CloseHandle.restype = BOOL
+    dll.FT_W32_CloseHandle.argtypes = [FT_HANDLE]
+    dll.FT_SetLatencyTimer.restype = c_ulong
+    dll.FT_SetLatencyTimer.argtypes = [FT_HANDLE, c_ubyte]
+    dll.FT_SetBaudRate.restype = c_ulong
+    dll.FT_SetBaudRate.argtypes = [FT_HANDLE, c_ulong]
+    dll.FT_SetDataCharacteristics.restype = c_ulong
+    dll.FT_SetDataCharacteristics.argtypes = [
+        FT_HANDLE, c_ubyte, c_ubyte, c_ubyte
+    ]
+    dll.FT_SetFlowControl.restype = c_ulong
+    dll.FT_SetFlowControl.argtypes = [FT_HANDLE, c_ushort, c_ubyte, c_ubyte]
+    dll.FT_SetTimeouts.restype = c_ulong
+    dll.FT_SetTimeouts.argtypes = [FT_HANDLE, c_ulong, c_ulong]
+    dll.FT_GetModemStatus.restype = c_ulong
+    dll.FT_GetModemStatus.argtypes = [FT_HANDLE, c_void_p]
 
 FT_OPEN_BY_DESCRIPTION = 2
 
@@ -62,7 +95,7 @@ class Fhz1000Pc(eg.PluginBase):
 
     def __start__(self):
         self.timeTask = None
-        self.readBuffer = ""
+        self.readBuffer = b""
 
         global d2xx
         try:
@@ -72,16 +105,17 @@ class Fhz1000Pc(eg.PluginBase):
                 "FHZ PC DLL not found (ftd2xx.dll).\n"
                 "Make sure you have installed the driver for the device!"
             )
+        SetupPrototypes(d2xx)
         self.ftHandle = d2xx.FT_W32_CreateFile(
-            'ELV FHZ 1000 PC',
+            b'ELV FHZ 1000 PC',
             GENERIC_READ|GENERIC_WRITE,
             0, # exclusive access
-            0, # no security
+            None, # no security
             OPEN_EXISTING,
             FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OVERLAPPED|FT_OPEN_BY_DESCRIPTION,
-            0
+            None
         )
-        if self.ftHandle == INVALID_HANDLE_VALUE:
+        if self.ftHandle in (None, INVALID_HANDLE_VALUE):
             raise self.Exceptions.DriverNotFound
         self.receiveThread = eg.SerialThread(self.ftHandle)
         self.receiveThread._WriteFile = d2xx.FT_W32_WriteFile
@@ -142,27 +176,27 @@ class Fhz1000Pc(eg.PluginBase):
     def HandleReceive(self, serial):
         data = serial.Read(512)
         if eg.debugLevel:
-            print "HR: " + " ".join(["%02X" % ord(c) for c in data])
+            print("HR: " + data.hex(" ").upper())
 
 
     def WriteFhzNoWait(self, telegramType, *args):
         crc = 0xff & sum(args)
-        dataStr = "".join([chr(x) for x in args])
-        data = "\x81" + chr(len(dataStr) + 2) + chr(telegramType) + chr(crc) + dataStr
+        dataStr = bytes(args)
+        data = bytes((0x81, len(dataStr) + 2, telegramType, crc)) + dataStr
         if eg.debugLevel:
-            print "W: " + " ".join(["%02X" % ord(c) for c in data])
+            print("W: " + data.hex(" ").upper())
         self.receiveThread.Write(data)
         time.sleep(0.01)
 
 
     def WriteFhz(self, telegramType, *args):
-        maxTime = time.clock() + 1.0
+        maxTime = time.perf_counter() + 1.0
         dwStatus = DWORD()
         while True:
             d2xx.FT_GetModemStatus(self.ftHandle, byref(dwStatus))
             if dwStatus.value & 0xFF == 48:
                 break
-            if time.clock() > maxTime:
+            if time.perf_counter() > maxTime:
                 self.PrintError("FHZ timeout error!")
                 return
             time.sleep(0.01)
@@ -172,18 +206,21 @@ class Fhz1000Pc(eg.PluginBase):
 
     def ReadFhz(self):
         startByte = self.Read(1)
-        if startByte != "\x81":
+        if startByte != b"\x81":
             self.PrintError("Wrong start byte.")
             return None
             # raise FhzException("Wrong start byte.")
-        length = ord(self.Read(1))
-        data = [ord(c) for c in self.Read(length)]
+        length = self.Read(1)
+        if not length:
+            return None
+        length = length[0]
+        data = list(self.Read(length))
         telegramType = data[0]
         crc = data[1]
         newCrc = 0xff & sum(data[2:])
         if eg.debugLevel:
             dataStr = " ".join(["%02X" % x for x in data])
-            print ("-> %02X %02X " % (ord(startByte), length)) + dataStr
+            print(f"-> {startByte[0]:02X} {length:02X} " + dataStr)
         return telegramType, data[2:]
 
 

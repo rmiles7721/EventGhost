@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,6 +17,7 @@
 
 import inspect
 import os
+import re
 import sys
 import threading
 import time
@@ -32,7 +32,6 @@ from docutils.core import publish_parts as ReSTPublishParts
 from docutils.writers.html4css1 import Writer
 from functools import update_wrapper
 from os.path import abspath, dirname, exists, join
-from types import ClassType
 
 # Local imports
 import eg
@@ -41,7 +40,7 @@ import eg
 warnings.filterwarnings(
     action="always",
     category=DeprecationWarning,
-    module='^eg\..*'
+    module=r'^eg\..*'
 )
 
 __all__ = [
@@ -51,9 +50,9 @@ __all__ = [
     "ExecFile", "GetTopLevelWindow", "GetClosestLanguage"
 ]
 
-USER_CLASSES = (type, ClassType)
+USER_CLASSES = (type,)
 
-class Bunch(object):
+class Bunch:
     """
     Universal collection of a bunch of named stuff.
 
@@ -102,7 +101,7 @@ class MyHtmlDocWriter(Writer):
 HTML_DOC_WRITER = MyHtmlDocWriter()
 
 
-class NotificationHandler(object):
+class NotificationHandler:
     __slots__ = ["listeners"]
 
     def __init__(self):
@@ -117,7 +116,7 @@ class VBoxSizer(wx.BoxSizer):  #IGNORE:R0904
 
 def AppUrl(description, url):
     if url:
-        txt = '<p><div align=right><i><font color="#999999" size=-1>%s <a href="%s">%s</a>.</font></i></div></p>' % (
+        txt = '<p><div align=right><i><font color="#999999" size=-1>{} <a href="{}">{}</a>.</font></i></div></p>'.format(
             eg.text.General.supportSentence,
             url,
             eg.text.General.supportLink
@@ -137,7 +136,7 @@ def AssertInActionThread(func):
         return func
 
     def AssertWrapper(*args, **kwargs):
-        if eg.actionThread._ThreadWorker__thread != threading.currentThread():
+        if eg.actionThread._ThreadWorker__thread != threading.current_thread():
             try:
                 raise AssertionError(
                     "Called outside ActionThread: %s() in %s" %
@@ -155,7 +154,7 @@ def AssertInMainThread(func):
         return func
 
     def AssertWrapper(*args, **kwargs):
-        if eg.mainThread != threading.currentThread():
+        if eg.mainThread != threading.current_thread():
             try:
                 raise AssertionError(
                     "Called outside MainThread: %s in %s" %
@@ -178,17 +177,17 @@ def CollectGarbage():
     #gc.set_debug(gc.DEBUG_SAVEALL)
     #gc.set_debug(gc.DEBUG_UNCOLLECTABLE)
     from pprint import pprint
-    print "threshold:", gc.get_threshold()
-    print "unreachable object count:", gc.collect()
+    print("threshold:", gc.get_threshold())
+    print("unreachable object count:", gc.collect())
     garbageList = gc.garbage[:]
     for i, obj in enumerate(garbageList):
-        print "Object Num %d:" % i
+        print("Object Num %d:" % i)
         pprint(obj)
         #print "Referrers:"
         #print(gc.get_referrers(o))
         #print "Referents:"
         #print(gc.get_referents(o))
-    print "Done."
+    print("Done.")
     #print "unreachable object count:", gc.collect()
     #from pprint import pprint
     #pprint(gc.garbage)
@@ -268,18 +267,70 @@ def EnsureVisible(window):
     window.SetRect((left, top, right - left, bottom - top))
 
 def EqualizeWidths(ctrls):
-    maxWidth = max((ctrl.GetBestSize()[0] for ctrl in ctrls))
+    maxWidth = max(ctrl.GetBestSize()[0] for ctrl in ctrls)
     for ctrl in ctrls:
         ctrl.SetMinSize((maxWidth, -1))
 
 def ExecFile(filename, globals=None, locals=None):
     """
-    Replacement for the Python built-in execfile() function, but handles
-    unicode filenames right.
+    Replacement for the Python 2 built-in execfile() function.
     """
-    FSE = sys.getfilesystemencoding()
-    flnm = filename.encode(FSE) if isinstance(filename, unicode) else filename
-    return execfile(flnm, globals, locals)
+    with open(filename, "rb") as f:
+        source = f.read()
+    exec(compile(source, filename, "exec"), globals, locals)
+
+_PY2_LITERAL_RE = re.compile(
+    r"""
+    (?P<comment>\#[^\n]*)
+    |
+    (?<!\w)(?P<prefix>[uUbBrR]{0,2})
+    (?P<string>
+        '''(?:[^'\\]|\\.|'(?!''))*'''
+        | \"\"\"(?:[^"\\]|\\.|"(?!""))*\"\"\"
+        | '(?:[^'\\\n]|\\.)*'
+        | "(?:[^"\\\n]|\\.)*"
+    )
+    |
+    (?<![\w.])(?P<number>0[xX][0-9a-fA-F]+|\d+)(?P<long>[lL])?(?![\w.])
+    """,
+    re.VERBOSE | re.DOTALL
+)
+
+def _FixPy2Literal(match):
+    if match.group("string") is not None:
+        prefix = match.group("prefix")
+        if prefix.lower() == "ur":
+            # Python 2 ur'...' -> Python 3 r'...'
+            prefix = prefix[1]
+        return prefix + match.group("string")
+    number = match.group("number")
+    if number is not None:
+        if len(number) > 1 and number[0] == "0" and number.isdigit():
+            # Python 2 octal literal 0777 -> 0o777
+            number = "0o" + number[1:]
+        return number
+    return match.group(0)
+
+def FixPy2Literals(source):
+    """
+    Rewrite Python 2 only literal syntax in a piece of Python source (as
+    found in configuration and tree files written by the Python 2 version
+    of EventGhost), so it can be compiled by Python 3:
+    123L -> 123, 0777 -> 0o777, ur'..' -> r'..'.
+    u'..' literals are valid Python 3 and are left alone.
+    """
+    return _PY2_LITERAL_RE.sub(_FixPy2Literal, source)
+
+def EvalPy2Literals(source, globals=None, locals=None):
+    """
+    Like eval(), but if the source does not compile, retries after
+    converting Python 2 literal syntax with FixPy2Literals().
+    """
+    try:
+        code = compile(source, "<string>", "eval")
+    except SyntaxError:
+        code = compile(FixPy2Literals(source), "<string>", "eval")
+    return eval(code, globals, locals)
 
 def GetBootTimestamp(unix_timestamp = True):
     """
@@ -347,7 +398,7 @@ def GetFirstParagraph(text):
 
 def GetFuncArgString(func, args, kwargs):
     classname = ""
-    argnames = inspect.getargspec(func)[0]
+    argnames = inspect.getfullargspec(func).args
     start = 0
     if argnames:
         if argnames[0] == "self":
@@ -355,7 +406,7 @@ def GetFuncArgString(func, args, kwargs):
             start = 1
     res = []
     append = res.append
-    for key, value in zip(argnames, args)[start:]:
+    for key, value in list(zip(argnames, args))[start:]:
         append(str(key) + GetMyRepresentation(value))
     for key, value in kwargs.items():
         append(str(key) + GetMyRepresentation(value))
@@ -433,7 +484,7 @@ def LogIt(func):
     if not eg.debugLevel:
         return func
 
-    if func.func_code.co_flags & 0x20:
+    if func.__code__.co_flags & 0x20:
         raise TypeError("Can't wrap generator function")
 
     def LogItWrapper(*args, **kwargs):
@@ -482,7 +533,7 @@ def ParseString(text, filterFunc=None):
                 res = filterFunc(word)
             if res is None:
                 res = eval(word, {}, eg.globals.__dict__)
-            chunks.append(unicode(res))
+            chunks.append(str(res))
             start = end + 1
     chunks.append(text[start:])
     return "".join(chunks)
@@ -496,7 +547,7 @@ def PrepareDocstring(docstring):
     """
     lines = docstring.expandtabs().splitlines()
     # Find minimum indentation of any non-blank lines after first line.
-    margin = sys.maxint
+    margin = sys.maxsize
     for line in lines[1:]:
         content = len(line.lstrip())
         if content:
@@ -505,7 +556,7 @@ def PrepareDocstring(docstring):
     # Remove indentation.
     if lines:
         lines[0] = lines[0].lstrip()
-    if margin < sys.maxint:
+    if margin < sys.maxsize:
         for i in range(1, len(lines)):
             lines[i] = lines[i][margin:]
     # Remove any leading blank lines.
@@ -526,7 +577,11 @@ def Reset():
 
 def SetDefault(targetCls, defaultCls):
     targetDict = targetCls.__dict__
-    for defaultKey, defaultValue in defaultCls.__dict__.iteritems():
+    for defaultKey, defaultValue in list(defaultCls.__dict__.items()):
+        # skip __dict__, __weakref__, __module__, __doc__ ... (Python 2's
+        # old-style classes didn't have most of them)
+        if defaultKey.startswith("__") and defaultKey.endswith("__"):
+            continue
         if defaultKey not in targetDict:
             setattr(targetCls, defaultKey, defaultValue)
         elif type(defaultValue) in USER_CLASSES:
@@ -578,10 +633,10 @@ def TimeIt(func):
         return func
 
     def TimeItWrapper(*args, **kwargs):
-        startTime = time.clock()
+        startTime = time.perf_counter()
         funcName, _ = GetFuncArgString(func, args, kwargs)
         res = func(*args, **kwargs)
-        eg.PrintDebugNotice(funcName + " :" + repr(time.clock() - startTime))
+        eg.PrintDebugNotice(funcName + " :" + repr(time.perf_counter() - startTime))
         return res
 
     return update_wrapper(TimeItWrapper, func)

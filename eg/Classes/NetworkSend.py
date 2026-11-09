@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -20,13 +19,14 @@ import locale
 import socket
 from hashlib import md5
 
-ENCODING = locale.getdefaultlocale()[1]
+# the ANSI code page, like the Python 2 version used on the wire
+ENCODING = locale.getencoding()
 
 
 def ShowError(msg):
     import ctypes
 
-    ctypes.windll.user32.MessageBoxA(
+    ctypes.windll.user32.MessageBoxW(
         0,
         msg,
         "EventGhost - warning",
@@ -40,12 +40,12 @@ def NetworkSend(host, port, password, eventString, payload=None):
     try:
         try:
             sock.connect((host, port))
-        except Exception, e:
-            if e[0] == 10061:
+        except OSError as e:
+            if 10061 in (getattr(e, "winerror", None), e.errno):
                 ShowError(
                     '%s.\n\n'
                     'Maybe the destination computer has not installed\n'
-                    'the plugin "Network event receiver" ?\n' % e[1]
+                    'the plugin "Network event receiver" ?\n' % e.strerror
                 )
             sock.close()
             return False
@@ -54,7 +54,7 @@ def NetworkSend(host, port, password, eventString, payload=None):
         # respond by it self it needs this string, why this odd word ?
         # well if someone is scanning ports "connect" would be very
         # obvious this one you'd never guess :-)
-        sock.sendall("quintessence\n\r")
+        sock.sendall(b"quintessence\n\r")
 
         # The server now returns a cookie, the protocol works like the
         # APOP protocol. The server gives you a cookie you add :<password>
@@ -68,7 +68,7 @@ def NetworkSend(host, port, password, eventString, payload=None):
         cookie = cookie.strip()
 
         # Combine the token <cookie>:<password>
-        token = cookie + ":" + password
+        token = cookie + b":" + password.encode(ENCODING)
 
         # Calculate the digest
         digest = md5(token).hexdigest()
@@ -77,26 +77,26 @@ def NetworkSend(host, port, password, eventString, payload=None):
         digest = digest + "\n"
 
         # Send it to the server
-        sock.sendall(digest)
+        sock.sendall(digest.encode("ascii"))
 
         # Get the answer
         answer = sock.recv(512)
 
         # If the password was correct and you are allowed to connect
         # to the server, you'll get "accept"
-        if (answer.strip() != "accept"):
+        if (answer.strip() != b"accept"):
             raise Exception("Server didn't send 'accept'")
 
         # now just pipe those commands to the server
         if (payload is not None) and (len(payload) > 0):
             for pld in payload:
-                sock.sendall("payload " + pld.encode(ENCODING) + "\n")
+                sock.sendall(("payload " + pld + "\n").encode(ENCODING))
 
         # send the eventstring
-        sock.sendall(eventString.encode(ENCODING) + "\n")
+        sock.sendall((eventString + "\n").encode(ENCODING))
 
         # tell the server that we are done nicely.
-        sock.sendall("close\n")
+        sock.sendall(b"close\n")
     finally:
         sock.close()
 

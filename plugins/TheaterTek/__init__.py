@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # Copyright (C) 2007 Ralph Eisenbach
 #
@@ -329,7 +328,6 @@ import asynchat
 import socket
 import asyncore
 import threading
-import new
 
 ttRequests = (
 ('IP_APPLICATION', '0000', 'Request Application name'),
@@ -561,15 +559,15 @@ class TheaterTekSession(asynchat.async_chat):
         asynchat.async_chat.__init__(self)
 
         # Set up input line terminator
-        self.set_terminator('\r\n')
+        self.set_terminator(b'\r\n')
 
         # Initialize input data buffer
-        self.buffer = ''
+        self.buffer = b''
 
         # create and connect a socket
         self.create_socket(socket.AF_INET, socket.SOCK_STREAM)
         eg.RestartAsyncore()
-        self.settimeout(1.0)
+        self.socket.settimeout(1.0)
         try:
             self.connect(address)
         except:
@@ -611,10 +609,10 @@ class TheaterTekSession(asynchat.async_chat):
         condition set by set_terminator.
         """
         # call the plugins handler method
-        self.plugin.ValueUpdate(self.buffer)
+        self.plugin.ValueUpdate(self.buffer.decode('utf-8', 'replace'))
 
         # reset the buffer
-        self.buffer = ''
+        self.buffer = b''
 
 class stdAction(eg.ActionClass):
 
@@ -649,7 +647,7 @@ class TheaterTek(eg.PluginClass):
         group = self.AddGroup('Requests')
         for className, scancode, descr in ttRequests:
             clsAttributes = dict(name=descr, value=scancode)
-            cls = new.classobj(className, (stdAction,), clsAttributes)
+            cls = type(className, (stdAction,), clsAttributes)
             group.AddAction(cls)
 
         group = self.AddGroup('Commands')
@@ -657,11 +655,11 @@ class TheaterTek(eg.PluginClass):
             clsAttributes = dict(name=descr, value=scancode)
             if ParamDescr == "":
                  if className[0:3] == "IP_":
-                    cls = new.classobj(className, (stdAction,), clsAttributes)
+                    cls = type(className, (stdAction,), clsAttributes)
                  else:
-                    cls = new.classobj(className, (wmAction,), clsAttributes)
+                    cls = type(className, (wmAction,), clsAttributes)
             else:
-                cls = new.classobj(className, (stdActionWithStringParameter,), clsAttributes)
+                cls = type(className, (stdActionWithStringParameter,), clsAttributes)
                 cls.parameterDescription = ParamDescr
             group.AddAction(cls)
 
@@ -749,17 +747,17 @@ class TheaterTek(eg.PluginClass):
             self.waitFlag.set()
             return
         header = text[0:4]
-        state = text[5:].decode('utf-8')
+        state = text[5:]
         self.lastMessage[header] = state
         ttEvent = self.ttEvents.get(header, None)
         if ttEvent is not None:
-            if type(ttEvent) == type({}):
+            if isinstance(ttEvent, dict):
                 eventString = ttEvent.get(state, None)
                 if eventString is not None:
                     self.TriggerEvent(eventString)
                 else:
                     self.TriggerEvent(header, [state])
-            elif type(ttEvent) == type(()):
+            elif isinstance(ttEvent, tuple):
                 suffix2 = ttEvent[1].get(state, None)
                 if suffix2 is not None:
                     self.TriggerEvent(ttEvent[0] + "." + suffix2)
@@ -782,7 +780,7 @@ class TheaterTek(eg.PluginClass):
             self.session = TheaterTekSession(self, (self.host, self.port))
             self.isSessionRunning = True
         try:
-            self.session.sendall(cmdstr + "\r\n")
+            self.session.socket.sendall((cmdstr + "\r\n").encode("utf-8"))
         except:
             self.isSessionRunning = False
             self.TriggerEvent('close')

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/Scheduler/__init__.py
 #
@@ -67,7 +66,6 @@ eg.RegisterPlugin(
 from threading import Thread, Event
 import time
 import os
-import sys
 import calendar
 import random
 
@@ -214,14 +212,9 @@ class SchedulerThread(Thread):
 
 
     def run(self):
-        try:
-            dummy
-        except NameError:
-            dummy = 0
-            init = 1
-            iSynch = 1
-            prevDate = 0
-        random.jumpahead(213)
+        init = 1
+        iSynch = 1
+        prevDate = 0
         self.lst_3 = []
 
 
@@ -310,14 +303,12 @@ class SchedulerThread(Thread):
                 time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
             )
             logStr = timeStamp+"\t"+s+"<br\n>"
-            fileHandle = None
-
-            progData = eg.configDir + '\plugins\Scheduler'
-            if not os.path.exists(progData) and not os.path.isdir(progData):
-                    os.makedirs(progData)
-            fileHandle = open(progData+'/'+'Scheduler.html', 'a')
-            fileHandle.write(logStr)
-            fileHandle.close()
+            progData = os.path.join(eg.configDir, 'plugins', 'Scheduler')
+            os.makedirs(progData, exist_ok=True)
+            with open(
+                os.path.join(progData, 'Scheduler.html'), 'a', encoding='utf-8'
+            ) as fileHandle:
+                fileHandle.write(logStr)
 
 
         def StrCheck(s):
@@ -496,7 +487,7 @@ class SchedulerThread(Thread):
                     SendEvent(j+i*6)
 
             if self.doLogLoops and init == 0:
-                print (
+                print(
                     self.text.nxt_1+
                     self.name+
                     self.text.nxt_2+
@@ -548,7 +539,7 @@ class Scheduler(eg.PluginClass):
         emptyHouse_m = False,
         eventPrefix = "Main"
     ):
-        print self.text.started
+        print(self.text.started)
         self.vacation_m = vacation_m
         self.emptyHouse_m = emptyHouse_m
         self.fixedHolidays = fixedHolidays
@@ -559,15 +550,14 @@ class Scheduler(eg.PluginClass):
         if self.restarted:
             self.restarted = False
             self.RestartAllSchedulers()
-        progData = eg.configDir + '\plugins\Scheduler'
-        if not os.path.exists(progData) and not os.path.isdir(progData):
-                os.makedirs(progData)
+        progData = os.path.join(eg.configDir, 'plugins', 'Scheduler')
+        os.makedirs(progData, exist_ok=True)
 
         self.started = True
 
 
     def __stop__(self):
-        print self.text.closing
+        print(self.text.closing)
         self.AbortAllSchedulers()
         self.started = False
 
@@ -589,18 +579,18 @@ class Scheduler(eg.PluginClass):
 
 
     def SetVar(self, prm):
-        from threading import currentThread
+        from threading import current_thread
         trItem = self.info.treeItem
         args = list(trItem.GetArguments())
         if(
-            self.emptyHouse_m <> prm['3'] or
-            self.vacation_m <> prm['2']
+            self.emptyHouse_m != prm['3'] or
+            self.vacation_m != prm['2']
         ):
             self.restarted = True
             for i in prm:
                 arg = prm[i]
                 args[int(i)] = arg
-            ct = currentThread()
+            ct = current_thread()
             if ct == eg.actionThread._ThreadWorker__thread:
                 trItem.SetArguments(args) # __stop__ / __start__
                 eg.document.SetIsDirty()
@@ -612,7 +602,7 @@ class Scheduler(eg.PluginClass):
                 )
             else:
                 eg.scheduler.AddTask(0.5, self.SetVarMain, trItem, args)
-            print 'Vacation/Empty House modes changed for Scheduler: ', prm
+            print('Vacation/Empty House modes changed for Scheduler: ', prm)
 
 
     #methods to Control schedulers
@@ -634,9 +624,9 @@ class Scheduler(eg.PluginClass):
         emptyHouse_m
     ):
 
-        if self.schedulerThreads.has_key(name):
+        if name in self.schedulerThreads:
             t = self.schedulerThreads[name]
-            if t.isAlive():
+            if t.is_alive():
                 t.AbortScheduler()
             del self.schedulerThreads[name]
         t = SchedulerThread(
@@ -660,7 +650,7 @@ class Scheduler(eg.PluginClass):
 
 
     def AbortScheduler(self, scheduler):
-        if self.schedulerThreads.has_key(scheduler):
+        if scheduler in self.schedulerThreads:
             t = self.schedulerThreads[scheduler]
             t.AbortScheduler()
             del self.schedulerThreads[scheduler]
@@ -710,10 +700,7 @@ class Scheduler(eg.PluginClass):
 
         panel = eg.ConfigPanel(self, resizable=True)
 
-        panel.sizer.Add(
-            wx.StaticText(panel, -1, self.text.listhl),
-            flag = wx.ALIGN_CENTER_VERTICAL
-        )
+        panel.sizer.Add(wx.StaticText(panel, -1, self.text.listhl))
 
         mySizer = wx.GridBagSizer(5, 5)
 
@@ -727,8 +714,8 @@ class Scheduler(eg.PluginClass):
             schedulerListCtrl.InsertColumn(i, colLabel)
 
         #setting col width to fit label
-        schedulerListCtrl.InsertStringItem(0, "Test Scheduler Name")
-        schedulerListCtrl.SetStringItem(0, 1, "Test EventName On")
+        schedulerListCtrl.InsertItem(0, "Test Scheduler Name")
+        schedulerListCtrl.SetItem(0, 1, "Test EventName On")
 
         size = 0
         for i in range(2):
@@ -810,11 +797,11 @@ class Scheduler(eg.PluginClass):
             row = 0
             for i, item in enumerate(self.schedulerThreads):
                 t = self.schedulerThreads[item]
-                if t.isAlive():
-                    schedulerListCtrl.InsertStringItem(row, t.name)
-                    schedulerListCtrl.SetStringItem(row,
+                if t.is_alive():
+                    schedulerListCtrl.InsertItem(row, t.name)
+                    schedulerListCtrl.SetItem(row,
                         1, t.eventNameOn)
-                    schedulerListCtrl.SetStringItem(row,
+                    schedulerListCtrl.SetItem(row,
                         2, t.eventNameOff)
                     row += 1
             ListSelection(wx.CommandEvent())
@@ -850,7 +837,7 @@ class Scheduler(eg.PluginClass):
 
         def OnSize(event):
             schedulerListCtrl.SetColumnWidth(
-                6,
+                len(self.text.colLabels) - 1,
                 wx.LIST_AUTOSIZE_USEHEADER
             )
             event.Skip()
@@ -1999,7 +1986,7 @@ class SetVacationON(eg.ActionClass):
             prm = {'3':self.plugin.emptyHouse_m, '2':True}
             self.plugin.SetVar(prm)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
 
@@ -2012,7 +1999,7 @@ class SetVacationOFF(eg.ActionClass):
             prm = {'3':self.plugin.emptyHouse_m, '2':False}
             self.plugin.SetVar(prm)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
 
@@ -2025,7 +2012,7 @@ class SetEmptyHouseON(eg.ActionClass):
             prm = {'3':True, '2':self.plugin.vacation_m}
             self.plugin.SetVar(prm)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 
 
 
@@ -2038,5 +2025,5 @@ class SetEmptyHouseOFF(eg.ActionClass):
             prm = {'3':False, '2':self.plugin.vacation_m}
             self.plugin.SetVar(prm)
         else:
-            print self.text.txtInit
+            print(self.text.txtInit)
 

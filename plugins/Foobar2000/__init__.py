@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/Foobar2000/__init__.py
 #
@@ -75,8 +74,42 @@ eg.RegisterPlugin(
 # Now import some other modules that are needed for the special purpose of
 # this plugin.
 import os
-import _winreg
+import winreg
 from win32api import ShellExecute
+
+UNINSTALL_KEY = (
+    "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\foobar2000"
+)
+
+
+def _OpenUninstallKey():
+    """
+    Open foobar2000's uninstall key. Older foobar2000 versions are 32-bit
+    and register in the 32-bit registry view, so look there as well.
+    """
+    for view in (0, winreg.KEY_WOW64_32KEY):
+        try:
+            return winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, UNINSTALL_KEY, 0,
+                winreg.KEY_READ | view
+            )
+        except OSError:
+            pass
+    raise OSError("foobar2000 uninstall key not found")
+
+
+def _VersionTuple(version):
+    result = []
+    for part in str(version or "").split("."):
+        digits = ""
+        for char in part:
+            if not char.isdigit():
+                break
+            digits += char
+        if not digits:
+            break
+        result.append(int(digits))
+    return tuple(result)
 
 
 # This plugin will create its actions dynamically from a list of data.
@@ -310,11 +343,11 @@ class Foobar2000(eg.PluginClass):
     def __start__(self, foobar2000Path=None, useRunCmdPlugin=None):
         if foobar2000Path is None:
             foobar2000Path = self.GetFoobar2000Path()
-        if not os.path.exists(foobar2000Path):
+        if not foobar2000Path or not os.path.exists(foobar2000Path):
             raise self.Exceptions.ProgramNotFound
         self.foobar2000Path = foobar2000Path
         if useRunCmdPlugin is None:
-            useRunCmdPlugin = ( self.GetFoobar2000Version() >= '1.0' )
+            useRunCmdPlugin = _VersionTuple(self.GetFoobar2000Version()) >= (1, 0)
         self.useRunCmdPlugin = useRunCmdPlugin
 
 
@@ -328,7 +361,7 @@ class Foobar2000(eg.PluginClass):
                     "foobar2000.exe"
                 )
         if useRunCmdPlugin is None:
-            useRunCmdPlugin = ( self.GetFoobar2000Version() >= '1.0' )
+            useRunCmdPlugin = _VersionTuple(self.GetFoobar2000Version()) >= (1, 0)
         panel = eg.ConfigPanel()
         filepathCtrl = eg.FileBrowseButton(
             panel,
@@ -356,18 +389,15 @@ class Foobar2000(eg.PluginClass):
         the Windows registry.
         """
         try:
-            fb = _winreg.OpenKey(
-                _winreg.HKEY_LOCAL_MACHINE,
-                "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\foobar2000"
-            )
+            fb = _OpenUninstallKey()
             try:
-                foobar2000Path, dummy =_winreg.QueryValueEx(fb, "InstallLocation")
-            except WindowsError:
-                foobar2000Path, dummy =_winreg.QueryValueEx(fb, "UninstallString")
+                foobar2000Path, dummy =winreg.QueryValueEx(fb, "InstallLocation")
+            except OSError:
+                foobar2000Path, dummy =winreg.QueryValueEx(fb, "UninstallString")
                 foobar2000Path = os.path.dirname(foobar2000Path)
-            _winreg.CloseKey(fb)
+            winreg.CloseKey(fb)
             foobar2000Path = os.path.join(foobar2000Path, "foobar2000.exe")
-        except WindowsError:
+        except OSError:
             foobar2000Path = None
         return foobar2000Path
 
@@ -377,13 +407,10 @@ class Foobar2000(eg.PluginClass):
         Get the version of Foobar2000 through querying the Windows registry.
         """
         try:
-            fb = _winreg.OpenKey(
-                _winreg.HKEY_LOCAL_MACHINE,
-                "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\foobar2000"
-            )
-            foobar2000Version, dummy =_winreg.QueryValueEx(fb, "DisplayVersion")
-            _winreg.CloseKey(fb)
-        except WindowsError:
+            fb = _OpenUninstallKey()
+            foobar2000Version, dummy =winreg.QueryValueEx(fb, "DisplayVersion")
+            winreg.CloseKey(fb)
+        except OSError:
             foobar2000Version= None
         return foobar2000Version
 

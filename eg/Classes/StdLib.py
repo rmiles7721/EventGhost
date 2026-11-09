@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,9 +15,16 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-class DynamicModuleLoader(object):
+class DynamicModuleLoader:
     def __getattr__(self, name):
-        module = __import__(name, None, None, [name], 0)
+        if name.startswith("__"):
+            raise AttributeError(name)
+        try:
+            module = __import__(name, None, None, [name], 0)
+        except ModuleNotFoundError as exc:
+            if exc.name != name:
+                raise
+            raise AttributeError(name) from None
         self.__dict__[name] = module
         return module
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -40,14 +39,14 @@ class StatusBar(wx.StatusBar):
 
         checkBox = wx.CheckBox(self, -1, eg.text.MainFrame.onlyLogAssigned)
         self.checkBox = checkBox
-        colour = wx.SystemSettings_GetColour(wx.SYS_COLOUR_MENUBAR)
+        colour = wx.SystemSettings.GetColour(wx.SYS_COLOUR_MENUBAR)
         checkBox.SetBackgroundColour(colour)
         self.checkBoxColour = checkBox.GetForegroundColour()
         checkBox.SetValue(eg.config.onlyLogAssigned)
         self.SetCheckBoxColour(eg.config.onlyLogAssigned)
         checkBox.Bind(wx.EVT_CHECKBOX, self.OnCheckBox)
         checkBox.SetPosition((rect.x + 2, rect.y + 2))
-        checkBox.SetToolTipString(eg.text.MainFrame.onlyLogAssignedToolTip)
+        checkBox.SetToolTip(eg.text.MainFrame.onlyLogAssignedToolTip)
 
         eg.Bind("ProcessingChange", self.OnProcessingChange)
         self.Reposition()
@@ -80,7 +79,7 @@ class StatusBar(wx.StatusBar):
 
     def Reposition(self):
         rect = self.GetFieldRect(1)
-        y = rect.y + (rect.height - 16) / 2
+        y = rect.y + (rect.height - 16) // 2
         self.icon.SetPosition((rect.x + 5, y))
         self.sizeChanged = False
 

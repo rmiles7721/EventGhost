@@ -28,7 +28,7 @@ Fetches weather reports from Google Weather, Yahoo Wheather and NOAA
 #28-08-2012 Modifications by Walter Kraembring (krambriw)
 ##############################################################################
 
-import urllib2, string
+import urllib.request
 from xml.dom import minidom
 
 GOOGLE_WEATHER_URL = 'http://www.google.com/ig/api?weather=%s&hl=%s'
@@ -52,7 +52,7 @@ def get_weather_from_google(location_id, hl = ''):
     """
 
     url = GOOGLE_WEATHER_URL % (location_id, hl)
-    handler = urllib2.urlopen(url)
+    handler = urllib.request.urlopen(url)
     dom = minidom.parse(handler)
     handler.close()
 
@@ -63,7 +63,7 @@ def get_weather_from_google(location_id, hl = ''):
         'forecast_information': ('city', 'postal_code', 'latitude_e6', 'longitude_e6', 'forecast_date', 'current_date_time', 'unit_system'),
         'current_conditions': ('condition','temp_f', 'temp_c', 'humidity', 'wind_condition', 'icon')
     }
-    for (tag, list_of_tags2) in data_structure.iteritems():
+    for (tag, list_of_tags2) in data_structure.items():
         tmp_conditions = {}
         for tag2 in list_of_tags2:
             tmp_conditions[tag2] =  weather_dom.getElementsByTagName(tag)[0].getElementsByTagName(tag2)[0].getAttribute('data')
@@ -107,7 +107,7 @@ def get_weather_from_yahoo(location_id, units = 'metric'):
         unit = 'f'
     try: #krambriw
         url = YAHOO_WEATHER_URL % (location_id, unit)
-        handler = urllib2.urlopen(url)
+        handler = urllib.request.urlopen(url)
         dom = minidom.parse(handler)
         handler.close()
 
@@ -123,7 +123,7 @@ def get_weather_from_yahoo(location_id, units = 'metric'):
             'condition': ('text', 'code', 'temp', 'date')
         }
 
-        for (tag, attrs) in ns_data_structure.iteritems():
+        for (tag, attrs) in ns_data_structure.items():
             weather_data[tag] = xml_get_ns_yahoo_tag(dom, YAHOO_WEATHER_NS, tag, attrs)
 
         weather_data['geo'] = {}
@@ -168,7 +168,7 @@ def get_weather_from_noaa(station_id):
     """
 
     url = NOAA_WEATHER_URL % (station_id)
-    handler = urllib2.urlopen(url)
+    handler = urllib.request.urlopen(url)
     dom = minidom.parse(handler)
     handler.close()
 

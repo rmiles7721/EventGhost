@@ -48,9 +48,9 @@ LRESULT CALLBACK ShellHook(int nCode, WPARAM wParam, LPARAM lParam)
 
 void StartHook()
 {
-	g_egMessageHwnd = FindWindow("HiddenMessageReceiver", "EventGhost Message Receiver");
-	cbtHookHandle = SetWindowsHookEx(WH_CBT, CbtHook, hinstDLL, 0);
-	shellHookHandle = SetWindowsHookEx(WH_SHELL, ShellHook, hinstDLL, 0);
+	g_egMessageHwnd = FindWindowW(L"HiddenMessageReceiver", L"EventGhost Message Receiver");
+	cbtHookHandle = SetWindowsHookExW(WH_CBT, CbtHook, hinstDLL, 0);
+	shellHookHandle = SetWindowsHookExW(WH_SHELL, ShellHook, hinstDLL, 0);
 }
 
 

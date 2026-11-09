@@ -1,6 +1,5 @@
-#include "Python.h"
-#define _WIN32_WINNT 0x501
-#include "windows.h"
+#ifndef CFUNCTIONS_KEYHOOK_H
+#define CFUNCTIONS_KEYHOOK_H
 
 extern PyObject *
 SetKeyboardCallback(PyObject *self, PyObject *args);
@@ -27,3 +26,5 @@ typedef struct {
 } KEYHOOK_DATA;
 
 extern KEYHOOK_DATA khData;
+
+#endif

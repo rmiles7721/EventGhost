@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -30,7 +29,7 @@ class Shortcut:
         icon=("", 0),
         description=""
     ):
-        """Create a Windows shortcut:
+        r"""Create a Windows shortcut:
 
         path - As what file should the shortcut be created?
         target - What command should the desktop use?

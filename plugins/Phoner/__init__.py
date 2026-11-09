@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # /plugins/Phoner/__init__.py
 #
@@ -21,7 +20,7 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import wx
-import _winreg
+import winreg
 from win32gui import MessageBox  #rework to eg.MessageBox ?
 from win32com.client import Dispatch, DispatchWithEvents
 from time import sleep
@@ -34,7 +33,10 @@ import ctypes
 from time import time as timtim
 from winsound import PlaySound,SND_ASYNC
 
-ShowWindowAsync = ctypes.windll.user32.ShowWindowAsync
+from ctypes.wintypes import BOOL, HWND
+ShowWindowAsync = ctypes.WinDLL("user32").ShowWindowAsync
+ShowWindowAsync.argtypes = [HWND, ctypes.c_int]
+ShowWindowAsync.restype = BOOL
 
 WM_COMMAND    = 273
 WM_SYSCOMMAND = 0x0112
@@ -57,7 +59,7 @@ eg.RegisterPlugin(
     guid = "{FF763E14-7253-4025-99F2-32D9AC43FA9C}",
     createMacrosOnAdd = True,
 #  ToDo:  description - Add some text about CallID ...,
-    description = ur'''<rst>
+    description = r'''<rst>
 Adds support functions to control Phoner_.
 
 .. _Phoner: http://www.phoner.de/index_en.htm''',
@@ -91,9 +93,9 @@ Adds support functions to control Phoner_.
 
 def PhonerWin():
     FindPhonerWindow = eg.WindowMatcher(
-        u'phoner.exe',
+        'phoner.exe',
         None,
-        u'T{*}rmMain',
+        'T{*}rmMain',
         None,
         None,
         None,
@@ -215,7 +217,7 @@ class PhonerWorkerThread(eg.ThreadWorker):
 
     def SetValue(self, attrib, value):
         if self.isRunning():
-            exec('self.phoner.%s=%s' % (attrib, str(value)))
+            exec(f'self.phoner.{attrib}={str(value)}')
 
     def GetValue(self, attrib):
         if self.isRunning():
@@ -334,15 +336,15 @@ class Phoner(eg.PluginBase):
 
         if path is None:
             try:
-                ph_reg = _winreg.OpenKey(
-                    _winreg.HKEY_CLASSES_ROOT,
+                ph_reg = winreg.OpenKey(
+                    winreg.HKEY_CLASSES_ROOT,
                     "CLSID\\{98898145-96E2-11D3-A1D0-444553540000}\\LocalServer32"
                 )
-                self.PhonerPath = unicode(_winreg.EnumValue(ph_reg,0)[1])[:-11]
-                _winreg.CloseKey(ph_reg)
+                self.PhonerPath = str(winreg.EnumValue(ph_reg,0)[1])[:-11]
+                winreg.CloseKey(ph_reg)
                 phPathCtrlText.ChangeValue(self.PhonerPath)
             except:
-                self.PhonerPath = unicode(eg.folderPath.ProgramFiles)+"\\Phoner"
+                self.PhonerPath = str(eg.folderPath.ProgramFiles)+"\\Phoner"
                 phPathCtrlText.ChangeValue("")
         else:
             phPathCtrl.SetValue(path)
@@ -719,7 +721,7 @@ class SendSMSService(eg.ActionBase):
         textControl1 = wx.TextCtrl(panel, -1, number)
         textControl2 = wx.TextCtrl(panel, -1, msg)
         textControl3 = wx.TextCtrl(panel, -1, service)
-        topSizer = wx.GridSizer(rows=2, cols=2)
+        topSizer = wx.GridSizer(rows=0, cols=2, vgap=0, hgap=0)
         topSizer.Add(label1Text,0,wx.ALIGN_BOTTOM,0)
         topSizer.Add(label3Text,0,wx.ALIGN_BOTTOM,0)
         topSizer.Add(textControl1,0,wx.TOP,3)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,6 +16,12 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 
+# Still needed with wxPython 4.3: masked.NumCtrl calls SetParameters()
+# (which validates against min/max) before the initial value is set. With
+# limited=True and fractionWidth=0 the still empty value (None) is compared
+# with min, which raises TypeError on Python 3. This patch sets the value
+# first and falls back to the original order if that fails.
+
 import sys
 from wx.lib.masked import NumCtrl
 
@@ -28,18 +33,22 @@ class _NumCtrl(_num_ctrl):
     def __init__(self, parent, id=-1, value=None, *args, **kwargs):
         self._hold_value = value
         self.SetParameters = self._set_parameters
-        super(_NumCtrl, self).__init__(parent, id, value, *args, **kwargs)
-        del self._hold_value
+        try:
+            super().__init__(parent, id, value, *args, **kwargs)
+        finally:
+            del self._hold_value
+            # restore the normal (class) SetParameters method
+            self.__dict__.pop("SetParameters", None)
 
     def _set_parameters(self, **kwargs):
+        # only used for the SetParameters() call inside NumCtrl.__init__
+        self.__dict__.pop("SetParameters", None)
         try:
             self.SetValue(self._hold_value)
             _num_ctrl.SetParameters(self, **kwargs)
-        except:
+        except Exception:
             _num_ctrl.SetParameters(self, **kwargs)
             self.SetValue(self._hold_value)
-
-        self.SetParameters = _num_ctrl.SetParameters
 
 
 sys.modules['wx.lib.masked.numctrl'].NumCtrl = _NumCtrl

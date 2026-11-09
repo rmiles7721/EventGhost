@@ -58,6 +58,20 @@ These plugins will help guide you to producing the highest quality code possible
 
 Still using Notepad or another program without plugin support? Check out [Visual Studio Code](https://code.visualstudio.com/docs/languages/python), which is free, comes with full Git integration, and has a robust Python plugin with debugging(!).
 
+### Setting up a build environment
+
+EventGhost runs on **64-bit CPython 3.15** (Stackless Python 2.7 and py2exe are no longer used). To run EventGhost from source and to build the installer you need:
+
+* [Python 3.15 (64-bit)](https://www.python.org/downloads/windows/)
+* The Python packages listed in `requirements.txt` (runtime) and `_build\requirements-build.txt` (PyInstaller, Sphinx, ...):
+  `python -m pip install -r requirements.txt -r _build\requirements-build.txt`
+* [Inno Setup 6.3 or newer](https://jrsoftware.org/isdl.php) (to build the installer)
+* [HTML Help Workshop 1.32](https://web.archive.org/web/2016/https://download.microsoft.com/download/0/A/9/0A939EF6-E31C-430F-A3DF-DFAE7960D564/htmlhelp.exe) (to build `EventGhost.chm`)
+* The [x64 Microsoft Visual C++ 2015-2022 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe)
+* Optional, only to rebuild the native extensions in `_build\extensions`: Visual Studio 2022 or newer with the C++ workload
+
+Run `python EventGhost.pyw` to start EventGhost from source, or `python _build\Build.py` to build it (`--help` lists the command line options; without options a dialog lets you choose the build steps). `python _build\Build.py --build` freezes `EventGhost.exe`, `py.exe` and `pyw.exe` with PyInstaller, `--package` additionally creates the docs and `_build\output\EventGhost_<version>_Setup.exe`.
+
 ### Commits count!
 
 Good commits are just as important as good code. Every developer worth his or her salt should read and internalize the following two articles:
@@ -80,6 +94,6 @@ For the good of the project, pull requests containing commits that don't comply 
 * Your code was too sloppy. Read the [Setting up your editor](#setting-up-your-editor) section above and try again.
 * Your commits weren't up to par. Read the [Commits count!](#commits-count) section above and try again.
 * Your coding style didn't match ours. Read the [Coding Style Guidelines](https://github.com/EventGhost/EventGhost/blob/master/_build/data/docs/codingstyle.rst) section of our manual and try again.
-* Your code didn't work. Setting up a build environment is now easier than ever -- just run `python Build.py --make-env` from an administrative command prompt -- so there's no excuse for not testing your work.
+* Your code didn't work. Setting up a build environment is now easier than ever -- just run `python _build\Build.py --make-env` (from an administrative command prompt, if the non-Python tools should be installed via Chocolatey as well) -- so there's no excuse for not testing your work.
 * You added yourself to a plugin's author list without doing substantial work on that plugin. Fixing a bug doesn't make you an author.
 * Your pull request contained merge commits. To remove merge commits from an existing branch, run `git rebase upstream/master && git push --force`. To ensure you don't get merge commits in the future, run `git config --global pull.rebase true`.

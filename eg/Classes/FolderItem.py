@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,8 +17,8 @@
 
 # Local imports
 import eg
-from ContainerItem import ContainerItem
-from TreeItem import HINT_MOVE_EVERYWHERE
+from .ContainerItem import ContainerItem
+from .TreeItem import HINT_MOVE_EVERYWHERE
 
 class FolderItem(ContainerItem):
     xmlTag = "Folder"

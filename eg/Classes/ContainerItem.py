@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -20,7 +19,7 @@ import wx
 
 # Local imports
 import eg
-from TreeItem import TreeItem
+from .TreeItem import TreeItem
 
 class ContainerItem(TreeItem):
     xmlTag = "Container"

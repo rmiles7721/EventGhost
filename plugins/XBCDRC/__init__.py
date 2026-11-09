@@ -40,7 +40,7 @@ eg.RegisterPlugin(
 import time
 import binascii
 import ctypes
-import _winreg
+import winreg
 import sys
 import threading
 import win32con
@@ -49,8 +49,8 @@ import win32file
 import wx.lib.mixins.listctrl as listmix
 
 from ctypes import Structure, Union, c_byte, c_char, c_int, c_long, c_ulong, c_ushort, c_wchar
-from ctypes import pointer, byref, sizeof, POINTER
-from ctypes.wintypes import ULONG, BOOLEAN
+from ctypes import pointer, byref, sizeof, POINTER, c_void_p
+from ctypes.wintypes import ULONG, BOOLEAN, BOOL, DWORD, HANDLE
 
 class Text:
     manufacturer = "Manufacturer"
@@ -90,10 +90,14 @@ class SP_DEVICE_INTERFACE_DATA(Structure):
         ("Reserved", POINTER(ULONG))
     ]
 
-class SP_DEVICE_INTERFACE_DETAIL_DATA_A(Structure):
+class SP_DEVICE_INTERFACE_DETAIL_DATA_W(Structure):
     _fields_ = [("cbSize", c_ulong),
-        ("DevicePath", c_char * 255)
+        ("DevicePath", c_wchar * 512)
     ]
+
+# cbSize must be the size of the fixed part of the structure
+# (DWORD + one WCHAR, padded): 8 on x64, 6 on x86
+SP_DEVICE_INTERFACE_DETAIL_DATA_W_SIZE = 8 if sizeof(c_void_p) == 8 else 6
 
 class HIDD_ATTRIBUTES(Structure):
     _fields_ = [("cbSize", c_ulong),
@@ -226,6 +230,59 @@ PRODUCT_STRING = 4
 VERSION_NUMBER = MAX_INDEX = 5
 
 
+# private DLL instances, so the prototypes declared here don't affect other
+# modules using ctypes.windll.setupapi / ctypes.windll.hid
+setupapiDLL = ctypes.WinDLL("setupapi")
+hidDLL = ctypes.WinDLL("hid")
+
+HDEVINFO = c_void_p
+PHIDP_PREPARSED_DATA = c_void_p
+INVALID_HANDLE_VALUE = c_void_p(-1).value
+
+setupapiDLL.SetupDiGetClassDevsW.argtypes = [
+    POINTER(GUID), ctypes.c_wchar_p, HANDLE, DWORD
+]
+setupapiDLL.SetupDiGetClassDevsW.restype = HDEVINFO
+setupapiDLL.SetupDiEnumDeviceInterfaces.argtypes = [
+    HDEVINFO, c_void_p, POINTER(GUID), DWORD,
+    POINTER(SP_DEVICE_INTERFACE_DATA)
+]
+setupapiDLL.SetupDiEnumDeviceInterfaces.restype = BOOL
+setupapiDLL.SetupDiGetDeviceInterfaceDetailW.argtypes = [
+    HDEVINFO, POINTER(SP_DEVICE_INTERFACE_DATA), c_void_p, DWORD,
+    POINTER(DWORD), c_void_p
+]
+setupapiDLL.SetupDiGetDeviceInterfaceDetailW.restype = BOOL
+setupapiDLL.SetupDiDestroyDeviceInfoList.argtypes = [HDEVINFO]
+setupapiDLL.SetupDiDestroyDeviceInfoList.restype = BOOL
+hidDLL.HidD_GetHidGuid.argtypes = [POINTER(GUID)]
+hidDLL.HidD_GetHidGuid.restype = None
+hidDLL.HidD_GetAttributes.argtypes = [HANDLE, POINTER(HIDD_ATTRIBUTES)]
+hidDLL.HidD_GetAttributes.restype = BOOLEAN
+hidDLL.HidD_GetManufacturerString.argtypes = [HANDLE, c_void_p, ULONG]
+hidDLL.HidD_GetManufacturerString.restype = BOOLEAN
+hidDLL.HidD_GetProductString.argtypes = [HANDLE, c_void_p, ULONG]
+hidDLL.HidD_GetProductString.restype = BOOLEAN
+hidDLL.HidD_GetPreparsedData.argtypes = [
+    HANDLE, POINTER(PHIDP_PREPARSED_DATA)
+]
+hidDLL.HidD_GetPreparsedData.restype = BOOLEAN
+hidDLL.HidD_FreePreparsedData.argtypes = [PHIDP_PREPARSED_DATA]
+hidDLL.HidD_FreePreparsedData.restype = BOOLEAN
+hidDLL.HidP_GetCaps.argtypes = [PHIDP_PREPARSED_DATA, POINTER(HIDP_CAPS)]
+hidDLL.HidP_GetCaps.restype = c_long
+hidDLL.HidP_MaxDataListLength.argtypes = [c_int, PHIDP_PREPARSED_DATA]
+hidDLL.HidP_MaxDataListLength.restype = c_ulong
+hidDLL.HidP_GetButtonCaps.argtypes = [
+    c_int, c_void_p, POINTER(c_ushort), PHIDP_PREPARSED_DATA
+]
+hidDLL.HidP_GetButtonCaps.restype = c_long
+hidDLL.HidP_GetValueCaps.argtypes = [
+    c_int, c_void_p, POINTER(c_ushort), PHIDP_PREPARSED_DATA
+]
+hidDLL.HidP_GetValueCaps.restype = c_long
+
+
 #helper class to iterate, find and open hid devices
 class HIDHelper:
     text = Text
@@ -237,17 +294,13 @@ class HIDHelper:
     def UpdateDeviceList(self):
         self.deviceList = []
 
-        #dll references
-        setupapiDLL = ctypes.windll.setupapi
-        hidDLL =  ctypes.windll.hid
-
         #prepare Interfacedata
         interfaceInfo = SP_DEVICE_INTERFACE_DATA()
         interfaceInfo.cbSize = sizeof(interfaceInfo)
 
         #prepare InterfaceDetailData Structure
-        interfaceDetailData = SP_DEVICE_INTERFACE_DETAIL_DATA_A()
-        interfaceDetailData.cbSize = 5
+        interfaceDetailData = SP_DEVICE_INTERFACE_DETAIL_DATA_W()
+        interfaceDetailData.cbSize = SP_DEVICE_INTERFACE_DETAIL_DATA_W_SIZE
 
         #prepare HIDD_ATTRIBUTES
         hiddAttributes = HIDD_ATTRIBUTES()
@@ -258,8 +311,10 @@ class HIDHelper:
         hidDLL.HidD_GetHidGuid(byref(g))
 
         #get handle to the device information set
-        hinfo = setupapiDLL.SetupDiGetClassDevsA(byref(g), None, None,
+        hinfo = setupapiDLL.SetupDiGetClassDevsW(byref(g), None, None,
             DIGCF_PRESENT + DIGCF_DEVICEINTERFACE)
+        if hinfo in (None, INVALID_HANDLE_VALUE):
+            return
 
         #enumerate devices
         i = 0
@@ -269,15 +324,15 @@ class HIDHelper:
             i += 1
 
             #get the required size
-            requiredSize = c_ulong()
-            setupapiDLL.SetupDiGetDeviceInterfaceDetailA(hinfo,
+            requiredSize = DWORD()
+            setupapiDLL.SetupDiGetDeviceInterfaceDetailW(hinfo,
                 byref(interfaceInfo), None, 0, byref(requiredSize), None)
-            if requiredSize.value > 250:
+            if requiredSize.value > sizeof(interfaceDetailData):
                 eg.PrintError(self.text.errorRetrieval)
                 continue #prevent a buffer overflow
 
             #get the actual info
-            setupapiDLL.SetupDiGetDeviceInterfaceDetailA(
+            setupapiDLL.SetupDiGetDeviceInterfaceDetailW(
                 hinfo,
                 byref(interfaceInfo),
                 byref(interfaceDetailData),
@@ -330,12 +385,12 @@ class HIDHelper:
             if not result or len(infoStr.value) == 0:
                 #getting product name via registry
                 devicePathSplit = device[DEVICE_PATH][4:].split("#")
-                regHandle = _winreg.OpenKey(
-                    _winreg.HKEY_LOCAL_MACHINE,
+                regHandle = winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
                     "SYSTEM\\CurrentControlSet\\Enum\\" + devicePathSplit[0] + \
                     "\\" + devicePathSplit[1] + "\\" + devicePathSplit[2])
-                device[PRODUCT_STRING], regType = _winreg.QueryValueEx(regHandle, "DeviceDesc")
-                _winreg.CloseKey(regHandle)
+                device[PRODUCT_STRING], regType = winreg.QueryValueEx(regHandle, "DeviceDesc")
+                winreg.CloseKey(regHandle)
             else:
                 device[PRODUCT_STRING] = infoStr.value
 
@@ -496,11 +551,8 @@ class HIDThread(threading.Thread):
             return
 
         #getting data to get the right buffer size
-        hidDLL =  ctypes.windll.hid
-        setupapiDLL = ctypes.windll.setupapi
-
         #get preparsed data
-        preparsedData = c_ulong()
+        preparsedData = PHIDP_PREPARSED_DATA()
         result = hidDLL.HidD_GetPreparsedData(
             int(handle),
             ctypes.byref(preparsedData)
@@ -569,11 +621,11 @@ class HIDThread(threading.Thread):
                     vCapsArr[i].Info.Range.DataIndexMax + 1
                 ):
                     dataIndexType[ii] = 2
-                    oldValues[ii] = sys.maxint
+                    oldValues[ii] = sys.maxsize
             else:
                 ii = vCapsArr[i].Info.NotRange.DataIndex
                 dataIndexType[ii] = 2
-                oldValues[ii] = sys.maxint
+                oldValues[ii] = sys.maxsize
 
         #prepare data array with maximum possible length
         DataArrayType = HIDP_DATA * maxDataL
@@ -606,7 +658,7 @@ class HIDThread(threading.Thread):
 
             #parse data
             if len(buf) == n and not self.abort:
-                mystr = binascii.hexlify(str(buf))[3:10]
+                mystr = binascii.hexlify(bytes(buf)).decode("ascii")[3:10]
                 if mystr[0] == "0":
                     if mystr == "0000000":
                         continue
@@ -645,7 +697,7 @@ class HIDThread(threading.Thread):
         win32file.CloseHandle(handle)
 
         #free references
-        hidDLL.HidD_FreePreparsedData(ctypes.byref(preparsedData))
+        hidDLL.HidD_FreePreparsedData(preparsedData)
 
         #HID thread finished
 

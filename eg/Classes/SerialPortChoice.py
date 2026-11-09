@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -33,7 +32,7 @@ class SerialPortChoice(wx.Choice):
         size=wx.DefaultSize,
         style=0,
         validator=wx.DefaultValidator,
-        name=wx.ChoiceNameStr,
+        name="choice",
         value=None
     ):
         """
@@ -64,6 +63,6 @@ class SerialPortChoice(wx.Choice):
         """
         try:
             port = self.ports[self.GetSelection()]
-        except:
+        except IndexError:
             port = 0
         return port

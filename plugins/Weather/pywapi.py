@@ -25,9 +25,25 @@
 Fetches weather reports from Google Weather, Yahoo Wheather and NOAA
 """
 
-import urllib2, re
+import urllib.request
 from xml.dom import minidom
-from urllib import quote
+from urllib.parse import quote
+
+
+def _parse_response(handler):
+    """
+    Reads an XML HTTP response and parses it, honouring the charset from the
+    Content-Type header (Google's feeds were not always UTF-8).
+    """
+    charset = handler.headers.get_content_charset() or 'utf-8'
+    xml_response = handler.read()
+    if charset.lower().replace('-', '') != 'utf8':
+        xml_response = xml_response.decode(charset, 'replace').encode('utf-8')
+        # the XML declaration may still name the original encoding
+        xml_response = xml_response.replace(
+            ('encoding="%s"' % charset).encode('ascii'), b'encoding="utf-8"', 1
+        )
+    return minidom.parseString(xml_response)
 
 GOOGLE_WEATHER_URL   = 'http://www.google.com/ig/api?weather=%s&hl=%s'
 GOOGLE_COUNTRIES_URL = 'http://www.google.com/ig/countries?output=xml&hl=%s'
@@ -50,18 +66,10 @@ def get_weather_from_google(location_id, hl = ''):
     Returns:
       weather_data: a dictionary of weather data that exists in XML feed.
     """
-    location_id, hl = map(quote, (location_id, hl))
+    location_id, hl = quote(location_id), quote(hl)
     url = GOOGLE_WEATHER_URL % (location_id, hl)
-    handler = urllib2.urlopen(url)
-    content_type = handler.info().dict['content-type']
-    charset = re.search('charset\=(.*)',content_type).group(1)
-    if not charset:
-        charset = 'utf-8'
-    if charset.lower() != 'utf-8':
-        xml_response = handler.read().decode(charset).encode('utf-8')
-    else:
-        xml_response = handler.read()
-    dom = minidom.parseString(xml_response)
+    handler = urllib.request.urlopen(url)
+    dom = _parse_response(handler)
     handler.close()
 
     weather_data = {}
@@ -71,7 +79,7 @@ def get_weather_from_google(location_id, hl = ''):
         'forecast_information': ('city', 'postal_code', 'latitude_e6', 'longitude_e6', 'forecast_date', 'current_date_time', 'unit_system'),
         'current_conditions': ('condition','temp_f', 'temp_c', 'humidity', 'wind_condition', 'icon')
     }
-    for (tag, list_of_tags2) in data_structure.iteritems():
+    for (tag, list_of_tags2) in data_structure.items():
         tmp_conditions = {}
         for tag2 in list_of_tags2:
             try:
@@ -106,16 +114,8 @@ def get_countries_from_google(hl = ''):
     """
     url = GOOGLE_COUNTRIES_URL % hl
 
-    handler = urllib2.urlopen(url)
-    content_type = handler.info().dict['content-type']
-    charset = re.search('charset\=(.*)',content_type).group(1)
-    if not charset:
-        charset = 'utf-8'
-    if charset.lower() != 'utf-8':
-        xml_response = handler.read().decode(charset).encode('utf-8')
-    else:
-        xml_response = handler.read()
-    dom = minidom.parseString(xml_response)
+    handler = urllib.request.urlopen(url)
+    dom = _parse_response(handler)
     handler.close()
 
     countries = []
@@ -142,16 +142,8 @@ def get_cities_from_google(country_code, hl = ''):
     """
     url = GOOGLE_CITIES_URL % (country_code.lower(), hl)
 
-    handler = urllib2.urlopen(url)
-    content_type = handler.info().dict['content-type']
-    charset = re.search('charset\=(.*)',content_type).group(1)
-    if not charset:
-        charset = 'utf-8'
-    if charset.lower() != 'utf-8':
-        xml_response = handler.read().decode(charset).encode('utf-8')
-    else:
-        xml_response = handler.read()
-    dom = minidom.parseString(xml_response)
+    handler = urllib.request.urlopen(url)
+    dom = _parse_response(handler)
     handler.close()
 
     cities = []
@@ -189,7 +181,7 @@ def get_weather_from_yahoo(location_id, units = 'metric'):
     else:
         unit = 'f'
     url = YAHOO_WEATHER_URL % (location_id, unit)
-    handler = urllib2.urlopen(url)
+    handler = urllib.request.urlopen(url)
     dom = minidom.parse(handler)
     handler.close()
 
@@ -206,7 +198,7 @@ def get_weather_from_yahoo(location_id, units = 'metric'):
         'condition': ('text', 'code', 'temp', 'date')
     }
 
-    for (tag, attrs) in ns_data_structure.iteritems():
+    for (tag, attrs) in ns_data_structure.items():
         weather_data[tag] = xml_get_ns_yahoo_tag(dom, YAHOO_WEATHER_NS, tag, attrs)
 
     weather_data['geo'] = {}
@@ -249,7 +241,7 @@ def get_weather_from_noaa(station_id):
     """
     station_id = quote(station_id)
     url = NOAA_WEATHER_URL % (station_id)
-    handler = urllib2.urlopen(url)
+    handler = urllib.request.urlopen(url)
     dom = minidom.parse(handler)
     handler.close()
 

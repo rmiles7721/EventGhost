@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/xPL/__init__.py
 #
@@ -29,8 +28,11 @@ eg.RegisterPlugin(
     url = "http://www.eventghost.net/forum/viewtopic.php?f=9&t=1119",
 )
 
-import sys, string, select, re
-from socket import *
+import select, re
+from socket import (
+    socket, gethostbyname, gethostname, AF_INET, SOCK_DGRAM, SOL_SOCKET,
+    SO_BROADCAST, SO_REUSEADDR,
+)
 import wx
 from threading import Event, Thread
 
@@ -61,9 +63,9 @@ class xPL(eg.PluginClass):
                 bound = 0
                 self.port += 1
 
-        print "xPL plugin, bound to port " + str(self.port)
+        print("xPL plugin, bound to port " + str(self.port))
 
-        print "xPL is started"
+        print("xPL is started")
         # start the heartbeat thread
         self.hbThreadEvent = Event()
         hbThread = Thread(target=self.SendHeartbeat, args=(self.hbThreadEvent,))
@@ -80,30 +82,32 @@ class xPL(eg.PluginClass):
         hbSock.setsockopt(SOL_SOCKET,SO_BROADCAST,1)
         msg = "xpl-stat\n{\nhop=1\nsource="+str(self.hostname)+"\ntarget=*\n}\nhbeat.end\n{\ninterval=5\nport="
         msg = msg + str(self.port) + "\nremote-ip=" + str(self.LocalIP) + "\nversion=1.2\n}\n"
+        msg = msg.encode("utf-8")
         hbSock.sendto(msg,("255.255.255.255",3865))
         hbSock.sendto(msg,("255.255.255.255",self.port))
+        hbSock.close()
         self.UDPSock.setsockopt(SOL_SOCKET, SO_REUSEADDR, 1)
 
     def __close__(self):
-        print "XPL is closed."
+        print("XPL is closed.")
 
 # Sub routine for sending a heartbeat
     def SendHeartbeat(self,hbThreadEvent) :
         hbSock = socket(AF_INET,SOCK_DGRAM)
         hbSock.setsockopt(SOL_SOCKET,SO_BROADCAST,1)
-        while not hbThreadEvent.isSet():
+        while not hbThreadEvent.is_set():
             msg = "xpl-stat\n{\nhop=1\nsource="+str(self.hostname)+"\ntarget=*\n}\nhbeat.app\n{\ninterval=5\nport="
             msg = msg + str(self.port) + "\nremote-ip=" + str(self.LocalIP) + "\nversion=1.2\n}\n"
-            hbSock.sendto(msg,("255.255.255.255",3865))
+            hbSock.sendto(msg.encode("utf-8"),("255.255.255.255",3865))
             hbThreadEvent.wait(5*60.0)
 
 # Main Loop
     def main(self,mainThreadEvent):
-        while not mainThreadEvent.isSet():
+        while not mainThreadEvent.is_set():
             readable, writeable, errored = select.select([self.UDPSock],[],[],60)
             if len(readable) == 1 :
                 data,addr = self.UDPSock.recvfrom(1500)
-                message = str(data)
+                message = data.decode("utf-8", "replace")
                 message = message.splitlines()
                 xpltype = message[0]
 
@@ -117,8 +121,8 @@ class xPL(eg.PluginClass):
                 msgbody = message[8:-1]
                 msgbody2 = ""
                 # ignore heartbeat messages and messages from myself
-                if msgschema <> "hbeat.app" :
-                    if xplsource <> self.hostname:
+                if msgschema != "hbeat.app" :
+                    if xplsource != self.hostname:
                         for element in msgbody:
                             msgbody2 = msgbody2 + element + ","
                         self.TriggerEvent(xpltype+":"+msgschema+":"+xplsource+":"+xpltarget+":"+msgbody2)
@@ -137,6 +141,8 @@ class sendxPL(eg.ActionClass):
     text = Text
 
     def __call__(self, xPLType, xPLSchema, xPLTarget, xPLMsg1):
+        # (the results of these substitutions were discarded in the original
+        # code too, so the message is sent unmodified)
         xPLMessage=re.compile('\r')
         xPLMessage.sub('',xPLMsg1)
         xPLMessage=re.compile('\n ')
@@ -144,7 +150,7 @@ class sendxPL(eg.ActionClass):
         msg = xPLType + "\n{\nhop=1\nsource="+self.plugin.hostname+"\ntarget="+xPLTarget+"\n}\n" + str(xPLSchema) + "\n{\n" + xPLMsg1 + "\n}\n"
         addr = ("255.255.255.255",3865)
         self.plugin.UDPSock.setsockopt(SOL_SOCKET,SO_BROADCAST,1)
-        self.plugin.UDPSock.sendto(msg,addr)
+        self.plugin.UDPSock.sendto(msg.encode("utf-8"),addr)
 
     def Configure(
         self,

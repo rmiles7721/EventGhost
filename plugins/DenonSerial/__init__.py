@@ -76,7 +76,7 @@ eg.RegisterPlugin(
 )
 
 
-import thread
+import _thread
 import time
 import re
 
@@ -301,7 +301,7 @@ class CmdAction(eg.ActionClass):
     """Base class for all argumentless actions"""
 
     def __call__(self):
-        self.plugin.serial.write(self.cmd + chr(13))
+        self.plugin.serial.write((self.cmd + "\r").encode("latin-1"))
 
 
 
@@ -309,7 +309,7 @@ class ValueAction(eg.ActionWithStringParameter):
     """Base class for all actions with adjustable argument"""
 
     def __call__(self, data):
-        self.plugin.serial.write(self.cmd + str(data) + chr(13))
+        self.plugin.serial.write((self.cmd + str(data) + "\r").encode("latin-1"))
 
 
 
@@ -317,10 +317,10 @@ class MasterFade(eg.ActionWithStringParameter):
     name = "Fade MasterVol To"
     description = "Fade MasterVol To (actual dB value)"
 
-    fadeLock = thread.allocate_lock()
+    fadeLock = _thread.allocate_lock()
 
     def __call__(self, data):
-        thread.start_new_thread(self.FadeFunc, (data,))
+        _thread.start_new_thread(self.FadeFunc, (data,))
 
 
     def FadeFunc(self, data):
@@ -330,13 +330,13 @@ class MasterFade(eg.ActionWithStringParameter):
         if destVol > cv:
             steps = (destVol - cv) * 2
             while steps > 0:
-                self.plugin.serial.write("MVUP\r")
+                self.plugin.serial.write(b"MVUP\r")
                 time.sleep(0.15)
                 steps -= 1
         elif cv > destVol:
             steps = (cv - destVol) * 2
             while steps > 0:
-                self.plugin.serial.write("MVDOWN\r")
+                self.plugin.serial.write(b"MVDOWN\r")
                 time.sleep(0.15)
                 steps -= 1
         self.fadeLock.release()
@@ -347,7 +347,7 @@ class Raw(eg.ActionWithStringParameter):
     name = 'Send Raw command'
 
     def __call__(self, data):
-        self.plugin.serial.write(str(data) + chr(13))
+        self.plugin.serial.write((str(data) + "\r").encode("latin-1"))
 
 
 
@@ -398,7 +398,7 @@ class DenonSerial(eg.PluginClass):
         line = ""
         parmre = re.compile('(.+?)([0-9]{2,3})$')
         while self.readerkiller is False:
-            ch = self.serial.read()
+            ch = self.serial.read().decode('latin-1')
             if ch == '\r':
                 m = parmre.match(line)
                 if m is not None:
@@ -431,9 +431,9 @@ class DenonSerial(eg.PluginClass):
         self.serial.setDTR(1)
         self.serial.setRTS(1)
         self.readerkiller = False
-        thread.start_new_thread(self.reader, ());
+        _thread.start_new_thread(self.reader, ());
         # Do an initial master volume query so we can track it
-        self.serial.write("MV?\r")
+        self.serial.write(b"MV?\r")
 
 
     def __stop__(self):

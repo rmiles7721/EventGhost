@@ -511,7 +511,7 @@ class CmdAction(eg.ActionClass):
     """Base class for all argumentless actions"""
 
     def __call__(self):
-        self.plugin.serialThread.Write(self.cmd + chr(13))
+        self.plugin.serialThread.Write((self.cmd + chr(13)).encode('latin-1'))
 
 
 
@@ -520,7 +520,7 @@ class ValueAction(eg.ActionWithStringParameter):
 
     def __call__(self, data):
         self.plugin.serialThread.SuspendReadEvents()
-        self.plugin.serialThread.Write(self.cmd + str(data) + chr(13))
+        self.plugin.serialThread.Write((self.cmd + str(data) + chr(13)).encode('latin-1'))
         self.plugin.serialThread.ResumeReadEvents()
 
 
@@ -529,7 +529,7 @@ class Raw(eg.ActionWithStringParameter):
 
     def __call__(self, data):
         self.plugin.serialThread.SuspendReadEvents()
-        self.plugin.serialThread.Write("!1" + str(data) + chr(13))
+        self.plugin.serialThread.Write(("!1" + str(data) + chr(13)).encode('latin-1'))
         self.plugin.serialThread.ResumeReadEvents()
 
 class OnkyoSerial(eg.PluginClass):
@@ -646,7 +646,7 @@ class OnkyoSerial(eg.PluginClass):
     def OnReceive(self, serial):
         buffer = ""
         while True:
-            b = serial.Read(1, 0.1)
+            b = serial.Read(1, 0.1).decode('latin-1')
             if b == "\x1a":
                 if not buffer.startswith("!1"):
                     return
@@ -654,9 +654,9 @@ class OnkyoSerial(eg.PluginClass):
                 value =  buffer[5:]
 
                 #Generic
-                if self.commandDict.has_key(command):
+                if command in self.commandDict:
                     eventNameDict = self.commandDict[command][1]
-                    if eventNameDict.has_key(value):
+                    if value in eventNameDict:
                         value = eventNameDict[value]
                     self.TriggerEvent(self.commandDict[command][0] + '.' + value)
                     return

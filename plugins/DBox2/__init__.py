@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-u"""
+"""
     Name: d-box2 Remote Emulator
     Author: Bitmonster
     Version: 1.0
@@ -111,45 +110,18 @@ ACTIONS = (
 
 TIMEOUT = 1.5
 
-# stolen from the standard library and added a timeout to the socket
-import socket
-from httplib import HTTPConnection
-
-class MyHTTPConnection(HTTPConnection):
-
-    def connect(self):
-        """Connect to the host and port specified in __init__."""
-        msg = "getaddrinfo returns an empty list"
-        for res in socket.getaddrinfo(self.host, self.port, 0,
-                                      socket.SOCK_STREAM):
-            af, socktype, proto, canonname, sa = res
-            try:
-                self.sock = socket.socket(af, socktype, proto)
-                self.sock.settimeout(TIMEOUT)
-                if self.debuglevel > 0:
-                    print "connect: (%s, %s)" % (self.host, self.port)
-                self.sock.connect(sa)
-            except socket.error, exc:
-                if self.debuglevel > 0:
-                    print 'connect fail:', (self.host, self.port)
-                if self.sock:
-                    self.sock.close()
-                self.sock = None
-                continue
-            break
-        if not self.sock:
-            raise exc
+from http.client import HTTPConnection
 
 
 
 class ActionPrototype(eg.ActionBase):
 
     def __call__(self):
-        conn = MyHTTPConnection(self.plugin.host)
+        conn = HTTPConnection(self.plugin.host, timeout=TIMEOUT)
         try:
             conn.request("GET", self.plugin.connectString % self.value)
-        except socket.timeout:
-            raise self.Exceptions.DeviceNotFound
+        except TimeoutError:
+            raise self.Exceptions.DeviceNotFound from None
         conn.getresponse()
         conn.close()
 

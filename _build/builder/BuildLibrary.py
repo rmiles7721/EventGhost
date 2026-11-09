@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,200 +15,272 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import __builtin__
+"""
+Freeze EventGhost with PyInstaller.
+
+This replaces the former py2exe based BuildLibrary/BuildInterpreters tasks.
+PyInstaller creates a "one-dir" bundle with three executables that share one
+contents directory (named lib%(pyVersionStr)s like the former py2exe library
+folder):
+
+    EventGhost.exe      the windowed main program (EventGhost.pyw)
+    py.exe              console Python interpreter (_build/data/py.py)
+    pyw.exe             windowed Python interpreter (_build/data/py.py)
+    lib315\\            python315.dll, base_library.zip, extension modules ...
+
+The eg package and the plugins are NOT frozen. They are shipped as source
+files next to EventGhost.exe and imported from there at runtime, together with
+the native extensions in lib315\\site-packages (which is tracked in git and
+left untouched by this task). To make the whole standard library and the
+packages in MyBuilder.includeModules available to plugins, the generated
+Imports.py (see BuildImports.py) is passed to PyInstaller as hidden import.
+"""
+
 import os
+import shutil
 import sys
-from glob import glob
-from os.path import basename, exists, join
+from os.path import exists, isdir, join
 
 # Local imports
 import builder
-from builder.Utils import EncodePath, ParseVersion
+from builder.Utils import BuildError, StartProcess
 
+SPEC_TEMPLATE = '''\
+# -*- mode: python -*-
+# This file was automatically created by BuildLibrary.py. Don't edit it.
 
-_compile = __builtin__.compile
+EXCLUDES = {excludes!r}
+HIDDEN_IMPORTS = {hiddenImports!r}
+PATHEX = {pathex!r}
+CONTENTS_DIR = {contentsDir!r}
+MANIFEST = {manifest!r}
+VERSION_FILE = {versionFile!r}
+ICONS = {icons!r}
 
+egAnalysis = Analysis(
+    [{mainScript!r}],
+    pathex=PATHEX,
+    hiddenimports=HIDDEN_IMPORTS,
+    excludes=EXCLUDES,
+    runtime_hooks=[{runtimeHook!r}],
+)
+pyAnalysis = Analysis(
+    [{pyScript!r}],
+    pathex=PATHEX,
+    hiddenimports=HIDDEN_IMPORTS,
+    excludes=EXCLUDES,
+)
+egPyz = PYZ(egAnalysis.pure)
+pyPyz = PYZ(pyAnalysis.pure)
 
-# noinspection PyShadowingBuiltins
-def compile(source, filename, *args):
-    try:
-        return _compile(source, filename, *args)
-    except SyntaxError:
-        ver = sys.version_info
+commonExeOptions = dict(
+    exclude_binaries=True,
+    contents_directory=CONTENTS_DIR,
+    manifest=MANIFEST,
+    version=VERSION_FILE,
+    upx=False,
+)
+egExe = EXE(
+    egPyz,
+    egAnalysis.scripts,
+    [],
+    name={name!r},
+    console=False,
+    icon=ICONS,
+    **commonExeOptions
+)
+pyExe = EXE(
+    pyPyz,
+    pyAnalysis.scripts,
+    [],
+    name="py",
+    console=True,
+    icon=ICONS[:1],
+    **commonExeOptions
+)
+pywExe = EXE(
+    pyPyz,
+    pyAnalysis.scripts,
+    [],
+    name="pyw",
+    console=False,
+    icon=ICONS[:1],
+    **commonExeOptions
+)
+COLLECT(
+    egExe,
+    pyExe,
+    pywExe,
+    egAnalysis.binaries,
+    egAnalysis.datas,
+    pyAnalysis.binaries,
+    pyAnalysis.datas,
+    name="dist",
+    upx=False,
+)
+'''
 
-        if ver[0] > 2 and ver[1] > 4:
-            raise
-        if 'import asyncio' in source or 'from asyncio' in source:
-            return _compile('', filename, *args)
-        raise
+VERSION_TEMPLATE = '''\
+VSVersionInfo(
+    ffi=FixedFileInfo(
+        filevers={version!r},
+        prodvers={version!r},
+        mask=0x3f,
+        flags=0x0,
+        OS=0x40004,
+        fileType=0x1,
+        subtype=0x0,
+        date=(0, 0),
+    ),
+    kids=[
+        StringFileInfo([
+            StringTable("040904B0", [
+                StringStruct("CompanyName", {companyName!r}),
+                StringStruct("FileDescription", {description!r}),
+                StringStruct("FileVersion", {versionStr!r}),
+                StringStruct("InternalName", {name!r}),
+                StringStruct("LegalCopyright", {copyright!r}),
+                StringStruct("OriginalFilename", {name!r} + ".exe"),
+                StringStruct("ProductName", {name!r}),
+                StringStruct("ProductVersion", {versionStr!r}),
+            ])
+        ]),
+        VarFileInfo([VarStruct("Translation", [1033, 1200])]),
+    ],
+)
+'''
 
-
-__builtin__.compile = compile
-
-DLL_EXCLUDES = [
-    "DINPUT8.dll",
-    "w9xpopen.exe",
-]
-
-RT_MANIFEST = 24
 
 class BuildLibrary(builder.Task):
-    description = "Build lib%d%d" % sys.version_info[0:2]
+    description = "Freeze EventGhost.exe, py.exe, pyw.exe and lib%d%d" % (
+        sys.version_info[0:2]
+    )
 
     def Setup(self):
-        self.zipName = "python%s.zip" % self.buildSetup.pyVersionStr
         if self.buildSetup.showGui:
-            if exists(join(self.buildSetup.libraryDir, self.zipName)):
+            if exists(join(self.buildSetup.sourceDir, "EventGhost.exe")):
                 self.activated = False
         else:
             self.activated = bool(self.buildSetup.args.build)
 
     def DoTask(self):
         """
-        Build the library and .exe files with py2exe.
+        Build the executables and the library folder with PyInstaller.
         """
         buildSetup = self.buildSetup
-        sys.path.append(EncodePath(buildSetup.pyVersionDir))
-        from distutils.core import setup
-        InstallPy2exePatch()
+        workDir = join(buildSetup.tmpDir, "pyinstaller")
+        distDir = join(workDir, "dist")
+        os.makedirs(workDir, exist_ok=True)
 
-        import py2exe
-        origIsSystemDLL = py2exe.build_exe.isSystemDLL
+        versionFile = join(workDir, "version_info.txt")
+        with open(versionFile, "w", encoding="utf-8") as f:
+            f.write(VERSION_TEMPLATE.format(
+                version=GetNumericVersion(buildSetup.appVersionInfo),
+                versionStr=buildSetup.appVersion,
+                name=buildSetup.name,
+                description=buildSetup.description,
+                companyName=buildSetup.companyName,
+                copyright=buildSetup.copyright,
+            ))
 
-        def isSystemDLL(path):
-            if basename(path).lower().startswith("api-ms-win-"):
-                return 1
-            else:
-                return origIsSystemDLL(path)
-        py2exe.build_exe.isSystemDLL = isSystemDLL
+        with open(
+            join(buildSetup.pyVersionDir, "Manifest.xml"), encoding="utf-8"
+        ) as f:
+            manifest = f.read()
 
-        libraryDir = buildSetup.libraryDir
-        if exists(libraryDir):
-            for filename in os.listdir(libraryDir):
-                path = join(libraryDir, filename)
-                if not os.path.isdir(path):
-                    os.remove(path)
+        icons = [
+            path for path in (
+                join(buildSetup.docsDir, "_static", "arrow.ico"),
+                join(buildSetup.docsDir, "_static", "ghost.ico"),
+            ) if exists(path)
+        ]
 
-        wip_version = None
-        if buildSetup.appVersion.startswith("WIP-"):
-            # this is to avoid a py2exe warning when building a WIP version
-            wip_version = buildSetup.appVersion
-            buildSetup.appVersion = ".".join(
-                buildSetup.appVersion.split("-")[1].split(".")
+        hiddenImports = []
+        if exists(join(buildSetup.pyVersionDir, "Imports.py")):
+            hiddenImports.append("Imports")
+        else:
+            print(
+                "WARNING: Imports.py not found, the standard library will "
+                "only be partially included."
             )
 
-        setup(
-            script_args=["py2exe"],
-            windows=[Target(buildSetup)],
-            verbose=0,
-            zipfile=EncodePath(join(buildSetup.libraryName, self.zipName)),
-            options = dict(
-                build=dict(build_base=join(buildSetup.tmpDir, "build")),
-                py2exe=dict(
-                    compressed=0,
-                    includes=["encodings", "encodings.*", "Imports"],
-                    excludes=buildSetup.excludeModules,
-                    dll_excludes = DLL_EXCLUDES,
-                    dist_dir = EncodePath(buildSetup.sourceDir),
-                    custom_boot_script=join(
-                        buildSetup.dataDir, "Py2ExeBootScript.py"
-                    ),
-                )
-            )
-        )
+        specPath = join(workDir, "EventGhost.spec")
+        with open(specPath, "w", encoding="utf-8") as f:
+            f.write(SPEC_TEMPLATE.format(
+                excludes=list(buildSetup.excludeModules),
+                hiddenImports=hiddenImports,
+                pathex=[buildSetup.pyVersionDir],
+                contentsDir=buildSetup.libraryName,
+                manifest=manifest,
+                versionFile=versionFile,
+                icons=icons,
+                mainScript=join(buildSetup.sourceDir, buildSetup.mainScript),
+                pyScript=join(buildSetup.dataDir, "py.py"),
+                runtimeHook=join(
+                    buildSetup.dataDir, "PyInstallerRuntimeHook.py"
+                ),
+                name=buildSetup.name,
+            ))
 
-        if wip_version:
-            buildSetup.appVersion = wip_version
+        args = [
+            sys.executable, "-m", "PyInstaller",
+            "--noconfirm",
+            "--clean",
+            "--log-level", "INFO" if buildSetup.args.verbose else "WARN",
+            "--distpath", workDir,
+            "--workpath", join(workDir, "build"),
+            specPath,
+        ]
+        if StartProcess(*args) != 0:
+            raise BuildError("PyInstaller failed, see the log for details.")
 
-        dllNames = [basename(name) for name in glob(join(libraryDir, "*.dll"))]
-        neededDlls = []
-
-        paths = [sys.prefix]
-        if hasattr(sys, "real_prefix"):
-            paths.append(sys.real_prefix)
-
-        for path in paths:
-            for _, _, files in os.walk(path):
-                for filename in files:
-                    if filename in dllNames:
-                        neededDlls.append(filename)
-        for dllName in dllNames:
-            if dllName not in neededDlls:
-                os.remove(join(libraryDir, dllName))
-
-        #RemoveAllManifests(libraryDir)
+        InstallFrozenApp(distDir, buildSetup.sourceDir, buildSetup.libraryDir)
 
 
-class Target:
-    def __init__(self, buildSetup):
-        self.icon_resources = []
-        iconPath = join(buildSetup.docsDir, "_static", "arrow.ico")
-        if exists(iconPath):
-            self.icon_resources.append((0, iconPath))
-        iconPath = join(buildSetup.docsDir, "_static", "ghost.ico")
-        if exists(iconPath):
-            self.icon_resources.append((6, iconPath))
-
-        manifest = file(
-            join(buildSetup.pyVersionDir, "Manifest.xml")
-        ).read() % buildSetup.__dict__
-        v = ParseVersion(buildSetup.appVersion)
-        self.other_resources = [(RT_MANIFEST, 1, manifest)]
-        self.name = buildSetup.name
-        self.description = buildSetup.description
-        self.company_name = buildSetup.companyName
-        self.copyright = buildSetup.copyright
-        self.dest_base = buildSetup.name
-        self.version = ".".join(v[1][:3])
-        self.script = join(buildSetup.sourceDir, buildSetup.mainScript)
-
-
-def InstallPy2exePatch():
+def CleanLibraryDir(libraryDir):
     """
-    Tricks py2exe to include the win32com module.
-
-    ModuleFinder can't handle runtime changes to __path__, but win32com
-    uses them, particularly for people who build from sources.
+    Remove everything a previous build put into the library folder, but keep
+    the (version controlled) site-packages folder.
     """
-    try:
-        import modulefinder
-        import win32com
-        for path in win32com.__path__[1:]:
-            modulefinder.AddPackagePath("win32com", path)
-        for extra in ["win32com.shell"]:
-            __import__(extra)
-            module = sys.modules[extra]
-            for path in module.__path__[1:]:
-                modulefinder.AddPackagePath(extra, path)
-    except ImportError:  # IGNORE:W0704
-        # no build path setup, no worries.
-        pass
-
-def RemoveAllManifests(scanDir):
-    """
-    Remove embedded manifest resource for all DLLs and PYDs in the supplied
-    directory.
-
-    This seems to be the only way how the setup can run with Python 2.6
-    on Vista and above.
-    """
-    import ctypes
-    BeginUpdateResource = ctypes.windll.kernel32.BeginUpdateResourceW
-    UpdateResource = ctypes.windll.kernel32.UpdateResourceW
-    EndUpdateResource = ctypes.windll.kernel32.EndUpdateResourceW
-
-    for name in os.listdir(scanDir):
-        path = os.path.join(scanDir, name)
-        if not os.path.isfile(path):
+    if not exists(libraryDir):
+        return
+    for name in os.listdir(libraryDir):
+        if name.lower() == "site-packages":
             continue
-        ext = os.path.splitext(name)[1].lower()
-        if ext not in (".pyd", ".dll"):
-            continue
-        handle = BeginUpdateResource(path, 0)
-        if not handle:
-            raise ctypes.WinError()
-        res = UpdateResource(handle, RT_MANIFEST, 2, 1033, None, 0)
-        if not res:
-            continue
-        if not EndUpdateResource(handle, 0):
-            raise ctypes.WinError()
+        path = join(libraryDir, name)
+        if isdir(path):
+            shutil.rmtree(path)
+        else:
+            os.remove(path)
+
+
+def GetNumericVersion(versionInfo):
+    """
+    Return a 4-tuple of ints for the Windows version resource.
+    """
+    parts = []
+    for part in tuple(versionInfo)[:3]:
+        try:
+            parts.append(int(part))
+        except (TypeError, ValueError):
+            parts.append(0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts) + (0,)
+
+
+def InstallFrozenApp(distDir, sourceDir, libraryDir):
+    """
+    Move the PyInstaller output into the source tree, so the working copy
+    can be run like an installed EventGhost (and packaged by Inno Setup).
+    """
+    contentsDirName = os.path.basename(libraryDir)
+    CleanLibraryDir(libraryDir)
+    for name in os.listdir(distDir):
+        src = join(distDir, name)
+        if name.lower() == contentsDirName.lower():
+            shutil.copytree(src, libraryDir, dirs_exist_ok=True)
+        elif isdir(src):
+            shutil.copytree(src, join(sourceDir, name), dirs_exist_ok=True)
+        else:
+            shutil.copy2(src, join(sourceDir, name))

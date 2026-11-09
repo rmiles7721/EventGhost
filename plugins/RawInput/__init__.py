@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -79,13 +78,14 @@ from eg.WinApi.Dynamic import (
     WM_COPYDATA,
     GET_RAWINPUT_CODE_WPARAM,
     DWORD,
+    HWND,
     WPARAM,
     LPARAM,
     WH_KEYBOARD,
 )
 
 
-VK_KEYS = dict((code, name) for name, code in VK_CODES)
+VK_KEYS = {code: name for name, code in VK_CODES}
 RIM_TYPES = {
     RIM_TYPEHID: "HID",
     RIM_TYPEKEYBOARD: "Keyboard",
@@ -103,7 +103,7 @@ class HEVENT(Structure):
 
 
 
-class RawKeyboardData(object):
+class RawKeyboardData:
 
     def __init__(self, vKey, device, state, tick):
         self.vKey = vKey
@@ -121,6 +121,7 @@ class RawInput(eg.PluginBase):
         self.hookDll = CDLL(
             abspath(join(dirname(__file__), "RawInputHook.dll"))
         )
+        self.hookDll.Start.argtypes = [HWND]
         self.messageReceiver = eg.MessageReceiver("RawInputWindow")
         self.messageReceiver.AddHandler(WM_INPUT, self.OnRawInput)
         self.messageReceiver.AddHandler(WM_COPYDATA, self.OnCopyData)
@@ -180,31 +181,31 @@ class RawInput(eg.PluginBase):
             )
             if ridDeviceInfo.dwType != RIM_TYPEKEYBOARD:
                 continue
-            print "hDevice:", rawInputDeviceList[i].hDevice
-            print "Type:", RIM_TYPES[rawInputDeviceList[i].dwType]
-            print "DeviceName:", deviceName.value
+            print("hDevice:", rawInputDeviceList[i].hDevice)
+            print("Type:", RIM_TYPES[rawInputDeviceList[i].dwType])
+            print("DeviceName:", deviceName.value)
             if ridDeviceInfo.dwType == RIM_TYPEHID:
                 hid = ridDeviceInfo.hid
-                print "dwVendorId: %04X" % hid.dwVendorId
-                print "dwProductId: %04X" % hid.dwProductId
-                print "dwVersionNumber: %04X" % hid.dwVersionNumber
-                print "usUsagePage:", hid.usUsagePage
-                print "usUsage:", hid.usUsage
+                print("dwVendorId: %04X" % hid.dwVendorId)
+                print("dwProductId: %04X" % hid.dwProductId)
+                print("dwVersionNumber: %04X" % hid.dwVersionNumber)
+                print("usUsagePage:", hid.usUsagePage)
+                print("usUsage:", hid.usUsage)
             if ridDeviceInfo.dwType == RIM_TYPEKEYBOARD:
                 kbd = ridDeviceInfo.keyboard
-                print "dwType:", kbd.dwType
-                print "dwSubType:", kbd.dwSubType
-                print "dwKeyboardMode:", kbd.dwKeyboardMode
-                print "dwNumberOfFunctionKeys:", kbd.dwNumberOfFunctionKeys
-                print "dwNumberOfIndicators:", kbd.dwNumberOfIndicators
-                print "dwNumberOfKeysTotal:", kbd.dwNumberOfKeysTotal
+                print("dwType:", kbd.dwType)
+                print("dwSubType:", kbd.dwSubType)
+                print("dwKeyboardMode:", kbd.dwKeyboardMode)
+                print("dwNumberOfFunctionKeys:", kbd.dwNumberOfFunctionKeys)
+                print("dwNumberOfIndicators:", kbd.dwNumberOfIndicators)
+                print("dwNumberOfKeysTotal:", kbd.dwNumberOfKeysTotal)
             if ridDeviceInfo.dwType == RIM_TYPEMOUSE:
                 mouse = ridDeviceInfo.mouse
-                print "dwId:", mouse.dwId
-                print "dwNumberOfButtons:", mouse.dwNumberOfButtons
-                print "dwSampleRate:", mouse.dwSampleRate
-                print "fHasHorizontalWheel:", mouse.fHasHorizontalWheel
-            print
+                print("dwId:", mouse.dwId)
+                print("dwNumberOfButtons:", mouse.dwNumberOfButtons)
+                print("dwSampleRate:", mouse.dwSampleRate)
+                print("fHasHorizontalWheel:", mouse.fHasHorizontalWheel)
+            print()
 
 
     def OnRawInput(self, hwnd, mesg, wParam, lParam):
@@ -223,7 +224,7 @@ class RawInput(eg.PluginBase):
             return 0
          #print "Scan code:", keyboard.MakeCode
         info = ""
-        mTime = time.clock()
+        mTime = time.perf_counter()
         if keyboard.Message == WM_KEYDOWN:
             transition = "KEYDOWN"
         elif keyboard.Message == WM_KEYUP:
@@ -248,7 +249,7 @@ class RawInput(eg.PluginBase):
             keyboard.VKey,
             pRawInput.contents.header.hDevice,
             keyboard.Message in (WM_KEYDOWN, WM_SYSKEYDOWN),
-            time.clock()
+            time.perf_counter()
         )
         self.buf.append(rawKeyboardData)
         eg.eventThread.Call(eg.Print, info)
@@ -267,7 +268,7 @@ class RawInput(eg.PluginBase):
         ):
             eg.eventThread.Call(eg.Print, "return")
             return
-        mTime = time.clock()
+        mTime = time.perf_counter()
         msg = MSG()
         while PeekMessage(byref(msg), 0, WM_INPUT, WM_INPUT, PM_REMOVE):
             self.OnRawInput(0, msg.message, msg.wParam, msg.lParam)
@@ -296,7 +297,7 @@ class RawInput(eg.PluginBase):
         i = 0
         while i < len(self.buf):
             rawKeyboardData = self.buf[i]
-            if rawKeyboardData.tick < time.clock() - 0.2:
+            if rawKeyboardData.tick < time.perf_counter() - 0.2:
                 eg.eventThread.Call(eg.Print, "*** removed to old message")
                 del self.buf[i]
                 continue

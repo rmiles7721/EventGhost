@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,10 +15,9 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import codecs
 import os
-import types
 import wx
+import wx.adv
 from os.path import join
 
 # Local imports
@@ -61,13 +59,13 @@ class LanguageEditor(wx.Frame):
             join(eg.imagesDir, "new.png"),
         ):
             imageList.Add(
-                wx.BitmapFromImage(wx.Image(pathName, wx.BITMAP_TYPE_PNG))
+                wx.Bitmap(wx.Image(pathName, wx.BITMAP_TYPE_PNG))
             )
 
         self.tree = tree = wx.TreeCtrl(splitter, -1, style=wx.TR_HAS_BUTTONS)
         tree.AssignImageList(imageList)
         self.rootId = tree.AddRoot("Language Strings", 3)
-        tree.SetPyData(self.rootId, ["", None, None])
+        tree.SetItemData(self.rootId, ["", None, None])
 
         eg.Init.ImportAll()
         eg.actionThread.Start()
@@ -88,25 +86,27 @@ class LanguageEditor(wx.Frame):
         self.langKeys = sorted(languageNames, key=languageNames.get)
         self.langNames = [languageNames[k] for k in self.langKeys]
 
+        staticBoxSizer1 = wx.StaticBoxSizer(
+            wx.StaticBox(rightPanel, label="Original Text"),
+            wx.VERTICAL
+        )
+        staticBoxSizer2 = wx.StaticBoxSizer(
+            wx.StaticBox(rightPanel, label="Translated Text"),
+            wx.VERTICAL
+        )
         self.currentValueCtrl = wx.TextCtrl(
-            rightPanel,
+            staticBoxSizer1.GetStaticBox(),
             style = wx.TE_MULTILINE | wx.TE_READONLY
         )
         self.enabledColour = self.currentValueCtrl.GetBackgroundColour()
         self.currentValueCtrl.SetBackgroundColour(self.disabledColour)
         self.currentValueCtrl.SetEditable(False)
 
-        self.newValueCtrl = wx.TextCtrl(rightPanel, style=wx.TE_MULTILINE)
+        self.newValueCtrl = wx.TextCtrl(
+            staticBoxSizer2.GetStaticBox(), style=wx.TE_MULTILINE
+        )
 
-        staticBoxSizer1 = wx.StaticBoxSizer(
-            wx.StaticBox(rightPanel, label="Original Text"),
-            wx.VERTICAL
-        )
         staticBoxSizer1.Add(self.currentValueCtrl, 1, wx.EXPAND)
-        staticBoxSizer2 = wx.StaticBoxSizer(
-            wx.StaticBox(rightPanel, label="Translated Text"),
-            wx.VERTICAL
-        )
         staticBoxSizer2.Add(self.newValueCtrl, 1, wx.EXPAND)
 
         sizer = wx.BoxSizer(wx.VERTICAL)
@@ -193,13 +193,13 @@ class LanguageEditor(wx.Frame):
                 newEvalPath = key
             else:
                 newEvalPath = evalPath + "." + key
-            if type(value) in (types.ClassType, types.InstanceType):
+            if IsGroup(value):
                 newId = tree.AppendItem(treeId, ExpandKeyname(key), 2)
                 value = getattr(node, key)
-                tree.SetPyData(newId, [newEvalPath, value, None])
+                tree.SetItemData(newId, [newEvalPath, value, None])
                 self.FillTree(newId, value, newEvalPath)
                 #tree.Expand(newId)
-            elif type(value) in (types.TupleType, types.ListType):
+            elif type(value) in (tuple, list):
                 newId = tree.AppendItem(treeId, ExpandKeyname(key), 4)
                 for i, item in enumerate(value):
                     tmp = newEvalPath + "[%i]" % i
@@ -210,8 +210,8 @@ class LanguageEditor(wx.Frame):
                         transValue = UnassignedValue
                         icon = 0
                     tmpId = tree.AppendItem(newId, "[%i]" % i, icon)
-                    tree.SetPyData(tmpId, [tmp, item, transValue])
-                tree.SetPyData(newId, [newEvalPath, value, None])
+                    tree.SetItemData(tmpId, [tmp, item, transValue])
+                tree.SetItemData(newId, [newEvalPath, value, None])
                 #tree.Expand(newId)
             else:
                 try:
@@ -221,7 +221,7 @@ class LanguageEditor(wx.Frame):
                     transValue = UnassignedValue
                     icon = 0
                 newId = tree.AppendItem(treeId, ExpandKeyname(key), icon)
-                tree.SetPyData(newId, [newEvalPath, value, transValue])
+                tree.SetItemData(newId, [newEvalPath, value, transValue])
 
     def LoadLanguage(self, language):
         Config.language = language
@@ -257,7 +257,7 @@ class LanguageEditor(wx.Frame):
         ):
             newId = tree.AppendItem(self.rootId, name, 2)
             value = getattr(eg.text, name)
-            tree.SetPyData(newId, [name, value, None])
+            tree.SetItemData(newId, [name, value, None])
             self.FillTree(newId, value, name)
             #tree.Expand(newId)
 
@@ -274,12 +274,12 @@ class LanguageEditor(wx.Frame):
                 plugins.append(name)
 
         pluginId = tree.AppendItem(self.rootId, "Plugins", 2)
-        tree.SetPyData(pluginId, ["Plugin", eg.text.Plugin, None])
+        tree.SetItemData(pluginId, ["Plugin", eg.text.Plugin, None])
         for name in plugins:
             newId = tree.AppendItem(pluginId, name, 2)
             value = getattr(eg.text.Plugin, name)
             evalPath = "Plugin." + name
-            tree.SetPyData(newId, [evalPath, value, None])
+            tree.SetItemData(newId, [evalPath, value, None])
             self.FillTree(newId, value, evalPath)
 
         tree.Bind(wx.EVT_TREE_SEL_CHANGING, self.OnSelectionChanging)
@@ -292,22 +292,22 @@ class LanguageEditor(wx.Frame):
         if self.CheckNeedsSave():
             event.Veto()
             return
-        Config.position = self.GetPositionTuple()
-        Config.size = self.GetSizeTuple()
-        Config.splitPosition = self.tree.GetSizeTuple()[0]
+        Config.position = tuple(self.GetPosition())
+        Config.size = tuple(self.GetSize())
+        Config.splitPosition = self.tree.GetSize()[0]
         eg.config.Save()
         eg.actionThread.Stop()
         wx.GetApp().ExitMainLoop()
 
     @staticmethod
     def OnCmdAbout(dummyEvent):
-        info = wx.AboutDialogInfo()
+        info = wx.adv.AboutDialogInfo()
         info.Name = "EventGhost Language Editor"
         info.Version = "1.0.2"
         info.Copyright = "© 2005-2020 EventGhost Project"
         info.Developers = ["Bitmonster", ]
-        info.WebSite = ("http://www.eventghost.net", "EventGhost home page")
-        wx.AboutBox(info)
+        info.SetWebSite("http://www.eventghost.net", "EventGhost home page")
+        wx.adv.AboutBox(info)
 
     def OnCmdCopy(self, dummyEvent):
         self.newValueCtrl.Copy()
@@ -319,7 +319,7 @@ class LanguageEditor(wx.Frame):
         self.newValueCtrl.Clear()
 
     def OnCmdExit(self, dummyEvent):
-        self.OnClose(None)
+        self.Close()
 
     def OnCmdFindNext(self, dummyEvent=None, currentId=None):
         tree = self.tree
@@ -336,7 +336,7 @@ class LanguageEditor(wx.Frame):
                     while 1:
                         treeId = tree.GetItemParent(treeId)
                         if not treeId.IsOk():
-                            print "unknown"
+                            print("unknown")
                             found = True
                             treeId = self.rootId
                             break
@@ -386,7 +386,7 @@ class LanguageEditor(wx.Frame):
             append = res.append
             item, cookie = tree.GetFirstChild(treeId)
             while item.IsOk():
-                evalPath, value, transValue = tree.GetPyData(item)
+                evalPath, value, transValue = tree.GetItemData(item)
                 key = evalPath.split(".")[-1]
                 if hasattr(value, "__bases__"):
                     tmp = Traverse(item, indent + 1)
@@ -408,8 +408,6 @@ class LanguageEditor(wx.Frame):
                 elif isSequence:
                     if transValue is UnassignedValue:
                         return ""
-                    if isinstance(transValue, str):
-                        transValue = transValue.decode("latin-1")
                     append(indentString * indent + MyRepr(transValue) + ",\n")
                 elif transValue is not UnassignedValue and transValue != "":
                     try:
@@ -419,18 +417,17 @@ class LanguageEditor(wx.Frame):
                             ' = %s\n' % MyRepr(transValue)
                         )
                     except:
-                        print value, value.__bases__
+                        print(value, value.__bases__)
                 item, cookie = tree.GetNextChild(treeId, cookie)
             return "".join(res)
 
-        outFile = codecs.open(
+        with open(
             join(eg.languagesDir, "%s.py" % Config.language),
-            "wt",
-            "utf_8"
-        )
-        outFile.write("# -*- coding: UTF-8 -*-\n")
-        outFile.write(Traverse(tree.GetRootItem()))
-        outFile.close()
+            "w",
+            encoding="utf-8"
+        ) as outFile:
+            outFile.write("# -*- coding: UTF-8 -*-\n")
+            outFile.write(Traverse(tree.GetRootItem()))
         self.isDirty = False
 
     def OnCmdUndo(self, dummyEvent):
@@ -448,10 +445,10 @@ class LanguageEditor(wx.Frame):
             return
         tree = self.tree
         newValueCtrl = self.newValueCtrl
-        evalPath, value, transValue = tree.GetPyData(treeId)
+        evalPath, value, transValue = tree.GetItemData(treeId)
         self.SetStatusText(evalPath)
 
-        if type(value) not in types.StringTypes:
+        if type(value) not in (str,):
             self.currentValueCtrl.SetValue("")
             newValueCtrl.ChangeValue("")
             newValueCtrl.Enable(False)
@@ -501,29 +498,26 @@ class LanguageEditor(wx.Frame):
                 try:
                     value = node.__dict__[key]
                 except KeyError:
-                    print node.__dict__
-                    print "class has no:", key
+                    print(node.__dict__)
+                    print("class has no:", key)
                     continue
                 firstItems.append((key, value))
             elif key == "description":
                 try:
                     value = node.__dict__[key]
                 except KeyError:
-                    print node.__dict__
-                    print "class has no:", key
+                    print(node.__dict__)
+                    print("class has no:", key)
                     continue
                 firstItems.append((key, value))
-            elif type(getattr(node, key)) in (
-                types.ClassType,
-                types.InstanceType
-            ):
+            elif IsGroup(getattr(node, key)):
                 value = getattr(node, key)
                 groupItems.append((key, value))
             else:
                 try:
                     value = node.__dict__[key]
                 except (KeyError, AttributeError):
-                    print "no class item:", node, key
+                    print("no class item:", node, key)
                     continue
                 valueItems.append((key, value))
 
@@ -541,16 +535,30 @@ class LanguageEditor(wx.Frame):
             item = tree.GetSelection()
             text = newValueCtrl.GetValue()
             if text == "":
-                tree.GetPyData(item)[2] = UnassignedValue
+                tree.GetItemData(item)[2] = UnassignedValue
                 tree.SetItemImage(item, 0)
             else:
-                tree.GetPyData(item)[2] = newValueCtrl.GetValue()
+                tree.GetItemData(item)[2] = newValueCtrl.GetValue()
                 tree.SetItemImage(item, 1)
             newValueCtrl.SetModified(False)
 
 
 class UnassignedValue:
     pass
+
+
+def IsGroup(value):
+    """
+    True for translation groups (classes, or instances of plain classes;
+    Py2 used types.InstanceType for old-style class instances).
+    """
+    if isinstance(value, type):
+        return True
+    return (
+        hasattr(value, "__dict__") and
+        not callable(value) and
+        not isinstance(value, (str, bytes, int, float, tuple, list, dict))
+    )
 
 
 def ExpandKeyname(key):
@@ -560,7 +568,7 @@ def MyRepr(value):
     value = value.replace("\n", "\\n")
     if value.count("'") < value.count('"'):
         value = value.replace("'", "\\'")
-        return "u'%s'" % value
+        return "'%s'" % value
     else:
         value = value.replace('"', '\\"')
-        return 'u"%s"' % value
+        return '"%s"' % value

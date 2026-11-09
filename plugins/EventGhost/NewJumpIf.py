@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -79,7 +78,7 @@ class NewJumpIf(eg.ActionBase):
             panel.StaticText(text.text2),
         )
         eg.EqualizeWidths(labels)
-        sizer = wx.FlexGridSizer(3, 2, 15, 5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=15, hgap=5)
         sizer.AddGrowableCol(1, 1)
         sizer.Add(labels[0], 0, wx.ALIGN_CENTER_VERTICAL)
         sizer.Add(kindCtrl)
@@ -87,7 +86,7 @@ class NewJumpIf(eg.ActionBase):
         sizer.Add(linkCtrl, 1, wx.EXPAND)
         sizer.Add((0, 0))
         sizer.Add(gosubCtrl)
-        panel.sizer.Add(sizer, 1, wx.EXPAND, wx.ALIGN_CENTER_VERTICAL)
+        panel.sizer.Add(sizer, 1, wx.EXPAND)
 
         while panel.Affirmed():
             panel.SetResult(

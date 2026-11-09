@@ -1,5 +1,4 @@
 #!/usr/bin/env python
-# -*- coding: iso-8859-1 -*-
 """
 SUNRISET.C - computes Sun rise/set times, start/end of twilight, and
              the length of the day at any date and latitude
@@ -16,7 +15,7 @@ Direct conversion to Java
 Sean Russell <ser@germane-software.com>
 
 Conversion to Python Class, 2002-03-21
-Henrik H�rk�nen <radix@kortis.to>
+Henrik Härkönen <radix@kortis.to>
 
 Solar Altitude added by Miguel Tremblay 2005-01-16
 Solar flux, equation of time and import of python library
@@ -49,7 +48,7 @@ class Sun:
     def daysSince2000Jan0(self, y, m, d):
         """A macro to compute the number of days elapsed since 2000 Jan 0.0
            (which is equal to 1999 Dec 31, 0h UT)"""
-        return (367*(y)-((7*((y)+(((m)+9)/12)))/4)+((275*(m))/9)+(d)-730530)
+        return (367*(y)-((7*((y)+(((m)+9)//12)))//4)+((275*(m))//9)+(d)-730530)
 
 
     # The trigonometric functions in degrees
@@ -397,7 +396,7 @@ class Sun:
         true north.
         Altitude of the northern hemisphere are given relative to
         true south.
-        Declination is between 23.5� North and 23.5� South depending
+        Declination is between 23.5° North and 23.5° South depending
         on the period of the year.
         Source of formula for altitude is PhysicalGeography.net
         http://www.physicalgeography.net/fundamentals/6h.html
@@ -528,5 +527,5 @@ class Sun:
 if __name__ == "__main__":
 
     k = Sun()
-    print k.get_max_solar_flux(46.2, 2004, 01, 30)
+    print(k.get_max_solar_flux(46.2, 2004, 1, 30))
 #    print k.sunRiseSet(2002, 3, 22, 25.42, 62.15)

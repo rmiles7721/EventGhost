@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,8 +16,7 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import base64
-import sys
-import wx
+import http.client
 from agithub.GitHub import GitHub
 from os import environ
 from os.path import join
@@ -26,15 +24,6 @@ from os.path import join
 # Local imports
 import builder
 from builder.Utils import BuildError, IsCIBuild, NextPage
-
-if sys.version_info[0:2] > (3, 0):
-    import http.client
-    import urllib.parse
-else:
-    import httplib as http
-    http.client = http
-    import urllib as urllib
-    urllib.parse = urllib
 
 class ReleaseToGitHub(builder.Task):
     description = "Release to GitHub"
@@ -56,27 +45,27 @@ class ReleaseToGitHub(builder.Task):
         user = gitConfig["user"]
         repo = gitConfig["repo"]
         branch = gitConfig["branch"]
-        setupFile = 'EventGhost_{0}_Setup.exe'.format(buildSetup.appVersion)
+        setupFile = f'EventGhost_{buildSetup.appVersion}_Setup.exe'
         setupPath = join(buildSetup.outputDir, setupFile)
         self.chglogFile = "CHANGELOG.md"
         self.chglogShort = "CHANGELOG_THIS_RELEASE.md"
         chglogPath = join(buildSetup.outputDir, self.chglogFile)
 
-        print "reading changelog"
+        print("reading changelog")
         try:
-            f = open(chglogPath, 'r')
-        except IOError:
-            print "ERROR: couldn't read changelog file ({0}).".format(self.chglogFile)
+            f = open(chglogPath, encoding="utf-8")
+        except OSError:
+            print(f"ERROR: couldn't read changelog file ({self.chglogFile}).")
             return
         else:
             changelog = f.read()
             f.close()
 
-        print "loading installer file"
+        print("loading installer file")
         try:
             f = open(setupPath, 'rb')
-        except IOError:
-            print "ERROR: '{0}' not found.".format(setupFile)
+        except OSError:
+            print(f"ERROR: '{setupFile}' not found.")
             return
         else:
             setupFileContent = f.read()
@@ -91,7 +80,7 @@ class ReleaseToGitHub(builder.Task):
             self.DeleteDeployTag(gh)
             branch = gitConfig["branch"] = 'master'
 
-        print "getting release info"
+        print("getting release info")
         releaseExists = False
         releaseId = None
         uploadUrl = None
@@ -108,10 +97,11 @@ class ReleaseToGitHub(builder.Task):
                     if rel['name'] == appVer:
                         msg = (
                             "Found an existing GitHub release matching"
-                            " '{0}'".format(appVer)
+                            " '{}'".format(appVer)
                         )
                         if IsCIBuild():
                             raise BuildError(msg)
+                        import wx
                         app = wx.GetApp()
                         win = app.GetTopWindow()
                         dlg = wx.MessageDialog(
@@ -128,7 +118,7 @@ class ReleaseToGitHub(builder.Task):
                         page = 0
                         break
 
-        print "getting branch info"
+        print("getting branch info")
         rc, data = gh.repos[user][repo].branches[branch].get()
         if rc != 200:
             raise BuildError("ERROR: couldn't get branch info.")
@@ -138,7 +128,9 @@ class ReleaseToGitHub(builder.Task):
 
         rc, data = gh.repos[user][repo].contents[self.chglogFile].get(ref=branch)
         if rc == 200:
-            remoteChangelog = base64.decodestring(data["content"])
+            remoteChangelog = base64.b64decode(data["content"]).decode(
+                "utf-8", "replace"
+            )
         else:
             remoteChangelog = None
         newCommitSha = None
@@ -146,18 +138,21 @@ class ReleaseToGitHub(builder.Task):
             newCommitSha = self.CommitChangelog(gh, commitSha, changelog)
 
         if not releaseExists:
-            print "reading changelog for this release"
+            print("reading changelog for this release")
             try:
-                f = open(join(buildSetup.outputDir, self.chglogShort), 'r')
-            except IOError:
-                print "ERROR: couldn't read changelog file ({0}).".format(
-                    self.chglogShort)
+                f = open(
+                    join(buildSetup.outputDir, self.chglogShort),
+                    encoding="utf-8"
+                )
+            except OSError:
+                print("ERROR: couldn't read changelog file ({}).".format(
+                    self.chglogShort))
                 relChglog = ""
             else:
                 relChglog = f.read().strip()
                 f.close()
 
-            print "creating release"
+            print("creating release")
             body = dict(
                 tag_name=appVer,
                 target_commitish=newCommitSha,
@@ -173,7 +168,7 @@ class ReleaseToGitHub(builder.Task):
                 )
             uploadUrl = str(data['upload_url'][:-13])
         else:
-            print 'deleting existing asset'
+            print('deleting existing asset')
             rc, data = gh.repos[user][repo].releases[releaseId].assets.get()
             if rc == 200:
                 for asset in data:
@@ -181,15 +176,15 @@ class ReleaseToGitHub(builder.Task):
                         rc, data = gh.repos[user][repo].releases.\
                             assets[asset["id"]].delete()
                         if rc != 204:
-                            print "ERROR: couldn't delete existing asset."
+                            print("ERROR: couldn't delete existing asset.")
                             return
                         break
 
-        print "uploading setup file"
-        url = uploadUrl + '?name={0}'.format(setupFile)
+        print("uploading setup file")
+        url = uploadUrl + f'?name={setupFile}'
         headers = {
             'content-type': 'application/octet-stream',
-            'authorization': 'Token {0}'.format(token),
+            'authorization': f'Token {token}',
             'accept': 'application/vnd.github.v3+json',
             'user-agent': 'agithub/v2.0'
         }
@@ -210,21 +205,21 @@ class ReleaseToGitHub(builder.Task):
         user = gitConfig["user"]
         repo = gitConfig["repo"]
         branch = gitConfig["branch"]
-        ref = 'heads/{0}'.format(branch)
+        ref = f'heads/{branch}'
 
-        print "getting commit referenced by branch"
+        print("getting commit referenced by branch")
         rc, data = gh.repos[user][repo].git.commits[commitSha].get()
         if rc != 200:
             raise BuildError("ERROR: couldn't get commit info.")
         treeSha = data['tree']['sha']
 
-        print "getting tree"
+        print("getting tree")
         rc, data = gh.repos[user][repo].git.trees[treeSha].get()
         if rc != 200:
             raise BuildError( "ERROR: couldn't get tree info.")
 
         blob = None
-        print "getting blob for {0}".format(self.chglogFile)
+        print(f"getting blob for {self.chglogFile}")
         for entry in data['tree']:
             if entry['path'] == self.chglogFile and entry['type'] == 'blob':
                 blob = entry
@@ -232,13 +227,13 @@ class ReleaseToGitHub(builder.Task):
         if blob is None:
             raise BuildError( "ERROR: couldn't get blob info.")
 
-        print "posting new changelog"
+        print("posting new changelog")
         body = dict(content=changelog, encoding='utf-8')
         rc, data = gh.repos[user][repo].git.blobs.post(body=body)
         if rc != 201:
             raise BuildError("ERROR: couldn't post new changelog contents.")
 
-        print "posting tree"
+        print("posting tree")
         newblob = dict(
             path=blob['path'],
             mode=blob['mode'],
@@ -251,9 +246,9 @@ class ReleaseToGitHub(builder.Task):
             raise BuildError("ERROR: couldn't post new tree.")
         newTreeSha = data['sha']
 
-        print "creating commit for changelog update"
+        print("creating commit for changelog update")
         body = {
-            'message': "Add changelog for {0}\n[skip appveyor]".format(appVer),
+            'message': f"Add changelog for {appVer}\n[skip appveyor]",
             'tree': newTreeSha,
             'parents': [commitSha]
         }
@@ -264,12 +259,12 @@ class ReleaseToGitHub(builder.Task):
             )
         newCommitSha = data['sha']
 
-        print "updating reference for branch to new commit"
+        print("updating reference for branch to new commit")
         body = dict(sha=newCommitSha)
         rc, data = gh.repos[user][repo].git.refs[ref].patch(body=body)
         if rc != 200:
             raise BuildError(
-                "ERROR: couldn't update reference ({0}) "
+                "ERROR: couldn't update reference ({}) "
                 "with new commit.".format(ref)
             )
 
@@ -310,9 +305,9 @@ class ReleaseToGitHub(builder.Task):
             if rc == 200:
                 rc, data2 = gh.repos[user][repo].releases[data['id']].delete()
                 if rc == 204:
-                    print "deploy github release deleted"
+                    print("deploy github release deleted")
 
         if deploy_tag:
             rc, data = gh.repos[user][repo].git.refs.tags[deploy_tag_name].delete()
             if rc == 204:
-                print "deploy tag deleted"
+                print("deploy tag deleted")

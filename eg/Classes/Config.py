@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,21 +15,20 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
+import builtins
 import os
-import sys
 from os.path import exists
-from cStringIO import StringIO
-from types import ClassType, InstanceType
+from io import StringIO
 
 # Local imports
 import eg
-from eg.Utils import GetClosestLanguage
+from eg.Utils import FixPy2Literals, GetClosestLanguage
 
 class Section:
     def __init__(self, defaults=None):
         if defaults:
-            for key, value in defaults.__dict__.iteritems():
-                if type(value) == ClassType:
+            for key, value in defaults.__dict__.items():
+                if isinstance(value, type) and not key.startswith("__"):
                     setattr(self, key, Section(value))
                 elif not hasattr(self, key):
                     setattr(self, key, value)
@@ -40,7 +38,7 @@ class Section:
             setattr(self, key, Section(default))
         else:
             section = self.__dict__[key]
-            for key2, value in default.__dict__.iteritems():
+            for key2, value in default.__dict__.items():
                 if not hasattr(section, key2):
                     setattr(section, key2, value)
         return getattr(self, key)
@@ -82,20 +80,13 @@ class Config(Section):
         configFilePath = os.path.join(configDir, "config.py")
         self._configFilePath = configFilePath
 
-        # BUG: of the python function 'ExecFile'. It doesn't handle unicode
-        # filenames right.
-        configFilePath = configFilePath.encode(sys.getfilesystemencoding())
-
         if exists(configFilePath):
             try:
-                eg.ExecFile(
-                    configFilePath,
-                    {"__metaclass__": MakeSectionMetaClass},
-                    self.__dict__
-                )
+                LoadConfigFile(configFilePath, self.__dict__)
             except:
                 if eg.debugLevel:
                     raise
+                eg.PrintTraceback("Error while loading " + configFilePath)
         else:
             eg.PrintDebugNotice('File "%s" does not exist.' % configFilePath)
 
@@ -103,7 +94,7 @@ class Config(Section):
         self.version = eg.Version.string
         config_data = StringIO()
         RecursivePySave(self, config_data.write)
-        with open(self._configFilePath, 'w+') as config_file:
+        with open(self._configFilePath, 'w', encoding='utf-8') as config_file:
             config_file.write(config_data.getvalue())
 
 
@@ -112,18 +103,44 @@ def MakeSectionMetaClass(dummyName, dummyBases, dct):
     section.__dict__ = dct
     return section
 
+def _BuildSection(func, name, *bases, **kwargs):
+    """
+    Replacement for builtins.__build_class__ while executing the config
+    file: turns every `class xyz:` statement into a Section instance. (The
+    Python 2 version used a module level __metaclass__ for this, which
+    Python 3 ignores.)
+    """
+    namespace = {}
+    exec(func.__code__, func.__globals__, namespace)
+    return MakeSectionMetaClass(name, bases, namespace)
+
+def LoadConfigFile(filePath, namespace):
+    with open(filePath, "rb") as configFile:
+        data = configFile.read()
+    try:
+        source = data.decode("utf-8")
+    except UnicodeDecodeError:
+        # Python 2 wrote repr()s, so this should be ASCII anyway
+        source = data.decode("latin-1")
+    # config files written by Python 2 can contain 123L style literals
+    source = FixPy2Literals(source)
+    configBuiltins = dict(builtins.__dict__)
+    configBuiltins["__build_class__"] = _BuildSection
+    exec(
+        compile(source, filePath, "exec"),
+        {"__builtins__": configBuiltins, "__name__": "config"},
+        namespace
+    )
+
 def RecursivePySave(obj, fileWriter, indent=""):
     objDict = obj.__dict__
-    keys = objDict.keys()
-    keys.sort()
+    keys = sorted(objDict.keys())
     classKeys = []
     for key in keys:
         if key.startswith("_"):
             continue
         value = objDict[key]
-        if type(value) == ClassType:
-            classKeys.append(key)
-        elif type(value) == InstanceType:
+        if isinstance(value, (type, Section)):
             classKeys.append(key)
         else:
             line = indent + key + " = " + repr(value) + "\n"

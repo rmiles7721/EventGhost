@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,8 +15,8 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-ur"""<rst>
-Plugin for the `Conceptronic Remote Control for Windows\u00ae Media Center`__.
+"""<rst>
+Plugin for the `Conceptronic Remote Control for Windows® Media Center`__.
 
 |
 

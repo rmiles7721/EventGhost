@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,22 +15,17 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-# Patches to fix pieces of pywin32 220 that do not function properly.
+# Patches to fix pieces of pywin32 that do not function properly.
+#
+# The former win32com.client.dynamic._GetDescInvokeType patch (needed for
+# pywin32 220, e.g. for setting Voice/AudioOutput in the Speech plugin) has
+# been dropped: pywin32 >= 300 handles VARDESC entries itself, and the old
+# patch indexed entry.desc like a tuple, which is wrong for pywin32 312.
 
-import win32com
 import sys
 
-import win32com_client_dynamic
-import dde
+from . import dde
 
-# patch for > 219
-win32com.client.dynamic._GetDescInvokeType = (
-    win32com_client_dynamic.GetDescInvokeType
-)
-sys.modules['win32com'] = win32com
-
-# patch for > 214
+# pywin32's own dde module needs win32ui/MFC and has been unreliable since
+# build 214; provide the ctypes based client under the same module name.
 sys.modules['dde'] = dde
-
-
-

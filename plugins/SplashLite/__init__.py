@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 version="0.0.1"
 
 # plugins/SplashLite/__init__.py
@@ -102,9 +100,9 @@ WM_CLOSE = 16
 
 
 FindSplash = eg.WindowMatcher(
-    u'SplashLite.exe',
+    'SplashLite.exe',
     None,
-    u'DX_DISPLAY0',
+    'DX_DISPLAY0',
     None,
     None,
     None,
@@ -256,14 +254,14 @@ class OpenFile(eg.ActionBase):
 ACTIONS = (
     (Run,"Run","Run","Run Splash Lite.", None),
     (Exit,"Exit","Exit","Exit Splash Lite.", None),
-    (HotKeyAction,"PausePlay","Pause/Play","Pause/Play.",u'{Space}'),
+    (HotKeyAction,"PausePlay","Pause/Play","Pause/Play.",'{Space}'),
     (HotKeyAction,"Stop","Stop","Stop.",'{S}'),
-    (HotKeyAction,"Next","Next","Next.",u'{Down}'),
-    (HotKeyAction,"Previous","Previous","Previous.",u'{Up}'),
-    (HotKeyAction,"SeekLeft","Seek Left","Seek in track left.",u'{Left}'),
-    (HotKeyAction,"SeekRight","Seek Right","Seek in track Right.",u'{Right}'),
-    (HotKeyAction,"Fullscreen","Fullscreen","Fullscreen.",u'{Enter}'),
-    (HotKeyAction,"Mute","Mute","Mute.",u'{M}'),
+    (HotKeyAction,"Next","Next","Next.",'{Down}'),
+    (HotKeyAction,"Previous","Previous","Previous.",'{Up}'),
+    (HotKeyAction,"SeekLeft","Seek Left","Seek in track left.",'{Left}'),
+    (HotKeyAction,"SeekRight","Seek Right","Seek in track Right.",'{Right}'),
+    (HotKeyAction,"Fullscreen","Fullscreen","Fullscreen.",'{Enter}'),
+    (HotKeyAction,"Mute","Mute","Mute.",'{M}'),
     (OpenFile,"OpenFile","Open File","Open File.",None),
 )
 #===============================================================================

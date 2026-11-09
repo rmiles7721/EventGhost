@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -218,9 +217,15 @@ def Text(language):
     class Translation(Default):
         pass
     languagePath = os.path.join(eg.languagesDir, "%s.py" % language)
+    # a class __dict__ is read-only in Python 3, so execute the language
+    # file into a plain dict and copy its content to the class afterwards
+    namespace = {}
     try:
-        eg.ExecFile(languagePath, {}, Translation.__dict__)
-    except IOError:
+        eg.ExecFile(languagePath, {}, namespace)
+    except OSError:
         pass
+    for key, value in namespace.items():
+        if not key.startswith("__"):
+            setattr(Translation, key, value)
     SetDefault(Translation, Default)
     return Translation

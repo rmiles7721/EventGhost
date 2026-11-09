@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-ur"""<rst>
+r"""<rst>
 Plugin for the Speed-Link Media Remote Control (SL-6399)
 
 """
@@ -114,7 +113,7 @@ class Speedlink(eg.PluginBase):
         elif code in CODES1:
             self.TriggerEnduringEvent(CODES1[code])
         else:
-            print "#1", data
+            print("#1", data)
 
 
     def Callback2(self, data):
@@ -125,5 +124,5 @@ class Speedlink(eg.PluginBase):
         if code in CODES2:
             self.TriggerEnduringEvent(CODES2[code])
         else:
-            print "#2", data
+            print("#2", data)
 

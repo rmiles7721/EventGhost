@@ -159,7 +159,7 @@ World!' example::
     class HelloWorld(eg.ActionBase):
     
         def __call__(self):
-            print "Hello World!"
+            print("Hello World!")
 
 You might have noticed that we have extended our plugin class with a 
 __init__() method. Inside you find the single call to 
@@ -191,7 +191,7 @@ of the action class this way::
         description = "You won't guess what this action does."
     
         def __call__(self):
-            print "Hello World!"
+            print("Hello World!")
 
 In the 'description' field you can again use HTML.
 
@@ -221,14 +221,14 @@ this counter from two actions. The source code might look like this::
     
         def __call__(self):
             self.plugin.counter += 1
-            print self.plugin.counter
+            print(self.plugin.counter)
     
     
     class DecrementCounter(eg.ActionBase):
     
         def __call__(self):
             self.plugin.counter -= 1
-            print self.plugin.counter
+            print(self.plugin.counter)
     
 The plugin now defines a 'self.counter' member variable. Both actions want to 
 access this variable and modify it. They can simply do it through using the 
@@ -268,19 +268,19 @@ show you a small example with only three actions and two groups::
     class Action1(eg.ActionBase):
     
         def __call__(self):
-            print "Action1 called"
+            print("Action1 called")
     
     
     class Action2(eg.ActionBase):
     
         def __call__(self):
-            print "Action2 called"
+            print("Action2 called")
     
     
     class Action3(eg.ActionBase):
     
         def __call__(self):
-            print "Action3 called"
+            print("Action3 called")
 
 So this should be easy to understand. Instead of calling self.AddAction(), we 
 use self.AddGroup() here to create a new group and remember the returned 
@@ -384,22 +384,22 @@ Lets make a simple example where you can explore this::
     
     eg.RegisterPlugin()
     
-    print "MyNewPlugin module code gets loaded."
+    print("MyNewPlugin module code gets loaded.")
     
     
     class MyNewPlugin(eg.PluginBase):
     
         def __init__(self):
-            print "MyNewPlugin is inited."
+            print("MyNewPlugin is inited.")
     
         def __start__(self, myString):
-            print "MyNewPlugin is started with parameter: " + myString
+            print("MyNewPlugin is started with parameter: " + myString)
     
         def __stop__(self):
-            print "MyNewPlugin is stopped."
+            print("MyNewPlugin is stopped.")
     
         def __close__(self):
-            print "MyNewPlugin is closed."
+            print("MyNewPlugin is closed.")
     
         def Configure(self, myString=""):
             panel = eg.ConfigPanel()
@@ -482,7 +482,7 @@ action will receive the parameters directly through the __call__() method.
     class PrintString(eg.ActionBase):
     
         def __call__(self, myString):
-            print myString
+            print(myString)
             
         def Configure(self, myString=""):
             panel = eg.ConfigPanel()

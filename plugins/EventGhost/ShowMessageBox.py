@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -150,7 +149,8 @@ class ShowMessageBox(eg.ActionBase):
         mbType = 0,
         autoClose = 0
     ):
-        ids = (wx.NewId(), wx.NewId(), wx.NewId())
+        idRefs = wx.NewIdRef(3)  # keep the references alive while configuring
+        ids = tuple(int(idRef) for idRef in idRefs)
 
         def getOptions(mbt):
             result = buttonsArr[buttonsCtrl.GetSelection()]
@@ -180,7 +180,7 @@ class ShowMessageBox(eg.ActionBase):
         st3 = panel.StaticText(text.body)
         payloadCtrl = panel.TextCtrl(payload)
         st4 = panel.StaticText(text.payload)
-        statSizer = wx.FlexGridSizer(4, 2, 5, 5)
+        statSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         statSizer.AddGrowableCol(1)
         statSizer.AddGrowableRow(1)
         statSizer.Add(st2, 0, wx.ALIGN_CENTER_VERTICAL)
@@ -258,12 +258,12 @@ class ShowMessageBox(eg.ActionBase):
                 box1 = wx.StaticBoxSizer(stBox, wx.VERTICAL)
                 optionSizer.Add(box1, 1, wx.EXPAND)
                 ctrl0 = wx.CheckBox(panel, ids[0], text.modal)
-                ctrl0.SetValue(val & 1)
-                wx.EVT_CHECKBOX(ctrl0, ids[0], onCheckBox)
+                ctrl0.SetValue(bool(val & 1))
+                ctrl0.Bind(wx.EVT_CHECKBOX, onCheckBox)
                 ctrl1 = wx.CheckBox(panel, ids[1], text.aot)
-                ctrl1.SetValue(val & 2)
+                ctrl1.SetValue(bool(val & 2))
                 ctrl2 = wx.CheckBox(panel, ids[2], text.play)
-                ctrl2.SetValue(val & 4)
+                ctrl2.SetValue(bool(val & 4))
                 box1.Add(ctrl0, 0, wx.TOP, 5)
                 box1.Add(ctrl1, 0, wx.TOP, 5)
                 box1.Add(ctrl2, 0, wx.TOP, 5)
@@ -281,7 +281,7 @@ class ShowMessageBox(eg.ActionBase):
                     choices=text.radioBoxOptions,
                     style=wx.RA_SPECIFY_ROWS
                 )
-                wx.EVT_RADIOBOX(optionCtrl, ids[0], onRadioBox)
+                optionCtrl.Bind(wx.EVT_RADIOBOX, onRadioBox)
                 optionCtrl.SetSelection(val)
                 if val == 1:
                     waitCtrl.Enable(False)
@@ -297,7 +297,7 @@ class ShowMessageBox(eg.ActionBase):
             event.Skip()
         mbTypeCtrl.Bind(wx.EVT_RADIOBOX, onMbType)
 
-        mainSizer = wx.FlexGridSizer(2, 2, 5, 5)
+        mainSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         mainSizer.AddGrowableCol(0)
         mainSizer.AddGrowableRow(0)
         mainSizer.Add(box0, 0, wx.EXPAND)
@@ -323,7 +323,7 @@ class ShowMessageBox(eg.ActionBase):
 
     def getFlags(self, options, twk = True):
         if twk:
-            optionid = (options - options % 4096) / 4096
+            optionid = options // 4096
         else:
             optionid = 0
             if options & MB_TOPMOST:
@@ -364,9 +364,9 @@ class ShowMessageBox(eg.ActionBase):
         else:
             result = str(result)
         if payload:
-            eg.TriggerEvent("%s.%s" % (alias, result), payload, "MessageBox")
+            eg.TriggerEvent(f"{alias}.{result}", payload, "MessageBox")
         else:
-            eg.TriggerEvent("%s.%s" % (alias, result), prefix = "MessageBox")
+            eg.TriggerEvent(f"{alias}.{result}", prefix = "MessageBox")
         return result
 
     def showTweakedBox(self, parent, title, message, alias, payload, flags, time, event):
@@ -434,7 +434,7 @@ class MessageBoxDialog(wx.Dialog):
             dialogStyle |= wx.STAY_ON_TOP
         wx.Dialog.__init__(self, parent, -1, "", wx.DefaultPosition, style=dialogStyle)
         self.SetTitle(title)
-        icon = wx.EmptyIcon()
+        icon = wx.Icon()
         icon.LoadFile(join(eg.imagesDir, "icon32x32.png"), wx.BITMAP_TYPE_PNG)
         self.SetIcon(icon)
         art = self.ARTS[iconFlag]
@@ -478,7 +478,7 @@ class MessageBoxDialog(wx.Dialog):
         bottomSizer.Add((5, 1), 1, wx.EXPAND)
         buttons = self.BUTTONS[buttonFlags]
         for bttn in buttons:
-            b = wx.Button(self, bttn, action.text.__dict__[self.LABELS[bttn]])
+            b = wx.Button(self, bttn, getattr(action.text, self.LABELS[bttn]))
             b.SetFont(font)
             bottomSizer.Add(b, 0, wx.LEFT, 5)
         bottomSizer.Add((10, 1))
@@ -499,7 +499,7 @@ class MessageBoxDialog(wx.Dialog):
             self.SetReturnCode(evt.GetId())
             self.Close()
             evt.Skip()
-        wx.EVT_BUTTON(self, -1, OnButton)
+        self.Bind(wx.EVT_BUTTON, OnButton)
 
     def onClose(self, evt):
         retCode = self.GetReturnCode()
@@ -512,9 +512,9 @@ class MessageBoxDialog(wx.Dialog):
         result = self.action.RESULTS[ix]
         self.alias = self.alias if self.alias else self.title
         if self.payload:
-            eg.TriggerEvent("%s.%s" % (self.alias, result), self.payload, "MessageBox")
+            eg.TriggerEvent(f"{self.alias}.{result}", self.payload, "MessageBox")
         else:
-            eg.TriggerEvent("%s.%s" % (self.alias, result), prefix = "MessageBox")
+            eg.TriggerEvent(f"{self.alias}.{result}", prefix = "MessageBox")
         if self.event is not None:
             self.action.retCode = result
             SetEvent(self.event)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -168,7 +167,7 @@ class Rc5(ManchesterCoding2):
                 raise DecodeError("too many bits")
             return "Streamzap." + code
         cmdStr = CMDS.get(cmd, "%02X" % cmd)
-        code = "RC5.%s.%s" % (ADDRESSES[addr], cmdStr)
+        code = f"RC5.{ADDRESSES[addr]}.{cmdStr}"
         if code == self.lastCode and toggleBit != self.lastToggleBit:
             self.lastCode = None
         self.lastToggleBit = toggleBit

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -39,19 +38,22 @@ class EventRemapDialog(eg.Dialog):
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(listCtrl, 1, wx.EXPAND)
 
-        editSizer = wx.GridSizer(1, 2)
+        editSizer = wx.GridSizer(0, 2, 0, 0)
         editSizer.Add(
             self.StaticText("New event name:"),
+            0,
             wx.ALIGN_CENTER_VERTICAL
         )
         editSizer.Add(newEventCtrl, 0)
         editSizer.Add(
             self.StaticText("Events:"),
+            0,
             wx.ALIGN_CENTER_VERTICAL
         )
         editSizer.Add(eventsCtrl, 0)
         editSizer.Add(
             self.StaticText("Repeat events:"),
+            0,
             wx.ALIGN_CENTER_VERTICAL
         )
         editSizer.Add(repeatEventsCtrl, 0)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,7 +17,7 @@
 
 # Local imports
 import eg
-from NewItem import NewItem
+from .NewItem import NewItem
 
 class NewAction(NewItem):
     """
@@ -48,7 +47,7 @@ class NewAction(NewItem):
         item = eg.actionThread.Func(document.ActionItem.Create)(
             parent,
             pos,
-            text = "%s.%s()" % (action.plugin.info.evalName, action.__name__)
+            text = f"{action.plugin.info.evalName}.{action.__name__}()"
         )
         item.Select()
 

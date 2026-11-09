@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 version = "0.1.9"
 
 # This file is part of EventGhost.
@@ -129,19 +127,26 @@ eg.RegisterPlugin(
 )
 from wx.lib.intctrl import IntCtrl as intCtrl
 from threading import Thread, Event
-from threading import enumerate as threnum
 import time
 import re
 from copy import deepcopy as cpy
 from eg.WinApi.Dynamic import BringWindowToTop, CreateEvent, SetEvent
-import _winreg, os, win32api
+import winreg, os, win32api
 import poplib, imaplib, smtplib
-from email.header import decode_header
-from email.Header import Header
-from email.MIMEText import MIMEText
-from email.Utils import parseaddr, formataddr,formatdate
-import email.Parser as parser
+from email.header import decode_header, make_header, Header
+from email.mime.text import MIMEText
+from email.utils import parseaddr, formataddr, formatdate
+from email.iterators import typed_subpart_iterator
+import email.parser as parser
 myParser = parser.Parser()
+myBytesParser = parser.BytesParser()
+
+
+def ParseMessage(data):
+    """Parse a raw message as returned by poplib/imaplib (bytes) or str."""
+    if isinstance(data, (bytes, bytearray)):
+        return myBytesParser.parsebytes(bytes(data))
+    return myParser.parsestr(data)
 #===============================================================================
 
 def SendCfg(
@@ -161,7 +166,7 @@ def SendCfg(
     subjectLbl=wx.StaticText(panel, -1, text.subjectLabel)
     subjectCtrl=wx.TextCtrl(panel,-1,sbjct)
     fromLbl=wx.StaticText(panel, -1, text.fromLabel)
-    choices = ["%s <%s> - %s" % (item[2],item[3],item[0]) for item in self.plugin.configs]
+    choices = [f"{item[2]} <{item[3]}> - {item[0]}" for item in self.plugin.configs]
     fromCtrl=wx.Choice(panel,-1,choices = choices)
     fromCtrl.SetStringSelection(From)
     toLbl=wx.StaticText(panel, -1, text.toLabel)
@@ -183,11 +188,11 @@ def SendCfg(
     choices.extend([item[0] for item in self.plugin.texts])
     textsCtrl=wx.ComboBox(panel, -1, choices = choices, size = (200,-1))
     textsCtrl.SetValue(Append)
-    toNameCtrl.SetToolTipString(text.tip1+'.\n'+text.tip)
-    toCtrl.SetToolTipString(text.tip2+'.\n'+text.tip)
-    outTextCtrl.SetToolTipString(text.tip)
-    subjectCtrl.SetToolTipString(text.tip)
-    textsCtrl.SetToolTipString(text.tip)
+    toNameCtrl.SetToolTip(text.tip1+'.\n'+text.tip)
+    toCtrl.SetToolTip(text.tip2+'.\n'+text.tip)
+    outTextCtrl.SetToolTip(text.tip)
+    subjectCtrl.SetToolTip(text.tip)
+    textsCtrl.SetToolTip(text.tip)
 
     topSizer = wx.GridBagSizer(5, 5)
     topSizer.Add(subjectLbl,(0, 0),flag = wx.ALIGN_RIGHT)
@@ -229,52 +234,91 @@ def validateEmailAddr(emailAddr):
     return False
 
 
-def DecodeSection(section, coding=None):
+def DecodeSection(section, coding=None, strip=True):
+    """Decode a bytes header section, trying several charsets."""
+    if isinstance(section, str):
+        return section.strip(' "') if strip else section
     if coding:
         List = (coding, 'utf-8', 'iso-8859-1', 'us-ascii')
     else:
         List = ('utf-8', 'iso-8859-1', 'us-ascii')
-    for charset in List:
-        try:
-            section = section.decode(charset,'strict')
-#        except UnicodeError:
-        except:
-            pass
-        else:
-            return section.strip(' "')
+    for errors in ('strict', 'replace'):
+        for charset in List:
+            try:
+                res = section.decode(charset, errors)
+            except (UnicodeError, LookupError):
+                pass
+            else:
+                return res.strip(' "') if strip else res
+    return ''
 
-    for charset in List:
+
+def HeaderToStr(item):
+    """Convert a header value (str, email.header.Header or None) to str.
+
+    Raw 8-bit header bytes (surrogate-escaped by the bytes parser) are
+    decoded with DecodeSection.
+    """
+    if item is None:
+        return ''
+    if isinstance(item, Header):
         try:
-            section = section.decode(charset,'replace')
-#        except UnicodeError:
-        except:
-            pass
-        else:
-            return section.strip(' "')
-    return u''
+            out = []
+            for chunk, charset in item._chunks:
+                if str(charset) == 'unknown-8bit':
+                    chunk = DecodeSection(
+                        chunk.encode('ascii', 'surrogateescape'),
+                        strip=False
+                    )
+                out.append(chunk)
+            return ''.join(out)
+        except Exception:
+            return str(item)
+    return str(item)
+
+
+def GetHeader(msg, name):
+    """Return header as str, or None if it is missing."""
+    value = msg[name]
+    if value is None:
+        return None
+    return HeaderToStr(value)
+
+
+def DecodeHeader(item):
+    """Decode RFC 2047 encoded words of a header value into str."""
+    item = HeaderToStr(item)
+    try:
+        parts = decode_header(item)
+    except Exception:
+        return item
+    try:
+        return str(make_header(parts))
+    except Exception:
+        return ''.join(
+            DecodeSection(part, charset, strip=False)
+            for part, charset in parts
+        )
 
 
 def ParseItem(item):
-    x = decode_header(item)[0]
-    if x[1]:
-        return DecodeSection(x[0],x[1])
-    else:
-        return x[0]
+    return DecodeHeader(item).strip()
 
 
 def ParseAddress(item):
-    parseAddr = parseaddr(item)
+    parseAddr = parseaddr(HeaderToStr(item))
     if parseAddr[0] == '':
         return parseAddr[1]
-    decAddr = decode_header(parseAddr[0])[0]
-    if not decAddr[1]:
-        return parseAddr[0]
-    else:
-        return DecodeSection(decAddr[0], decAddr[1])
+    return DecodeHeader(parseAddr[0]).strip(' "')
+
+
+def GetMessageId(msg):
+    if 'Message-Id' in msg:
+        return HeaderToStr(msg['Message-Id'])
+    return ParseAddress(msg['From'])
 #===============================================================================
 
 def GetParts(msg, ext = False):
-    from email.Iterators import typed_subpart_iterator
     partCounter=0
     bodyText=[]
     def get_charset(part, default="ascii"):
@@ -282,7 +326,7 @@ def GetParts(msg, ext = False):
         if part.get_content_charset():
             return part.get_content_charset()
         if part.get_charset():
-            return part.get_charset()
+            return str(part.get_charset())
         return default
 
     def get_body(message):
@@ -290,49 +334,48 @@ def GetParts(msg, ext = False):
 #ToDo : option choice for html part viewing
         if message.is_multipart():
             #get the text (plain or html) version only
-            text_parts = [part
-#                          for part in typed_subpart_iterator(message,
-#                                                             'text',
-#                                                             'plain')]
-                          for part in typed_subpart_iterator(message, 'text')]
+            text_parts = [*typed_subpart_iterator(message, 'text')]
             body = []
             for part in text_parts:
                 charset = get_charset(part, get_charset(message))
+                payload = part.get_payload(decode=True) or b''
                 try:
-                    body.append(unicode(part.get_payload(decode=True),
+                    body.append(str(payload,
                                     charset,
                                     "replace"))
-                except:
-                    body.append(unicode(part.get_payload(decode=True),
+                except (LookupError, TypeError):
+                    body.append(str(payload,
                                     'us-ascii',
                                     "replace"))
-            return u"\n".join(body).strip()+u"\n"
+            return "\n".join(body).strip()+"\n"
 
         else: # if it is not multipart, the payload will be a string
               # representing the message body
+            payload = message.get_payload(decode=True) or b''
             try:
-                body = unicode(message.get_payload(decode=True),
+                body = str(payload,
                                get_charset(message),
                                "replace")
-            except:
-                body = unicode(message.get_payload(decode=True),
+            except (LookupError, TypeError):
+                body = str(payload,
                                'us-ascii',
                                "replace")
-            return body.strip()+u"\n"
+            return body.strip()+"\n"
 
     if not ext:
-        return [ParseItem(msg['Subject']),msg['From'], get_body(msg)]
+        return [ParseItem(msg['Subject']), HeaderToStr(msg['From']), get_body(msg)]
     else:
         return [
             ParseItem(msg['Subject']),
-            msg['From'],
+            HeaderToStr(msg['From']),
             get_body(msg),
             None,
             None,
-            msg['References'],
-            msg['Reply-To'],
-            msg['Message-ID'],
-            msg['X-Original-To'] if msg.has_key('X-Original-To') else parseaddr(msg['To'])[1],
+            GetHeader(msg, 'References'),
+            GetHeader(msg, 'Reply-To'),
+            GetHeader(msg, 'Message-ID'),
+            HeaderToStr(msg['X-Original-To']) if 'X-Original-To' in msg
+            else parseaddr(HeaderToStr(msg['To']))[1],
         ]
 #===============================================================================
 
@@ -340,12 +383,12 @@ def RunEmailClient(text):
     """Get the path of default email client through querying the
         Windows registry. """
     try:
-        em_reg = _winreg.OpenKey(
-            _winreg.HKEY_CLASSES_ROOT,
+        em_reg = winreg.OpenKey(
+            winreg.HKEY_CLASSES_ROOT,
             "\\mailto\\shell\\open\\command"
         )
-        EmPath = _winreg.EnumValue(em_reg,0)[1]
-        _winreg.CloseKey(em_reg)
+        EmPath = winreg.EnumValue(em_reg,0)[1]
+        winreg.CloseKey(em_reg)
         EmPath = EmPath.split('"')[1]
     except:
         eg.PrintError(text.error9)
@@ -467,8 +510,8 @@ class MessageFrame(wx.MiniFrame):
                 indx = addressList.index(self.message[8])
             else:
                 indx = 0
-            From = ["%s <%s> - %s" % (item[2],item[3],item[0]) for item in self.plugin.configs][indx]
-            sbjct = u"Re: "+self.message[0]
+            From = [f"{item[2]} <{item[3]}> - {item[0]}" for item in self.plugin.configs][indx]
+            sbjct = "Re: "+self.message[0]
             replAddr = parseaddr(self.message[6])
             fromAddr = parseaddr(self.message[1])
             if replAddr[1] != '':
@@ -488,7 +531,7 @@ class MessageFrame(wx.MiniFrame):
             reBody.append('')
             for line in body:
                 reBody.append('> '+line)
-            reBody = u'\n'.join(reBody)
+            reBody = '\n'.join(reBody)
 
             myDlg = SendMailDlg(parent = self)
             myDlg.ShowSendMailDlg(
@@ -521,7 +564,7 @@ class MessageFrame(wx.MiniFrame):
         return self.message[4][0]
 
     def setTitle(self):
-        title = ('%s-%s | %s: %s' % (
+        title = ('{}-{} | {}: {}'.format(
             self.setup[0],
             self.message[4][0],
             ParseAddress(self.message[1]),
@@ -739,10 +782,10 @@ class DetailsFrame(wx.MiniFrame):
         self.messagesListCtrl.DeleteAllItems()
         row = 0
         for item in self.plugin.tempData[indx][2]:
-            self.messagesListCtrl.InsertStringItem(row, item[4])
-            self.messagesListCtrl.SetStringItem(row, 1,item[3])
-            self.messagesListCtrl.SetStringItem(row, 2, item[1])
-            self.messagesListCtrl.SetStringItem(row, 3, item[2])
+            self.messagesListCtrl.InsertItem(row, item[4])
+            self.messagesListCtrl.SetItem(row, 1,item[3])
+            self.messagesListCtrl.SetItem(row, 2, item[1])
+            self.messagesListCtrl.SetItem(row, 3, item[2])
             row += 1
         self.SetTitle(self.plugin.text.detTitle % (self.setup[0],str(row)))
         label = self.parent.GetNum()
@@ -769,11 +812,11 @@ class DetailsFrame(wx.MiniFrame):
 
     def OnRightClick(self, event):
         if not hasattr(self, "popupID1"):
-            self.popupID1 = wx.NewId()
-            self.popupID2 = wx.NewId()
-            self.popupID3 = wx.NewId()
-            self.popupID4 = wx.NewId()
-            self.popupID5 = wx.NewId()
+            self.popupID1 = wx.NewIdRef()
+            self.popupID2 = wx.NewIdRef()
+            self.popupID3 = wx.NewIdRef()
+            self.popupID4 = wx.NewIdRef()
+            self.popupID5 = wx.NewIdRef()
             self.Bind(wx.EVT_MENU, self.onShowButton, id=self.popupID1)
             self.Bind(wx.EVT_MENU, self.onDeleteButton, id=self.popupID2)
             self.Bind(wx.EVT_MENU, self.onRefresh, id=self.popupID3)
@@ -798,6 +841,7 @@ class DetailsFrame(wx.MiniFrame):
         obsData = self.plugin.tempData[indx][2]
         observName = self.plugin.tempData[indx][0]
         resultMessage = None
+        mailbox = None
         oldAccount = ''
         m = len(sel)-1
         item = sel[m]
@@ -815,14 +859,11 @@ class DetailsFrame(wx.MiniFrame):
                         if mode == 0:
                             MAXLINES = 0 #Delete -> not need read
                         resp, txt, octets = mailbox.top(id, MAXLINES)
-                        if resp != '+OK':
+                        if not resp.startswith(b'+OK'):
                             resp, txt, octets = mailbox.retr(id)
-                        txt = "\n".join(txt)
-                        msg=myParser.parsestr(txt)
-                        if msg.has_key('Message-Id'):
-                            messId =  msg['Message-Id']
-                        else:
-                            messId = ParseAddress(msg['From'])
+                        txt = b"\n".join(txt)
+                        msg = ParseMessage(txt)
+                        messId = GetMessageId(msg)
                         if messId == obsData[ix][0]:
                             if mode == 1:
                                 resultMessage = GetParts(msg, True)
@@ -836,22 +877,19 @@ class DetailsFrame(wx.MiniFrame):
                     if txt[0]:
                         if mode == 1:
                             typ, txt = mailbox.fetch(id, '(RFC822)')
-                            mailbox.store(id, "-FLAGS", '(\Seen)') #Reset UNSEEN flag
+                            mailbox.store(id, "-FLAGS", r'(\Seen)') #Reset UNSEEN flag
                         else:
                             typ, txt = mailbox.fetch(id, '(RFC822.HEADER)')
                         txt = txt[0][1]
-                        msg = myParser.parsestr(txt)
-                        if msg.has_key('Message-Id'):
-                            messId =  msg['Message-Id']
-                        else:
-                            messId = ParseAddress(msg['From'])
+                        msg = ParseMessage(txt)
+                        messId = GetMessageId(msg)
                         if messId == obsData[ix][0]:
                             if mode == 1:
                                 resultMessage = GetParts(msg, True)
                                 resultMessage[3] = indx
                                 resultMessage[4] = sel
                             else: #mode = 0 ~ delete
-                                mailbox.store(id, "+FLAGS", '(\Deleted)')
+                                mailbox.store(id, "+FLAGS", r'(\Deleted)')
                 m -= 1
                 if m == -1:
                     break
@@ -892,7 +930,7 @@ class DetailsFrame(wx.MiniFrame):
                         try:
                             mailbox.user(USER)
                             mailbox.pass_(PASSWORD)
-                        except poplib.error_proto, errmsg:
+                        except poplib.error_proto as errmsg:
                             eg.PrintError(self.text.error0+' '+str(errmsg))
                             Error = True
                             mailbox.quit()
@@ -964,8 +1002,8 @@ class NotifFrame(wx.MiniFrame):
         w = self.label.GetTextExtent(' 888 ')[0]
         self.label.SetPosition((0,1))
         label2.SetPosition((w,4))
-        self.label.SetToolTipString(tip)
-        label2.SetToolTipString(tip)
+        self.label.SetToolTip(tip)
+        label2.SetToolTip(tip)
         self.Refresh()
 
         def OnCloseWindow(event):
@@ -1098,7 +1136,7 @@ class outServerDialog(wx.MiniFrame):
         self.SetTitle(text.outServerTitle)
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.SetMinSize((450, 308))
-        leftSizer = wx.FlexGridSizer(4,2,2,8)
+        leftSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=2, hgap=8)
         topMiddleSizer=wx.BoxSizer(wx.VERTICAL)
         previewLbl=wx.StaticText(self, -1, text.serversList)
         listBoxCtrl=wx.ListBox(
@@ -1193,7 +1231,7 @@ class outServerDialog(wx.MiniFrame):
         btnsizer.AddButton(btn2)
         btnsizer.Realize()
         sizer.Add((1,12))
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         sizer.Add(btnsizer, 0, wx.EXPAND|wx.RIGHT, 10)
         self.SetSizer(sizer)
         sizer.Fit(self)
@@ -1214,14 +1252,14 @@ class outServerDialog(wx.MiniFrame):
             self.panel.cfgs = self.cfgs
             self.panel.passSMTP = self.passSMTP
             self.panel.outServerCtrl.Clear()
-            self.panel.outServerCtrl.AppendItems(strings=[n[0] for n in self.servers])
+            self.panel.outServerCtrl.AppendItems([n[0] for n in self.servers])
             self.panel.outServerCtrl.SetStringSelection(self.val)
             self.panel.validation()
             self.Close()
         btn1.Bind(wx.EVT_BUTTON,onOK)
 
         def OnLabelAndPassword(evt):
-            if self.servers <> []:
+            if self.servers != []:
                 srvrs = [item[8] for item in self.cfgs]
                 oldLbl = listBoxCtrl.GetStringSelection()
                 sel = self.oldSel
@@ -1245,7 +1283,7 @@ class outServerDialog(wx.MiniFrame):
         passwCtrl.Bind(wx.EVT_TEXT, OnLabelAndPassword)
 
         def onServerName(event):
-            if self.servers<>[]:
+            if self.servers!=[]:
                 val = outServerCtrl.GetValue().strip()
                 sel = self.oldSel
                 self.servers[sel][1] = val
@@ -1254,7 +1292,7 @@ class outServerDialog(wx.MiniFrame):
         outServerCtrl.Bind(wx.EVT_TEXT, onServerName)
 
         def onPort(event):
-            if self.servers<>[]:
+            if self.servers!=[]:
                 val = outPortCtrl.GetValue()
                 sel = self.oldSel
                 self.servers[sel][2] = val
@@ -1263,7 +1301,7 @@ class outServerDialog(wx.MiniFrame):
         outPortCtrl.Bind(wx.EVT_TEXT, onPort)
 
         def onSSL(event):
-            if self.servers<>[]:
+            if self.servers!=[]:
                 ports=(25,587,587,465)
                 val = choiceSecureCtrl.GetSelection()
                 port = ports[val]
@@ -1292,7 +1330,7 @@ class outServerDialog(wx.MiniFrame):
         useSecureCtrl.Bind(wx.EVT_CHECKBOX,onCheckbox)
 
         def onUser(event):
-            if self.servers<>[]:
+            if self.servers!=[]:
                 val = userCtrl.GetValue().strip()
                 sel = self.oldSel
                 self.servers[sel][5] = val
@@ -1303,7 +1341,7 @@ class outServerDialog(wx.MiniFrame):
         def onClick(evt):
             sel = listBoxCtrl.GetSelection()
             label = labelCtrl.GetValue()
-            if label.strip() <> "":
+            if label.strip() != "":
                 if [n[0] for n in self.servers].count(label) == 1:
                     self.oldSel=sel
                     item = self.servers[sel]
@@ -1441,7 +1479,7 @@ class outTextsDialog(wx.MiniFrame):
         self.SetTitle(text.textsTitle)
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.SetMinSize((450, 300))
-        leftSizer = wx.FlexGridSizer(4,2,2,8)
+        leftSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=2, hgap=8)
         topMiddleSizer=wx.BoxSizer(wx.VERTICAL)
         previewLbl=wx.StaticText(self, -1, text.textsList)
         listBoxCtrl=wx.ListBox(
@@ -1505,7 +1543,7 @@ class outTextsDialog(wx.MiniFrame):
         btnsizer.AddButton(btn2)
         btnsizer.Realize()
         sizer.Add((1,5))
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         sizer.Add(btnsizer, 0, wx.EXPAND|wx.RIGHT, 10)
         self.SetSizer(sizer)
         sizer.Fit(self)
@@ -1567,7 +1605,7 @@ class outTextsDialog(wx.MiniFrame):
             btnApp.Enable(flag)
 
         def OnTxtChange(evt):
-            if self.texts<>[]:
+            if self.texts!=[]:
                 sel = self.oldSel
                 label = labelCtrl.GetValue().strip()
                 self.texts[sel][0]=label
@@ -1578,7 +1616,7 @@ class outTextsDialog(wx.MiniFrame):
         labelCtrl.Bind(wx.EVT_TEXT, OnTxtChange)
 
         def ontextName(event):
-            if self.texts<>[]:
+            if self.texts!=[]:
                 val = outTextCtrl.GetValue().strip()
                 sel = self.oldSel
                 self.texts[sel][1] = val
@@ -1589,7 +1627,7 @@ class outTextsDialog(wx.MiniFrame):
         def onClick(evt):
             sel = listBoxCtrl.GetSelection()
             label = labelCtrl.GetValue()
-            if label.strip()<>"":
+            if label.strip()!="":
                 if [n[0] for n in self.texts].count(label)==1:
                     self.oldSel=sel
                     item = self.texts[sel]
@@ -1684,8 +1722,8 @@ class groupsDialog(wx.MiniFrame):
         self.SetTitle(text.groupsTitle)
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.SetMinSize((450, 307))
-        leftSizer = wx.FlexGridSizer(4,2,2,8)
-        rightSizer = wx.FlexGridSizer(4,2,2,8)
+        leftSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=2, hgap=8)
+        rightSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=2, hgap=8)
         topMiddleSizer=wx.BoxSizer(wx.VERTICAL)
         topMiddleSizer2=wx.BoxSizer(wx.VERTICAL)
         previewLbl=wx.StaticText(self, -1, text.groupsList)
@@ -1774,7 +1812,7 @@ class groupsDialog(wx.MiniFrame):
         btnsizer.AddButton(btn2)
         btnsizer.Realize()
         sizer.Add((1,36))
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         sizer.Add(btnsizer, 0, wx.EXPAND|wx.RIGHT, 10)
         self.SetSizer(sizer)
         sizer.Fit(self)
@@ -1877,7 +1915,7 @@ class groupsDialog(wx.MiniFrame):
             btnApp.Enable(flag and flag2)
 
         def OnTxtChange(evt):
-            if self.groups<>[]:
+            if self.groups!=[]:
                 sel = self.oldSel
                 label = labelCtrl.GetValue().strip()
                 self.groups[sel][0]=label
@@ -1896,7 +1934,7 @@ class groupsDialog(wx.MiniFrame):
                         flag = False
                         break
                 label = labelCtrl.GetValue()
-                if label.strip()<>"":
+                if label.strip()!="":
                     if [n[0] for n in self.groups].count(label)>1:
                         flag = False
                 if flag:
@@ -1979,7 +2017,7 @@ class groupsDialog(wx.MiniFrame):
 
         def OnLabelChange(evt):
             sel = self.oldSel
-            if self.groups[sel][1]<>[]:
+            if self.groups[sel][1]!=[]:
                 sel2 = self.oldSel2
                 label = labelCtrl2.GetValue().strip()
                 self.groups[sel][1][sel2]=label
@@ -2097,8 +2135,8 @@ class observViewerDialog(wx.MiniFrame):
                 colLabel,
                 wx.LIST_FORMAT_RIGHT if (i==1 or i==2) else wx.LIST_FORMAT_LEFT
             )
-        observListCtrl.InsertStringItem(0, text.colLabels[0])
-        observListCtrl.SetStringItem(0, 2, time.strftime("%c"))
+        observListCtrl.InsertItem(0, text.colLabels[0])
+        observListCtrl.SetItem(0, 2, time.strftime("%c"))
         size = 0
         for i in range(5):
             observListCtrl.SetColumnWidth(i, wx.LIST_AUTOSIZE_USEHEADER)
@@ -2120,15 +2158,15 @@ class observViewerDialog(wx.MiniFrame):
         def FillListCtrl (event=None):
             observListCtrl.DeleteAllItems()
             row = 0
-            for i, item in enumerate(self.observThreads):
+            for i, item in enumerate(list(self.observThreads)):
                 ot = self.observThreads[item]
-                if ot.isAlive() and not ot.isAborted():
-                    observListCtrl.InsertStringItem(row, ot.observName)
-                    observListCtrl.SetStringItem(row, 1, str(ot.setup[1]))
+                if ot.is_alive() and not ot.isAborted():
+                    observListCtrl.InsertItem(row, ot.observName)
+                    observListCtrl.SetItem(row, 1, str(ot.setup[1]))
                     timestamp = time.strftime("%c",  time.localtime(ot.lastCheck)) if ot.lastCheck!=0 else ''
-                    observListCtrl.SetStringItem(row, 2, timestamp)
-                    observListCtrl.SetStringItem(row, 3, ot.setup[3])
-                    observListCtrl.SetStringItem(row, 4, ot.setup[12])
+                    observListCtrl.SetItem(row, 2, timestamp)
+                    observListCtrl.SetItem(row, 3, ot.setup[3])
+                    observListCtrl.SetItem(row, 4, ot.setup[12])
                     row += 1
             ListSelection()
 
@@ -2137,7 +2175,7 @@ class observViewerDialog(wx.MiniFrame):
             while item != -1:
                 name = observListCtrl.GetItemText(item)
                 ot = self.observThreads[name]
-                if ot.isAlive():
+                if ot.is_alive():
                     ot.AbortObservation()
                     time.sleep(0.25)
                 item = observListCtrl.GetNextSelected(item)
@@ -2259,25 +2297,25 @@ class SendMailThread(Thread):
                 pass
             else:
                 break
-        sender_name = str(Header(unicode(account[2]), header_charset))
-        recipient_name = str(Header(unicode(toName), header_charset))
-        msg = MIMEText(body.encode(body_charset), 'plain', body_charset)
-        msg['From'] = formataddr((sender_name, account[3]))
-        msg['To'] = formataddr((recipient_name, To))
+        sender_name = str(account[2])
+        recipient_name = str(toName)
+        msg = MIMEText(body, 'plain', body_charset)
+        msg['From'] = formataddr((sender_name, account[3]), header_charset)
+        msg['To'] = formataddr((recipient_name, To), header_charset)
         if Copy is not None:
             msg['Cc'] = ','.join(Copy)
-        msg['Subject'] = Header(unicode(sbjct), header_charset)
+        msg['Subject'] = Header(str(sbjct), header_charset)
         msg["User-agent"]= "EventGhost %s" % eg.Version.string
         if account[4] != '':
-            msg["Reply-to"]= formataddr((sender_name,account[4]))
+            msg["Reply-to"]= formataddr((sender_name,account[4]), header_charset)
         #msg["Date"] = formatdate() #return: Wed, 03 Dec 2008 12:17:35 -0000
         msg["Date"] = formatdate(None, True) #return: Wed, 03 Dec 2008 13:17:35 +0100
         if self.messageID is not None:
             msg['In-Reply-To'] = self.messageID
             if self.references is None:
-                msg['References'] = self.messageID+u'\r\n'
+                msg['References'] = self.messageID+'\r\n'
             else:
-                msg['References'] = self.references+self.messageID+u'\r\n'
+                msg['References'] = self.references+self.messageID+'\r\n'
         case = server[3] #secure connection ?
         try:
             if case < 3:
@@ -2290,8 +2328,8 @@ class SendMailThread(Thread):
             try:
                 if server[4]: #secure authentication
                     #smtp.debuglevel = 5
-                    capa = smtp.ehlo()
-                    if case == 1 and not 'STARTTLS' in capa[-1].upper():
+                    smtp.ehlo()
+                    if case == 1 and not smtp.has_extn('starttls'):
                         case = 0
                     if case == 0 or case == 3:
                         smtp.esmtp_features["auth"] = "LOGIN PLAIN"
@@ -2301,16 +2339,16 @@ class SendMailThread(Thread):
                     password = self.passSMTP.data[server[0]]
                     smtp.login(server[5], password)
                 if Copy is None:
-                    smtp.sendmail(account[3], To, msg.as_string())
+                    smtp.sendmail(account[3], To, msg.as_bytes())
                 else:
                     rcpnt = [To]
                     rcpnt.extend(Copy)
-                    smtp.sendmail(account[3], rcpnt, msg.as_string())
+                    smtp.sendmail(account[3], rcpnt, msg.as_bytes())
             except:
                 eg.PrintError(text.error6+' '+text.error8)
             else:
-                From = formataddr((account[2], account[3]))
-                eg.TriggerEvent('Sent', payload = '%s: %s' % (From, sbjct), prefix = 'E-mail')
+                From = f"{account[2]} <{account[3]}>" if account[2] else account[3]
+                eg.TriggerEvent('Sent', payload = f'{From}: {sbjct}', prefix = 'E-mail')
             smtp.quit()
 #===============================================================================
 
@@ -2340,7 +2378,7 @@ class WorkThread(Thread):
         notifFrame,
     ):
         self.setup = setup
-        Thread.__init__(self, name = self.setup[0].encode('unicode_escape')+'_W-Thread')
+        Thread.__init__(self, name=f"{self.setup[0]}_W-Thread")
         self.plugin = plugin
         self.passINC = self.plugin.passINC
         self.configs = self.plugin.configs
@@ -2351,7 +2389,7 @@ class WorkThread(Thread):
         self.threadFlag = Event()
         self.delArgs = None
         self.text = self.plugin.text
-        print self.text.observStarts % self.setup[0]
+        print(self.text.observStarts % self.setup[0])
 
     def isRunning(self):
         return self.runFlag
@@ -2421,11 +2459,8 @@ class WorkThread(Thread):
         self.plugin.tempData[indx][1:]=[0,[],None,self.notifFrame]
 
     def CreateOneRecord(self, data, account, nbr, id):
-        msg=myParser.parsestr(data)
-        if msg.has_key('Message-Id'):
-            messId =  msg['Message-Id']
-        else:
-            messId = ParseAddress(msg['From'])
+        msg = ParseMessage(data)
+        messId = GetMessageId(msg)
         tmpRec=[messId]                           #0
         tmpRec.append(ParseItem(msg['Subject']))  #1
         tmpRec.append(ParseAddress(msg['From']))  #2
@@ -2488,15 +2523,15 @@ class WorkThread(Thread):
                                 count += cnt
                                 MAXLINES = 0
                             for msg in lst:
-                                id = msg.split(' ')[0]
+                                id = msg.split()[0].decode('ascii')
                                 resp, data, octets = mailbox.top(id, MAXLINES)
-                                if resp != '+OK':
+                                if not resp.startswith(b'+OK'):
                                     resp, data, octets = mailbox.retr(id)
-                                data = "\n".join(data)
+                                data = b"\n".join(data)
                                 nbr += 1
                                 oneRec =  self.CreateOneRecord(data, account[0], nbr, id)
                                 tmpData.append(oneRec)
-                        except poplib.error_proto, errmsg:
+                        except poplib.error_proto as errmsg:
                             eg.PrintError(self.text.error0+' '+str(errmsg))
                         mailbox.quit()
                 else:               #IMAP
@@ -2516,11 +2551,11 @@ class WorkThread(Thread):
                             typ, data = mailbox.select('INBOX') #Folder selection
                             typ, data = mailbox.search(None, 'UNSEEN')
                             if data[0]:
-                                lst = data[0].split()
+                                lst = data[0].decode('ascii').split()
                                 count += len(lst)
                                 for num in lst:
                                     typ, data = mailbox.fetch(num, '(RFC822.HEADER)')
-                                    mailbox.store(num, "-FLAGS", '(\Seen)') #Reset UNSEEN flag
+                                    mailbox.store(num, "-FLAGS", r'(\Seen)') #Reset UNSEEN flag
                                     data = data[0][1]
                                     nbr += 1
                                     oneRec =  self.CreateOneRecord(data, account[0], nbr, num)
@@ -2536,7 +2571,7 @@ class WorkThread(Thread):
                     "not %s==%s",
                     "%s.startswith(%s)",
                     "%s.endswith(%s)"]
-                msg = myParser.parsestr(data)
+                msg = ParseMessage(data)
                 parts = GetParts(msg)
                 flag = False
                 if self.setup[4] == 1: #filter AND mode
@@ -2557,8 +2592,8 @@ class WorkThread(Thread):
                             break
                         i += 1
                 if flag:
-                    if msg.has_key('Message-Id'):
-                        messId =  msg['Message-Id']
+                    if 'Message-Id' in msg:
+                        messId = HeaderToStr(msg['Message-Id'])
                     else:
                         messId = parts[1]
                     if self.setup[11]: #trigger event for each email ?
@@ -2567,7 +2602,7 @@ class WorkThread(Thread):
                             suff = self.setup[12]
                             if suff in itms:
                                 suff = itms.index(suff)
-                                suff = u"%s.%s" % (self.setup[12],parts[suff])
+                                suff = f"{self.setup[12]}.{parts[suff]}"
                             if self.setup[13] > 0:
                                 eg.TriggerEvent(suff, payload = parts[self.setup[13]-1], prefix = 'E-mail')
                             else:
@@ -2579,7 +2614,7 @@ class WorkThread(Thread):
                                 #    print "deleted !!!"
                                 #    notDeleted = False
                             else:
-                                resp = mailbox.store(id, "+FLAGS", '(\Deleted)')
+                                resp = mailbox.store(id, "+FLAGS", r'(\Deleted)')
                                 #if resp[0] =='OK':
                                 #    resp = mailbox.expunge()
                                 #    if resp[0] =='OK':
@@ -2619,11 +2654,11 @@ class WorkThread(Thread):
                             cnt = len(lst)
                             if cnt > 0:
                                 for msg in lst:
-                                    id = msg.split(' ')[0]
+                                    id = msg.split()[0].decode('ascii')
                                     resp, data, octets = mailbox.retr(id)
-                                    data = "\n".join(data)
+                                    data = b"\n".join(data)
                                     count, tmpData = processEmail(mailbox, data,idList, account, count, id, tmpData)
-                        except poplib.error_proto, errmsg:
+                        except poplib.error_proto as errmsg:
                             eg.PrintError(self.text.error0+' '+str(errmsg))
                         mailbox.quit()
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -2644,10 +2679,10 @@ class WorkThread(Thread):
                             typ, data = mailbox.select('INBOX') #Folder selection
                             typ, data = mailbox.search(None, 'UNSEEN')
                             if data[0]:
-                                lst = data[0].split()
+                                lst = data[0].decode('ascii').split()
                                 for id in lst:
                                     typ, data = mailbox.fetch(id, '(RFC822)')
-                                    mailbox.store(id, "-FLAGS", '(\Seen)') #Reset UNSEEN flag
+                                    mailbox.store(id, "-FLAGS", r'(\Seen)') #Reset UNSEEN flag
                                     data = data[0][1]
                                     count, tmpData = processEmail(mailbox, data,idList, account, count, id, tmpData)
                         resp = mailbox.expunge()
@@ -2668,7 +2703,7 @@ class ObservationThread(Thread):
         notifFrame,
     ):
         self.setup = setup
-        Thread.__init__(self, name=self.setup[0].encode('unicode_escape')+'_O-Thread')
+        Thread.__init__(self, name=f"{self.setup[0]}_O-Thread")
         self.plugin = plugin
         self.notifFrame = notifFrame
         self.observName = setup[0]
@@ -2684,22 +2719,15 @@ class ObservationThread(Thread):
         while 1:
             if self.firstRun:
                 self.firstRun = False
-                while True:
-                    try:
-                        if self.plugin.tempData[indx][3] is not None:
-                            wt = self.plugin.tempData[indx][3]
-                            if wt.isAlive():
-                                #print "WAITING"
-                                wt.AbortObservation()
-                                self.threadFlag.wait(1)
-                                self.threadFlag.clear()
-                    except:
-                        self.plugin.observThreads[self.setup[0]] = self #update dictionary
-                        indx = [item[0] for item in self.plugin.tempData].index(self.observName)
-                        self.wt = WorkThread(plugin = self.plugin, setup = self.setup, notifFrame = self.notifFrame)
-                        self.plugin.tempData[indx][3] = self.wt
-                        self.wt.start()
-                        break
+                # The Py2 code had a "wait for old WorkThread" check here
+                # that could never run (it always hit an UnboundLocalError
+                # and fell through to this branch); keep the effective
+                # behaviour.
+                self.plugin.observThreads[self.setup[0]] = self #update dictionary
+                indx = [item[0] for item in self.plugin.tempData].index(self.observName)
+                self.wt = WorkThread(plugin = self.plugin, setup = self.setup, notifFrame = self.notifFrame)
+                self.plugin.tempData[indx][3] = self.wt
+                self.wt.start()
             else:
                 if self.abort:
                     break
@@ -2738,7 +2766,7 @@ class AbortObservation(eg.ActionClass):
         def OnTestButton(event):
             self.plugin.AbortObservation(nameCtrl.GetValue())
         panel.dialog.buttonRow.testButton.SetLabel(text.abortNow)
-        panel.dialog.buttonRow.testButton.SetToolTipString(text.tip)
+        panel.dialog.buttonRow.testButton.SetToolTip(text.tip)
         panel.dialog.buttonRow.testButton.Bind(wx.EVT_BUTTON, OnTestButton)
 
         while panel.Affirmed():
@@ -2863,10 +2891,10 @@ class StartObservation(eg.ActionClass):
                 choicLen = len(ctrl_2.GetStrings())
                 if choicLen == 2 and indx !=3:
                     ctrl_2.Clear()
-                    ctrl_2.AppendItems(strings = text.field_2)
+                    ctrl_2.AppendItems(text.field_2)
                 elif choicLen == 6 and indx == 3:
                     ctrl_2.Clear()
-                    ctrl_2.AppendItems(strings = text.field_2[:2])
+                    ctrl_2.AppendItems(text.field_2[:2])
             evt.Skip()
             validation()
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -2915,11 +2943,11 @@ class StartObservation(eg.ActionClass):
         messageCtrl = wx.CheckBox(panel, label = text.message)
         messageCtrl.SetValue(self.stp[6])
         messageCtrl.Enable(not self.stp[14])
-        messageCtrl.SetToolTipString(text.tip0)
+        messageCtrl.SetToolTip(text.tip0)
         eventCtrl = wx.CheckBox(panel, label = text.totalEvent)
-        eventCtrl.SetToolTipString(text.tip4)
+        eventCtrl.SetToolTip(text.tip4)
         event2Ctrl = wx.CheckBox(panel, label = text.emailEvent)
-        event2Ctrl.SetToolTipString(text.tip3)
+        event2Ctrl.SetToolTip(text.tip3)
         event2Ctrl.SetValue(self.stp[11])
         eventCtrl.SetValue(self.stp[7])
         eventCtrl.Enable(not self.stp[14])
@@ -2941,8 +2969,8 @@ class StartObservation(eg.ActionClass):
         payload2Ctrl.SetSelection(self.stp[13])
         deleteCtrl = wx.CheckBox(panel, label = text.delete)
         deleteCtrl.SetValue(self.stp[14])
-        deleteCtrl.SetToolTipString(text.tip1)
-        filterSizer = wx.FlexGridSizer(rows=6, cols=3)
+        deleteCtrl.SetToolTip(text.tip1)
+        filterSizer = wx.FlexGridSizer(rows=0, cols=3, vgap=0, hgap=0)
         for n in range(6):
             fieldCtrl_1 = wx.Choice(panel,id=100+n,choices=self.plugin.text.field_1)
             fieldCtrl_1.Bind(wx.EVT_CHOICE,onFilter)
@@ -2970,7 +2998,7 @@ class StartObservation(eg.ActionClass):
         rightSizer.Add(rb2,0,wx.TOP,2)
         rightSizer.Add(filterSizer,0,wx.EXPAND|wx.TOP,7)
         intervalSizer = wx.BoxSizer(wx.HORIZONTAL)
-        horizSizer.Add(leftSizer,0,wx.EXPAND,wx.TOP,0)
+        horizSizer.Add(leftSizer,0,wx.EXPAND)
         horizSizer.Add(rightSizer,0,wx.LEFT|wx.EXPAND,16)
         leftSizer.Add(nameLbl,0,wx.TOP,0)
         leftSizer.Add(nameCtrl,0,wx.EXPAND)
@@ -3010,11 +3038,11 @@ class StartObservation(eg.ActionClass):
         self.flag2=False
 
         def OnBackgroundColourButton(event):
-            self.stp[9] = event.GetColour()
+            self.stp[9] = event.GetColour().Get(False)
         backgroundColourButton.Bind(wx.EVT_COLOURPICKER_CHANGED, OnBackgroundColourButton)
 
         def OnForegroundColourButton(event):
-            self.stp[10] = event.GetColour()
+            self.stp[10] = event.GetColour().Get(False)
         foregroundColourButton.Bind(wx.EVT_COLOURPICKER_CHANGED, OnForegroundColourButton)
 
         def EnableEventCtrl():
@@ -3178,7 +3206,7 @@ class StartObservation(eg.ActionClass):
             UpdateConfig()
             self.startObserv(self.stp)
         panel.dialog.buttonRow.testButton.SetLabel(text.startNow)
-        panel.dialog.buttonRow.testButton.SetToolTipString(text.tip2)
+        panel.dialog.buttonRow.testButton.SetToolTip(text.tip2)
         panel.dialog.buttonRow.testButton.Bind(wx.EVT_BUTTON, OnTestButton)
         EnableEvent2Ctrl()
 
@@ -3295,7 +3323,7 @@ class SendEmail(eg.ActionClass):
             )
             t.start()
         panel.dialog.buttonRow.testButton.SetLabel(text.sendNow)
-        panel.dialog.buttonRow.testButton.SetToolTipString(text.tip3)
+        panel.dialog.buttonRow.testButton.SetToolTip(text.tip3)
         panel.dialog.buttonRow.testButton.Bind(wx.EVT_BUTTON, OnTestButton)
 
         def validation(event=None):
@@ -3396,7 +3424,7 @@ class SendMailDlg(wx.MiniFrame):
         btnsizer.AddButton(btn2)
         btnsizer.Realize()
         sizer.Add((1,5))
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         sizer.Add(btnsizer, 0, wx.EXPAND|wx.RIGHT, 12)
         sizer.Add((1,5))
 
@@ -3505,7 +3533,7 @@ class E_mail(eg.PluginClass):
         observName = setup[0]
         if observName in self.observThreads:
             ot = self.observThreads[observName]
-            if ot.isAlive():
+            if ot.is_alive():
                 ot.AbortObservation()
         if not observName in [item[0] for item in self.tempData]:
             self.tempData.append([observName, 0, [], None, notifFrame]) #update temporary data store
@@ -3553,7 +3581,7 @@ class E_mail(eg.PluginClass):
         for i,item in list(enumerate(passSMTP.data)):
             panel.passSMTP[item]=passSMTP.data[item]
         text = self.text
-        panel.dialog.buttonRow.okButton.SetToolTipString(text.warning)
+        panel.dialog.buttonRow.okButton.SetToolTip(text.warning)
 
         def boxEnable(enable):
             choiceType.Enable(enable) #
@@ -3626,7 +3654,7 @@ class E_mail(eg.PluginClass):
 
         panel.validation = validation
         leftSizer = wx.BoxSizer(wx.VERTICAL)
-        topLeftSizer = wx.FlexGridSizer(rows=5, cols=2, vgap=2, hgap=8)
+        topLeftSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=2, hgap=8)
         leftSizer.Add(topLeftSizer,0,wx.EXPAND)
         topMiddleSizer=wx.BoxSizer(wx.VERTICAL)
         previewLbl=wx.StaticText(panel, -1, text.accountsList)
@@ -3766,7 +3794,7 @@ class E_mail(eg.PluginClass):
         panel.sizer.Layout()
 
         def OnLabelAndPassword(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 sel = self.oldSel
                 label = labelCtrl.GetValue().strip()
                 val = userPasswordCtrl.GetValue().strip()
@@ -3798,7 +3826,7 @@ class E_mail(eg.PluginClass):
         choiceType.Bind(wx.EVT_RADIOBOX, onChoiceType)
 
         def onUserName(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 val = userNameCtrl.GetValue().strip()
                 sel = self.oldSel
                 panel.cfgs[sel][2] = val
@@ -3807,7 +3835,7 @@ class E_mail(eg.PluginClass):
         userNameCtrl.Bind(wx.EVT_TEXT, onUserName)
 
         def onMailAddress(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 val = mailAddressCtrl.GetValue().strip()
                 sel = self.oldSel
                 panel.cfgs[sel][3] = val
@@ -3816,7 +3844,7 @@ class E_mail(eg.PluginClass):
         mailAddressCtrl.Bind(wx.EVT_TEXT, onMailAddress)
 
         def onReplAddress(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 val = replAddressCtrl.GetValue().strip()
                 sel = self.oldSel
                 panel.cfgs[sel][4] = val
@@ -3825,7 +3853,7 @@ class E_mail(eg.PluginClass):
         replAddressCtrl.Bind(wx.EVT_TEXT, onReplAddress)
 
         def onIncServer(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 val = incServerCtrl.GetValue().strip()
                 sel = self.oldSel
                 panel.cfgs[sel][5] = val
@@ -3834,7 +3862,7 @@ class E_mail(eg.PluginClass):
         incServerCtrl.Bind(wx.EVT_TEXT, onIncServer)
 
         def onIncPort(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 val = incPortCtrl.GetValue()
                 sel = self.oldSel
                 panel.cfgs[sel][6] = val
@@ -3843,7 +3871,7 @@ class E_mail(eg.PluginClass):
         incPortCtrl.Bind(wx.EVT_TEXT, onIncPort)
 
         def onUserLogin(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 val = userLoginCtrl.GetValue().strip()
                 sel = self.oldSel
                 panel.cfgs[sel][7] = val
@@ -3852,7 +3880,7 @@ class E_mail(eg.PluginClass):
         userLoginCtrl.Bind(wx.EVT_TEXT, onUserLogin)
 
         def onOutServer(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 val = panel.outServerCtrl.GetStringSelection()
                 sel = self.oldSel
                 panel.cfgs[sel][8] = val
@@ -3861,7 +3889,7 @@ class E_mail(eg.PluginClass):
         panel.outServerCtrl.Bind(wx.EVT_CHOICE, onOutServer)
 
         def onChoiceSecure(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 val = choiceSecureCtrl.GetSelection()
                 sel = self.oldSel
                 panel.cfgs[sel][9] = val
@@ -3871,7 +3899,7 @@ class E_mail(eg.PluginClass):
         choiceSecureCtrl.Bind(wx.EVT_CHOICE, onChoiceSecure)
 
         def onUseSecure(evt):
-            if panel.cfgs<>[]:
+            if panel.cfgs!=[]:
                 val = useSecureCtrl.GetValue()
                 sel = self.oldSel
                 panel.cfgs[sel][10] = val
@@ -3917,14 +3945,13 @@ class E_mail(eg.PluginClass):
             )
             dlg.Centre()
             wx.CallAfter(dlg.ShowObservViewerDialog)
-            text.viewerTitle,
             evt.Skip()
         viewerBtn.Bind(wx.EVT_BUTTON, onViewerButton)
 
         def onListClick(evt):
             sel = listBoxCtrl.GetSelection()
             label = labelCtrl.GetValue()
-            if label.strip()<>"":
+            if label.strip()!="":
                 if [n[0] for n in panel.cfgs].count(label)==1:
                     self.oldSel=sel
                     item = panel.cfgs[sel]
@@ -3995,7 +4022,7 @@ class E_mail(eg.PluginClass):
             setPort()
             choiceSecureCtrl.SetSelection(0)
             panel.outServerCtrl.Clear()
-            panel.outServerCtrl.AppendItems(strings=[n[0] for n in panel.servers])
+            panel.outServerCtrl.AppendItems([n[0] for n in panel.servers])
             panel.outServerCtrl.SetSelection(0)
             labelCtrl.SetFocus()
             btnApp.Enable(False)

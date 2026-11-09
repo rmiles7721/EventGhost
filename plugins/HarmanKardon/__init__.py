@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -120,6 +119,7 @@ class Text:
         name = "Send to HK Receiver"
 
 
+import codecs
 import threading
 import win32event
 import win32file
@@ -170,7 +170,9 @@ class HarmanKardon(eg.RawReceiverPlugin):
         self.serial.timeout = 1.0
         self.serial.setRTS()
         if generateEvents:
-            self.terminator = eg.ParseString(terminator).decode('string_escape')
+            self.terminator = codecs.decode(
+                eg.ParseString(terminator), "unicode_escape"
+            )
             self.info.eventPrefix = prefix
             self.stopEvent = win32event.CreateEvent(None, 1, 0, None)
             self.receiveThread = threading.Thread(target=self.ReceiveThread)
@@ -251,7 +253,7 @@ class HarmanKardon(eg.RawReceiverPlugin):
                     #self.HandleChar(str(buf))
                 else:
                     self.PrintError("error")
-                    raise
+                    raise OSError("ReadFile failed with code %d" % hr)
 
             rc = MsgWaitForMultipleObjects(
                 (hEvent, stopEvent),
@@ -262,7 +264,9 @@ class HarmanKardon(eg.RawReceiverPlugin):
             if rc == WAIT_OBJECT_0:
                 n = GetOverlappedResult(hComPort, overlapped, 1)
                 if n:
-                    self.HandleChar(str(buf))
+                    # serial data is a byte stream; HandleChar works on
+                    # latin-1 characters (1:1 byte mapping)
+                    self.HandleChar(bytes(buf[:n]).decode("latin-1"))
                 #else:
                 #    print "WAIT_OBJECT_0", n, str(buf[:n])
                 waitingOnRead = False
@@ -378,14 +382,13 @@ class HarmanKardon(eg.RawReceiverPlugin):
             return a ^ b
 
         def ByteToHex(self, byteStr ):
-            return ''.join( [ "%02X " % ord( x ) for x in byteStr ] ).strip()
+            return ''.join( [ "%02X " % x for x in byteStr ] ).strip()
 
         def HexToByte(self, hexStr ):
-            bytes = []
-            hexStr = ''.join( hexStr.split(" ") )
-            for i in range(0, len(hexStr), 2):
-                bytes.append( chr( int (hexStr[i:i+2], 16 ) ) )
-            return ''.join( bytes )
+            hexStr = ''.join( hexStr.split() )
+            return bytes(
+                int(hexStr[i:i+2], 16) for i in range(0, len(hexStr), 2)
+            )
 
         def dec2hex(self, n):
             return "%X" % n
@@ -400,13 +403,11 @@ class HarmanKardon(eg.RawReceiverPlugin):
             csodd = 0
             cseven = 0
             for i in range (0, len(hkcmd), 2):
-                csodd = self.bxor(csodd, ord(hkcmd[i]))
-                cseven = self.bxor(cseven, ord(hkcmd[i+1]))
-            csodd = self.HexToByte(self.dec2hex(csodd))
-            cseven = self.HexToByte(self.dec2hex(cseven))
+                csodd = self.bxor(csodd, hkcmd[i])
+                cseven = self.bxor(cseven, hkcmd[i+1])
             hkcmd=self.HexToByte('50 43 53 45 4e 44 02 04')+hkcmd
-            hkcmd=hkcmd+csodd+cseven
-            self.plugin.serial.write(str(hkcmd))
+            hkcmd=hkcmd+bytes([csodd, cseven])
+            self.plugin.serial.write(hkcmd)
             return self.plugin.serial
 
 

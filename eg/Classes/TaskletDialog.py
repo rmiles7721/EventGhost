@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,11 +15,11 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import stackless
 import wx
 
 # Local imports
 import eg
+from .Tasklet import Channel
 
 class TaskletDialog(wx.Dialog, eg.ControlProviderMixin):
     __tasklet = None
@@ -41,7 +40,7 @@ class TaskletDialog(wx.Dialog, eg.ControlProviderMixin):
         while True:
             event, args = self.GetEvent()
             if event is None:
-                raise StopIteration
+                return
             try:
                 yield event, args
             except GeneratorExit:
@@ -65,9 +64,9 @@ class TaskletDialog(wx.Dialog, eg.ControlProviderMixin):
     @classmethod
     @eg.LogItWithReturn
     def Create(cls, *args, **kwargs):
-        self = cls.__new__(cls, *args, **kwargs)
-        self.__processingChannel = stackless.channel()
-        self.__resultsChannel = stackless.channel()
+        self = cls.__new__(cls)
+        self.__processingChannel = Channel()
+        self.__resultsChannel = Channel()
         self.__tasklet = eg.Tasklet(self.ProcessingTask)(*args, **kwargs)
         self.__tasklet.run()
         return self
@@ -78,7 +77,12 @@ class TaskletDialog(wx.Dialog, eg.ControlProviderMixin):
     @eg.LogIt
     def Destroy(self):
         eg.Notify("DialogDestroy", self)
-        wx.Dialog.Destroy(self)
+        # Configure() may have failed before wx.Dialog.__init__ was called
+        # (TaskletDialog instances are created with __new__ first).
+        try:
+            wx.Dialog.Destroy(self)
+        except RuntimeError:
+            pass
 
     @eg.LogItWithReturn
     def DispatchEvent(self, event, eventId):
@@ -88,6 +92,8 @@ class TaskletDialog(wx.Dialog, eg.ControlProviderMixin):
             if eventId == wx.ID_CANCEL:
                 self.__lastEventId = False
                 self.EndModal(wx.ID_CANCEL)
+            if not self.__tasklet.alive:
+                return
             if not self.__tasklet.blocked:
                 self.__tasklet.run()
             else:
@@ -95,13 +101,20 @@ class TaskletDialog(wx.Dialog, eg.ControlProviderMixin):
                 self.__tasklet.run()
         else:
             if eventId == wx.ID_CANCEL:
-                self.__processingChannel.send(False)
+                self.__SendToProcessingTask(False)
             elif eventId == wx.ID_OK:
-                self.__processingChannel.send(wx.ID_OK)
+                self.__SendToProcessingTask(wx.ID_OK)
                 if self.__done:
-                    self.__processingChannel.send(None)
+                    self.__SendToProcessingTask(None)
             else:
-                self.__processingChannel.send(eventId)
+                self.__SendToProcessingTask(eventId)
+
+    def __SendToProcessingTask(self, value):
+        # Only hand the event over if the processing tasklet is waiting for
+        # it. A late or duplicate button event (e.g. a double click while the
+        # dialog is closing) must not block the GUI main loop.
+        if self.__processingChannel.balance < 0:
+            self.__processingChannel.send(value)
 
     @eg.LogIt
     def FinishSetup(self):
@@ -120,8 +133,8 @@ class TaskletDialog(wx.Dialog, eg.ControlProviderMixin):
     @classmethod
     @eg.LogItWithReturn
     def GetModalResult(cls, *args, **kwargs):
-        self = cls.__new__(cls, *args, **kwargs)
-        self.__processingChannel = stackless.channel()
+        self = cls.__new__(cls)
+        self.__processingChannel = Channel()
         self.result = None
         self.__isModal = True
         self.__tasklet = eg.Tasklet(self.Configure)(*args, **kwargs)

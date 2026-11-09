@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-u"""
+"""
     Name: Desktop Remote
     Author: Bitmonster
     Version: 1.0
@@ -42,7 +41,7 @@ import wx
 import wx.lib.buttons as buttons
 import os
 from base64 import b64decode, b64encode
-from cStringIO import StringIO
+from io import BytesIO
 from eg.WinApi import GetCursorPos
 
 
@@ -85,17 +84,16 @@ class ImageButton(wx.Button):
             imageFile = open(filePath, "rb")
             stream = imageFile.read()
             imageFile.close()
-            self.SetValue(b64encode(stream))
+            self.SetValue(b64encode(stream).decode("ascii"))
             event.Skip()
 
 
     def SetValue(self, value):
         self.value = value
         if value and self.view:
-            stream = StringIO(b64decode(value))
-            image = wx.ImageFromStream(stream)
-            stream.close()
-            boxWidth, boxHeight = self.view.GetClientSizeTuple()
+            with BytesIO(b64decode(value)) as stream:
+                image = wx.Image(stream)
+            boxWidth, boxHeight = self.view.GetClientSize()
             width, height = image.GetSize()
             if width > boxWidth:
                 height *= 1.0 * boxWidth / width
@@ -103,8 +101,8 @@ class ImageButton(wx.Button):
             if height > boxHeight:
                 width *= 1.0 * boxHeight / height
                 height = boxHeight
-            image.Rescale(width, height)
-            bmp = wx.BitmapFromImage(image)
+            image.Rescale(max(1, int(width)), max(1, int(height)))
+            bmp = wx.Bitmap(image)
             self.view.SetBitmap(bmp)
             self.view.SetClientSize((boxWidth, boxHeight))
 
@@ -128,7 +126,7 @@ class DesktopRemote(eg.PluginBase):
         self.data = []
         self.lastEvent = None
         self.defaults = {
-            "fontInfo": u'0;-13;0;0;0;700;0;0;0;0;3;2;1;34;Arial',
+            "fontInfo": '0;-13;0;0;0;700;0;0;0;0;3;2;1;34;Arial',
             "image": None,
             "foregroundColour": (255, 255, 255),
             "backgroundColour": (78, 78, 78),
@@ -163,7 +161,7 @@ class CreateNew(eg.ActionBase):
         windowColour=(108, 108, 108),
         foregroundColour=(255, 255, 255),
         backgroundColour=(78, 78, 78),
-        fontInfo=u'0;-13;0;0;0;700;0;0;0;0;3;2;1;34;Arial',
+        fontInfo='0;-13;0;0;0;700;0;0;0;0;3;2;1;34;Arial',
         caption="Remote",
         windowStyle=0,
         showInTaskbar=True,
@@ -204,7 +202,7 @@ class CreateNew(eg.ActionBase):
         windowColour=(108, 108, 108),
         foregroundColour=(255, 255, 255),
         backgroundColour=(78, 78, 78),
-        fontInfo=u'0;-13;0;0;0;700;0;0;0;0;3;2;1;34;Arial',
+        fontInfo='0;-13;0;0;0;700;0;0;0;0;3;2;1;34;Arial',
         caption="Remote",
         windowStyle=0,
         showInTaskbar=True,
@@ -471,11 +469,11 @@ class RemotePanel(wx.Panel):
         self.Bind(wx.EVT_RIGHT_DOWN, self.OnRightDown)
 
         self.menu = menu = wx.Menu()
-        item = wx.MenuItem(menu, wx.NewId(), "Hide")
-        menu.AppendItem(item)
+        item = wx.MenuItem(menu, wx.ID_ANY, "Hide")
+        menu.Append(item)
         menu.Bind(wx.EVT_MENU, self.OnCmdIconize, item)
-        item = wx.MenuItem(menu, wx.NewId(),"Close")
-        menu.AppendItem(item)
+        item = wx.MenuItem(menu, wx.ID_ANY, "Close")
+        menu.Append(item)
         menu.Bind(wx.EVT_MENU, self.OnCmdClose, item)
 
 
@@ -575,7 +573,7 @@ def CreateRemote(plugin, xPos, yPos, alwaysOnTop):
     for itemType, args in data:
         if itemType is ButtonType:
             kwargs = args
-            def GetOption(name):
+            def GetOption(name, kwargs=kwargs):
                 return kwargs.get(name, plugin.defaults.get(name))
             label = kwargs.get("label")
             event = kwargs.get("event")
@@ -587,15 +585,14 @@ def CreateRemote(plugin, xPos, yPos, alwaysOnTop):
                 button = size
             else:
                 if image:
-                    stream = StringIO(b64decode(image))
-                    bmp = wx.BitmapFromImage(wx.ImageFromStream(stream))
-                    stream.close()
+                    with BytesIO(b64decode(image)) as stream:
+                        bmp = wx.Bitmap(wx.Image(stream))
                     button = GenBitmapButton(panel, -1, bmp, size=size)
                     button.SetLabel(label)
                 else:
                     button = GenButton(panel, -1, label, size=size)
                 button.SetFont(
-                    wx.FontFromNativeInfoString(GetOption("fontInfo"))
+                    wx.Font(GetOption("fontInfo"))
                 )
 
                 button.SetBezelWidth(3)

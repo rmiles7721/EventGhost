@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -38,7 +37,7 @@ class MacroSelectButton(wx.Window):
         self.button = wx.Button(self, -1, label)
         self.Bind(wx.EVT_BUTTON, self.OnButton)
         sizer = wx.BoxSizer(wx.HORIZONTAL)
-        sizer.Add(self.textBox, 1, wx.EXPAND | wx.ALIGN_CENTER_VERTICAL)
+        sizer.Add(self.textBox, 1, wx.EXPAND)
         sizer.Add(self.button, 0, wx.LEFT, 5)
         self.SetSizer(sizer)
         self.Bind(wx.EVT_SIZE, self.OnSize)
@@ -63,7 +62,7 @@ class MacroSelectButton(wx.Window):
             self.textBox.SetLabel(macro.name)
             self.macro = macro
             self.ProcessEvent(
-                wx.CommandEvent(wx.EVT_TEXT.evtType[0], self.GetId())
+                wx.CommandEvent(wx.wxEVT_TEXT, self.GetId())
             )
 
     def OnSetFocus(self, dummyEvent):

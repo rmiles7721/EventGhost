@@ -97,8 +97,8 @@ class RFXcom(eg.PluginClass):
                 bound = 0
                 self.port += 1
 
-        print "RFXcom_xPL plugin, bound to port " + str(self.port)
-        print "RFXcom is started"
+        print("RFXcom_xPL plugin, bound to port " + str(self.port))
+        print("RFXcom is started")
 
         # start the heartbeat thread
         self.hbThreadEvent = Event()
@@ -143,14 +143,14 @@ class RFXcom(eg.PluginClass):
             +str(self.LocalIP)
             +"\nversion=1.2\n}\n"
         )
-        hbSock.sendto(msg,("255.255.255.255", 3865))
-        hbSock.sendto(msg,("255.255.255.255", self.port))
+        hbSock.sendto(msg.encode('utf-8'),("255.255.255.255", 3865))
+        hbSock.sendto(msg.encode('utf-8'),("255.255.255.255", self.port))
         self.UDPSock.setsockopt(SOL_SOCKET, SO_REUSEADDR, 1)
         time.sleep(2.0)
 
 
     def __close__(self):
-        print "RFXcom_xPL is closed."
+        print("RFXcom_xPL is closed.")
 
 
     def Restart(self):
@@ -162,7 +162,7 @@ class RFXcom(eg.PluginClass):
     def SendHeartbeat(self, hbThreadEvent) :
         hbSock = socket(AF_INET, SOCK_DGRAM)
         hbSock.setsockopt(SOL_SOCKET, SO_BROADCAST, 1)
-        while not hbThreadEvent.isSet():
+        while not hbThreadEvent.is_set():
             msg = (
                 "xpl-stat\n{\nhop=1\nsource="
                 +str(self.hostname)
@@ -175,13 +175,13 @@ class RFXcom(eg.PluginClass):
                 +str(self.LocalIP)
                 +"\nversion=1.2\n}\n"
             )
-            hbSock.sendto(msg,("255.255.255.255", 3865))
+            hbSock.sendto(msg.encode('utf-8'),("255.255.255.255", 3865))
             hbThreadEvent.wait(5*60.0)
 
 
     # Sub routine for monitoring heartbeats
     def MonitorHeartbeat(self, hbThreadMonitor) :
-        while not hbThreadMonitor.isSet():
+        while not hbThreadMonitor.is_set():
             hbThreadMonitor.wait(60.0)
             #print self.xplsourceHB
             if self.xplsourceHB > 0:
@@ -194,12 +194,12 @@ class RFXcom(eg.PluginClass):
     # Main Loop
     def main(self,mainThreadEvent):
         messageOld = ""
-        while not mainThreadEvent.isSet():
+        while not mainThreadEvent.is_set():
             readable, writeable, errored = select.select([self.UDPSock],[],[],60)
             if len(readable) == 1 :
                 data,addr = self.UDPSock.recvfrom(1500)
                 message = ""
-                message = str(data)
+                message = data.decode("utf-8", "replace")
                 message = message.splitlines()
                 xpltype = message[0]
                 msgheader = message[2:5]
@@ -211,11 +211,11 @@ class RFXcom(eg.PluginClass):
                 msgbody2 = ""
 
                 if self.bDebug:
-                    print message
+                    print(message)
 
-                if msgschema <> "hbeat.app" :
+                if msgschema != "hbeat.app" :
                     if xplsource == self.xplDeviceName:
-                        if message <> messageOld:
+                        if message != messageOld:
                             for element in msgbody:
                                 msgbody2 = msgbody2 + element + ","
                             self.TriggerEvent(
@@ -271,14 +271,15 @@ class RFXcom(eg.PluginClass):
             ):
                 os.makedirs(progData+"/EventGhost/Log")
             fileHandle = open (
-                progData+'/EventGhost/Log/RFXCOM_'+self.name+'.html', 'a'
+                progData+'/EventGhost/Log/RFXCOM_'+self.name+'.html', 'a',
+                encoding='utf-8'
             )
             fileHandle.write ( logStr )
             fileHandle.close ()
         else:
             if not os.path.exists('Log') and not os.path.isdir('Log'):
                 os.mkdir('Log')
-            fileHandle = open ( 'Log/RFXCOM_'+self.name+'.html', 'a' )
+            fileHandle = open('Log/RFXCOM_'+self.name+'.html', 'a', encoding='utf-8')
             fileHandle.write ( logStr )
             fileHandle.close ()
 
@@ -368,11 +369,11 @@ class sendRFXcom_x10_basic(eg.ActionClass):
         )
         addr = ("255.255.255.255",3865)
         self.plugin.UDPSock.setsockopt(SOL_SOCKET,SO_BROADCAST,1)
-        self.plugin.UDPSock.sendto(msg,addr)
+        self.plugin.UDPSock.sendto(msg.encode('utf-8'),addr)
         time.sleep(0.1)
 
 #        for i in range(0, 1):
-#            self.plugin.UDPSock.sendto(msg,addr)
+#            self.plugin.UDPSock.sendto(msg.encode('utf-8'),addr)
 #            time.sleep(1.0)
 
 
@@ -410,7 +411,7 @@ class sendRFXcom_x10_basic(eg.ActionClass):
         # Create a dropdown for schema
         schemaCtrl = wx.Choice(parent=panel, pos=(10,10))
         list = ['x10.basic']
-        schemaCtrl.AppendItems(strings=list)
+        schemaCtrl.AppendItems(list)
         if list.count(schema)==0:
             schemaCtrl.Select(n=0)
         else:
@@ -432,7 +433,7 @@ class sendRFXcom_x10_basic(eg.ActionClass):
             'Proove',
             'HomeEasy'
         ]
-        protocolCtrl.AppendItems(strings=list)
+        protocolCtrl.AppendItems(list)
         if list.count(protocol)==0:
             protocolCtrl.Select(n=0)
         else:
@@ -452,7 +453,7 @@ class sendRFXcom_x10_basic(eg.ActionClass):
             'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H',
             'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'
         ]
-        houseCtrl.AppendItems(strings=list)
+        houseCtrl.AppendItems(list)
         if list.count(house)==0:
             houseCtrl.Select(n=0)
         else:
@@ -472,7 +473,7 @@ class sendRFXcom_x10_basic(eg.ActionClass):
             '1', '2', '3', '4', '5', '6', '7', '8', '9',
             '10', '11', '12', '13', '14', '15', '16'
         ]
-        deviceCtrl.AppendItems(strings=list)
+        deviceCtrl.AppendItems(list)
         if list.count(pdevice)==0:
             deviceCtrl.Select(n=0)
         else:
@@ -492,7 +493,7 @@ class sendRFXcom_x10_basic(eg.ActionClass):
             'on',
             'off'
         ]
-        commandCtrl.AppendItems(strings=list)
+        commandCtrl.AppendItems(list)
         if list.count(command)==0:
             commandCtrl.Select(n=0)
         else:
@@ -568,11 +569,11 @@ class sendRFXcom_homeeasy_basic(eg.ActionClass):
         )
         addr = ("255.255.255.255",3865)
         self.plugin.UDPSock.setsockopt(SOL_SOCKET,SO_BROADCAST,1)
-        self.plugin.UDPSock.sendto(msg,addr)
+        self.plugin.UDPSock.sendto(msg.encode('utf-8'),addr)
         time.sleep(0.1)
 
 #        for i in range(0, 3):
-#            self.plugin.UDPSock.sendto(msg,addr)
+#            self.plugin.UDPSock.sendto(msg.encode('utf-8'),addr)
 #            time.sleep(0.5)
 
     # Get the choice from dropdown and perform some action
@@ -608,7 +609,7 @@ class sendRFXcom_homeeasy_basic(eg.ActionClass):
         # Create a dropdown for schema
         schemaCtrl = wx.Choice(parent=panel, pos=(10,10))
         list = ['homeeasy.basic']
-        schemaCtrl.AppendItems(strings=list)
+        schemaCtrl.AppendItems(list)
         if list.count(schema)==0:
             schemaCtrl.Select(n=0)
         else:
@@ -638,7 +639,7 @@ class sendRFXcom_homeeasy_basic(eg.ActionClass):
             '0', '1', '2', '3', '4', '5', '6', '7', '8',
             '9', '10', '11', '12', '13', '14', '15', 'group'
         ]
-        deviceCtrl.AppendItems(strings=list)
+        deviceCtrl.AppendItems(list)
         if list.count(unit)==0:
             deviceCtrl.Select(n=0)
         else:
@@ -655,7 +656,7 @@ class sendRFXcom_homeeasy_basic(eg.ActionClass):
         # Create a dropdown for command
         commandCtrl = wx.Choice(parent=panel, pos=(10,10))
         list = ['on', 'off', 'preset']
-        commandCtrl.AppendItems(strings=list)
+        commandCtrl.AppendItems(list)
         if list.count(command)==0:
             commandCtrl.Select(n=0)
         else:
@@ -675,7 +676,7 @@ class sendRFXcom_homeeasy_basic(eg.ActionClass):
             '0', '1', '2', '3', '4', '5', '6', '7', '8',
             '9', '10', '11', '12', '13', '14', '15'
         ]
-        levelCtrl.AppendItems(strings=list)
+        levelCtrl.AppendItems(list)
         if list.count(level)==0:
             levelCtrl.Select(n=0)
         else:

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -20,6 +19,7 @@
 import os
 import sys
 import comtypes.client
+import comtypes.gen
 import win32com.client
 import pythoncom
 import eg
@@ -28,9 +28,7 @@ import eg
 # application data directory instead of its package directory.
 # When the program runs "frozen" it would not be able to modify
 # the package directory
-win32com_gen_path = (
-    os.path.join(eg.configDir, "win32com_gen_py").encode('mbcs')
-)
+win32com_gen_path = os.path.join(eg.configDir, "win32com_gen_py")
 if not os.path.exists(win32com_gen_path):
     os.makedirs(win32com_gen_path)
 
@@ -39,9 +37,7 @@ sys.modules["win32com.gen_py"].__path__ = [win32com_gen_path]
 win32com.client.gencache.is_readonly = False
 
 
-comtypes_gen_path = (
-    os.path.join(eg.configDir, "comtypes_gen_py").encode('mbcs')
-)
+comtypes_gen_path = os.path.join(eg.configDir, "comtypes_gen_py")
 if not os.path.exists(comtypes_gen_path):
     os.makedirs(comtypes_gen_path)
 
@@ -49,7 +45,7 @@ comtypes.client.gen_dir = comtypes_gen_path
 sys.modules['comtypes.gen'].__path__ = [comtypes_gen_path]
 
 
-# Flag for puythoncom to know this is not an installed
+# Flag for pythoncom to know this is not an installed
 # python but instead it is a packaged version
 if hasattr(sys, "frozen"):
     pythoncom.frozen = 1

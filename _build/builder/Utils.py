@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,27 +15,27 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
+import ctypes
 import os
 import re
-import struct
+import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 import time
-import _winreg
-from ctypes import create_string_buffer, windll
+import winreg
 from os.path import (
     exists, expanduser, expandvars, join, normpath
 )
 
 # Local imports
 import builder
-from builder.subprocess2 import Popen
 
 # Exceptions
 class BuildError(Exception):
     def __init__(self, msg):
-        super(BuildError, self).__init__()
+        super().__init__()
         self.msg = msg
 
     def __repr__(self):
@@ -48,7 +47,7 @@ class BuildError(Exception):
 class InvalidVersion(Exception):
     pass
 
-class CaseInsensitiveList(object):
+class CaseInsensitiveList:
     def __init__(self, *args):
         self.items = args
 
@@ -57,14 +56,22 @@ class CaseInsensitiveList(object):
 
 
 def DecodePath(path):
-    return path.decode('mbcs')
+    """
+    Kept for backwards compatibility. Paths are always str in Python 3.
+    """
+    if isinstance(path, bytes):
+        return os.fsdecode(path)
+    return path
 
 def EncodePath(path):
-    return path.encode('mbcs')
+    """
+    Kept for backwards compatibility. Paths are always str in Python 3.
+    """
+    return DecodePath(path)
 
 def EscapeMarkdown(text):
     text = text.split("`")
-    for i in xrange(0, len(text), 2):
+    for i in range(0, len(text), 2):
         text[i] = re.sub(r"([<>*_()\[\]#\\])", r"\\\1", text[i])
     text = "`".join(text)
     return text
@@ -103,21 +110,22 @@ def GetEnvironmentVar(var):
     """
     KEY_LIST = (
         (
-            _winreg.HKEY_LOCAL_MACHINE,
-            "System\CurrentControlSet\Control\Session Manager\Environment"
+            winreg.HKEY_LOCAL_MACHINE,
+            r"System\CurrentControlSet\Control\Session Manager\Environment"
         ),
         (
-            _winreg.HKEY_CURRENT_USER,
+            winreg.HKEY_CURRENT_USER,
             "Environment"
         ),
     )
 
     for key, subkey in KEY_LIST:
         try:
-            with _winreg.OpenKey(key, subkey) as hand:
-                return expandvars(_winreg.QueryValueEx(hand, var)[0])
-        except WindowsError:
-            return ""
+            with winreg.OpenKey(key, subkey) as hand:
+                return expandvars(winreg.QueryValueEx(hand, var)[0])
+        except OSError:
+            continue
+    return os.environ.get(var, "")
 
 def GetGitHubConfig():
     """
@@ -135,8 +143,8 @@ def GetGitHubConfig():
 
     from agithub.GitHub import GitHub
     # read .gitconfig
-    cfg = expanduser('~\.gitconfig')
-    with open(cfg, "rt") as f:
+    cfg = expanduser(r'~\.gitconfig')
+    with open(cfg, encoding="utf-8") as f:
         cfg = f.readlines()
 
     # try to to read github section from .gitconfig
@@ -155,8 +163,10 @@ def GetGitHubConfig():
 
     # try to get local active branch
     try:
-        result = subprocess.check_output(r"git status -b --porcelain")
-    except subprocess.CalledProcessError:
+        result = subprocess.check_output(
+            ["git", "status", "-b", "--porcelain"], text=True
+        )
+    except (OSError, subprocess.CalledProcessError):
         local_branch = ""
     else:
         local_branch = result.split()[1].split("...")[0]
@@ -205,15 +215,21 @@ def GetHtmlHelpCompilerPath():
     Try to find the install location of the HTML Help command line compiler
     """
     subkey = r"Software\Microsoft\HTML Help Workshop"
+    paths = []
     try:
-        key = _winreg.OpenKey(_winreg.HKEY_CURRENT_USER, subkey)
-        path = _winreg.QueryValueEx(key, "InstallDir")[0]
-    except WindowsError:
-        path = join(os.environ["PROGRAMFILES"], "HTML Help Workshop")
-    programPath = join(path, "hhc.exe")
-    if not exists(programPath):
-        return None
-    return programPath
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, subkey) as key:
+            paths.append(winreg.QueryValueEx(key, "InstallDir")[0])
+    except OSError:
+        pass
+    # HTML Help Workshop is a 32-bit program, so look in both folders.
+    for envVar in ("PROGRAMFILES(X86)", "PROGRAMFILES"):
+        if envVar in os.environ:
+            paths.append(join(os.environ[envVar], "HTML Help Workshop"))
+    for path in paths:
+        programPath = join(path, "hhc.exe")
+        if exists(programPath):
+            return programPath
+    return None
 
 def GetLastReleaseOrTagName(buildSetup):
     """
@@ -262,21 +278,7 @@ def GetTerminalSize(fallback=(80, 24)):
     """
     Get the dimensions of the current console window.
     """
-    columns = lines = 0
-
-    try:
-        handle = windll.kernel32.GetStdHandle(-11)
-        csbi = create_string_buffer(22)
-        res = windll.kernel32.GetConsoleScreenBufferInfo(handle, csbi)
-        if res:
-            res = struct.unpack("hhhhHhhhhhh", csbi.raw)
-            left, top, right, bottom = res[5:9]
-            columns = right - left + 1
-            lines = bottom - top + 1
-    except Exception:
-        pass
-
-    return ((columns, lines) if columns and lines else fallback)
+    return tuple(shutil.get_terminal_size(fallback))
 
 _COLUMNS, _LINES = GetTerminalSize()
 
@@ -290,7 +292,7 @@ def GetVersion(buildSetup):
             def Increment(match):
                 if match.group(1):
                     return str(int(match.group(1)) + 1)
-            return ParseVersion(re.sub("(\d+)$", Increment, ver))
+            return ParseVersion(re.sub(r"(\d+)$", Increment, ver))
         else:
             return ParseVersion(buildSetup.args.version)
     else:
@@ -307,9 +309,8 @@ def IsAdmin():
     Determine whether or not we're running as Administrator.
     """
     try:
-        os.listdir(join(os.environ.get("SystemRoot", r"C:\Windows"), "Temp"))
-        return True
-    except:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
         return False
 
 def IsCIBuild():
@@ -318,7 +319,7 @@ def IsCIBuild():
     """
     return (os.environ.get("CI", "False").upper() == "TRUE")
 
-def ListDir(path, skip_dirs=[], fullpath=True):
+def ListDir(path, skip_dirs=(), fullpath=True):
     """
     Return a list with all files in given path (including subdirs).
     skip_dirs is a list of directories, which contents should not be listet.
@@ -367,7 +368,7 @@ def NextPage(gh):
             sub = subparts[1].split('=')
             if sub[0].strip() == 'rel':
                 if sub[1] == '"next"':
-                    page = int(re.match(ur'.*page=(\d+).*',
+                    page = int(re.match(r'.*page=(\d+).*',
                                subparts[0],
                                re.IGNORECASE | re.DOTALL | re.UNICODE).
                                groups()[0])
@@ -386,42 +387,55 @@ def ParseVersion(ver):
         return (time.strftime("WIP-%Y.%m.%d-%H.%M.%S"), ("0",) * 6)
     else:
         match = re.search(
-            "^(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)" +
-            "(?:-alpha(?P<alpha>\d+)|-beta(?P<beta>\d+)|-rc(?P<rc>\d+))?$", ver
+            r"^(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)" +
+            r"(?:-alpha(?P<alpha>\d+)|-beta(?P<beta>\d+)|-rc(?P<rc>\d+))?$", ver
         )
         if match:
-            ver_info = tuple(map(lambda x: x or "0", match.groups()))
+            ver_info = tuple([x or "0" for x in match.groups()])
             return (ver, ver_info)
         else:
             raise InvalidVersion
 
 def StartProcess(*args):
-    #SetIndent(1)
+    """
+    Run a program, forward its stdout/stderr to our (logging) streams and
+    return its exit code.
+    """
     startupInfo = subprocess.STARTUPINFO()
     startupInfo.dwFlags = subprocess.STARTF_USESHOWWINDOW
     startupInfo.wShowWindow = subprocess.SW_HIDE
-    process = Popen(
+    buildSetup = getattr(builder, "buildSetup", None)
+    cwd = buildSetup.buildDir if buildSetup is not None else None
+    process = subprocess.Popen(
         args,
-        cwd=EncodePath(join(builder.buildSetup.buildDir)),
+        cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         startupinfo=startupInfo,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
-    while process.returncode is None:
-        process.poll()
-        errData = process.recv_err()
-        if errData is not None:
-            sys.stderr.write(errData)
-        inData = process.recv()
-        if inData is not None:
-            if inData:
-                sys.stdout.write(inData)
-            else:
-                time.sleep(0.1)
-        else:
-            break
+
+    def Forward(src, getDest):
+        for line in iter(src.readline, ""):
+            getDest().write(line)
+        src.close()
+
+    threads = [
+        threading.Thread(
+            target=Forward, args=(process.stdout, lambda: sys.stdout)
+        ),
+        threading.Thread(
+            target=Forward, args=(process.stderr, lambda: sys.stderr)
+        ),
+    ]
+    for thread in threads:
+        thread.daemon = True
+        thread.start()
     process.wait()
-    #SetIndent(0)
+    for thread in threads:
+        thread.join()
     return process.returncode
 
 def WrapText(text, i1 = "", i2 = ""):

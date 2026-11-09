@@ -1,4 +1,7 @@
+#define PY_SSIZE_T_CLEAN
 #include "Python.h"
+#include <stdio.h>
+#include <assert.h>
 
 #define STRICT
 #define DIRECTINPUT_VERSION 0x0800
@@ -60,20 +63,26 @@ HINSTANCE GetDllHandle()
 
 void TriggerEvent(int joynumber, EVENTTYPE etype, int value)
 {
-    PyObject *arglist;
+    PyObject *callback;
     PyObject *result;
+	PyGILState_STATE gstate;
 
-	if (gCallback != NULL)
+	if (gCallback == NULL || Py_IsFinalizing())
+		return;
+	gstate = PyGILState_Ensure();
+	/* Re-read under the GIL; RegisterEventFunc might have replaced it. */
+	callback = gCallback;
+	if (callback != NULL)
 	{
-		/* Time to call the callback */
-		arglist = Py_BuildValue("(iii)", joynumber, etype, value);
-		PyGILState_STATE gstate;
-		gstate = PyGILState_Ensure();
-		result = PyEval_CallObject(gCallback, arglist);
-		Py_DECREF(arglist);
-		Py_DECREF(result);
-		PyGILState_Release(gstate);
+		Py_INCREF(callback);
+		result = PyObject_CallFunction(callback, "iii", joynumber, (int) etype, value);
+		if (result == NULL)
+			PyErr_Print();
+		else
+			Py_DECREF(result);
+		Py_DECREF(callback);
 	}
+	PyGILState_Release(gstate);
 }
 
 //-----------------------------------------------------------------------------
@@ -97,7 +106,7 @@ DWORD WINAPI PollingThread( LPVOID lpParameter )
 	while (WaitForSingleObject(DeathEvent, PollingTimeout) == WAIT_TIMEOUT)
 	{
         if( FAILED(UpdateInputState()) ){
-            sprintf(cString, "Error Updating Joypad");
+            sprintf_s(cString, sizeof(cString), "Error Updating Joypad");
 			//TriggerEvent(cString);
         }
 	}
@@ -230,6 +239,8 @@ BOOL CALLBACK EnumJoysticksCallback( const DIDEVICEINSTANCE* pdidInstance,
                                      VOID* pContext )
 {
     HRESULT hr;
+    if (g_joyno >= MAXJOYSTICKS)
+        return DIENUM_STOP;
     // Obtain an interface to the enumerated joystick.
     hr = g_pDI->CreateDevice( pdidInstance->guidInstance, &g_pJoystick[g_joyno], NULL );
 
@@ -414,12 +425,12 @@ bool WalkandSend(const DIJOYSTATE2 *newjoy, const DIJOYSTATE2 *oldjoy, int joynu
     {
         if ( (newjoy->rgbButtons[i] & 0x80) != (oldjoy->rgbButtons[i] & 0x80) ) {
 			if (newjoy->rgbButtons[i] & 0x80) {
-				len = sprintf(cText, "J%d:B%dON", joynumber, i);
+				len = sprintf_s(cText, sizeof(cText), "J%d:B%dON", joynumber, i);
 				assert (len < MESSLEN - 1);
 				TriggerEvent(joynumber, EVT_BTN_PUSHED, i);
 			}
 			else {
-				len = sprintf(cText, "J%d:B%dOFF", joynumber, i);
+				len = sprintf_s(cText, sizeof(cText), "J%d:B%dOFF", joynumber, i);
 				assert (len < MESSLEN - 1);
 				TriggerEvent(joynumber, EVT_BTN_RELEASED, i);
 			}
@@ -459,49 +470,55 @@ VOID FreeDirectInput()
 
 static PyObject *
 RegisterEventFunc(PyObject *self, PyObject *args)
+// def RegisterEventFunc(callback) => None
+// callback(joystickNumber, eventType, value); None stops polling.
 {
 	PyObject *callback;
-    PyObject *result = NULL;
 
-    if (PyArg_ParseTuple(args, "O:set_callback", &callback))
+	if (!PyArg_ParseTuple(args, "O:RegisterEventFunc", &callback))
+		return NULL;
+	if (callback == Py_None)
 	{
-		if (callback == Py_None)
-		{
-			Py_XDECREF(gCallback);  /* Dispose of previous callback */
-			gCallback = NULL;
-			Close_Port();
-			Py_RETURN_NONE;
-		}
-		if ((callback != Py_None) && (!PyCallable_Check(callback)) )
-		{
-            PyErr_SetString(PyExc_TypeError, "parameter must be callable");
-            return NULL;
-        }
-        if(gCallback == NULL)
-		{
-			PyEval_InitThreads();
-			Open_Port();
-		}
-		Py_XINCREF(callback);  /* Add a reference to new callback */
-        Py_XDECREF(gCallback); /* Dispose of previous callback */
-        gCallback = callback;  /* Remember new callback */
-        /* Boilerplate to return "None" */
-        Py_INCREF(Py_None);
-        result = Py_None;
-    }
-    return result;
+		Py_CLEAR(gCallback);
+		/* The polling thread might be waiting for the GIL. */
+		Py_BEGIN_ALLOW_THREADS
+		Close_Port();
+		Py_END_ALLOW_THREADS
+		Py_RETURN_NONE;
+	}
+	if (!PyCallable_Check(callback))
+	{
+		PyErr_SetString(PyExc_TypeError, "parameter must be callable");
+		return NULL;
+	}
+	Py_INCREF(callback);
+	if (gCallback == NULL)
+	{
+		gCallback = callback;
+		Open_Port();
+	}
+	else
+	{
+		Py_SETREF(gCallback, callback);
+	}
+	Py_RETURN_NONE;
 }
 
 static PyMethodDef _dxJoystick_methods[] = {
-//	{"foo", ex_foo, 1, "foo() doc string"},
-	{"RegisterEventFunc", RegisterEventFunc, 1, ""},
-	{NULL, NULL}
+	{"RegisterEventFunc", RegisterEventFunc, METH_VARARGS, ""},
+	{NULL, NULL, 0, NULL}
 };
 
+static struct PyModuleDef _dxJoystick_module = {
+	PyModuleDef_HEAD_INIT,
+	"_dxJoystick",
+	"DirectInput joystick support for the EventGhost Joystick plugin.",
+	-1,
+	_dxJoystick_methods
+};
 
 PyMODINIT_FUNC
-init_dxJoystick(void)
+PyInit__dxJoystick(void)
 {
-	Py_InitModule("_dxJoystick", _dxJoystick_methods);
+	return PyModule_Create(&_dxJoystick_module);
 }
-

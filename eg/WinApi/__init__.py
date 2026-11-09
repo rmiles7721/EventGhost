@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,7 +16,7 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 # Local imports
-import Clipboard  # NOQA
+from . import Clipboard  # NOQA
 from cFunctions import (  # NOQA
     GetClassName,
     GetProcessName,
@@ -25,11 +24,11 @@ from cFunctions import (  # NOQA
     GetWindowChildsList,
     GetWindowText,
 )
-from Dynamic import (  # NOQA
+from .Dynamic import (  # NOQA
     WM_COMMAND,
     WM_USER,
 )
-from Utils import (  # NOQA
+from .Utils import (  # NOQA
     BestWindowFromPoint,
     HighlightWindow,
     IsWin64,
@@ -40,19 +39,25 @@ from Utils import (  # NOQA
     PySendMessageTimeout as SendMessageTimeout,
 )
 
+import struct as _struct
+
+_IS_64BIT_PROCESS = _struct.calcsize("P") == 8
+
+
 def GetTopLevelWindowList(includeInvisible):
     """
-    cFunctions.GetTopLevelWindowList() may return hwnds that are a larger
-    positive number than can be converted to a signed int. We need to convert
-    such hwnds to a negative value before passing them to any function that
-    takes a hwnd.
+    On 32-bit builds cFunctions.GetTopLevelWindowList() may return hwnds
+    that are a larger positive number than can be converted to a signed int.
+    Such hwnds are converted to a negative value before passing them to any
+    function that takes a hwnd. On 64-bit builds the values are passed
+    through unchanged (ctypes HWND/c_void_p results are unsigned as well).
     """
     topWindowsHwnds = _GetTopLevelWindowList(includeInvisible)
+    if _IS_64BIT_PROCESS:
+        return topWindowsHwnds
 
     for i, hwnd in enumerate(topWindowsHwnds):
         if hwnd & 0x80000000:
-            hwnd2 = hwnd - 0x100000000
-            #print 'hwnd too large: %s -> %s' % (hwnd, hwnd2)
-            topWindowsHwnds[i] = hwnd2
+            topWindowsHwnds[i] = hwnd - 0x100000000
 
     return topWindowsHwnds

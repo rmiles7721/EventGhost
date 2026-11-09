@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -34,7 +33,7 @@ class FileBrowseButton(_FileBrowseButton):
         button = wx.BitmapButton(self, -1, GetInternalBitmap("searchFolder"))
         width, height = button.GetSize()
         button.SetMinSize((width + 8, height))
-        button.SetToolTipString(self.toolTip)
+        button.SetToolTip(self.toolTip)
         button.Bind(wx.EVT_BUTTON, self.OnBrowse)
         return button
 
@@ -57,8 +56,8 @@ class FileBrowseButton(_FileBrowseButton):
         self.SetSizer(box)
         self.Layout()
         if isinstance(size, tuple):
-            size = apply(wx.Size, size)
-        self.SetDimensions(
+            size = wx.Size(*size)
+        self.SetSize(
             -1, -1, size.width, size.height, wx.SIZE_USE_EXISTING
         )
 

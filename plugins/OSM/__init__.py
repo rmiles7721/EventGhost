@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/OSM/__init__.py
 #
@@ -51,7 +50,7 @@ eg.RegisterPlugin(
     version = "0.2.11",
     kind = "other",
     guid = "{FCF3C7A7-FBC1-444D-B768-9477521946DC}",
-    description = u"""<rst>
+    description = """<rst>
 Allows you to create custom On Screen Menu.
 
 Plugin OSM has built-in a function **"Stop processing this event"**,
@@ -106,7 +105,7 @@ class Text:
     triggEvt = "Trigger an event if the user has moved the selection in the menu"
     focus = "Show a menu without stealing focus (prevents keyboard control)"
     selMoved = "SelectionMoved"
-    showMenu = u'''<rst>The selected monitor shows the menu, created by user.
+    showMenu = '''<rst>The selected monitor shows the menu, created by user.
 
 *Basic rules for the compilation of event string:*
 
@@ -146,7 +145,7 @@ Some examples of event string compilation in mode **"payload"**:
 
 '''
 
-    showMenuExpr = u'''<rst>The selected monitor shows the menu, created from python expression.
+    showMenuExpr = '''<rst>The selected monitor shows the menu, created from python expression.
 
 This action is almost identical with the action **"Show menu"**. Different is just
 a way of creating menu. Here is a menu defined by using python expression. This
@@ -190,7 +189,7 @@ class MenuGrid(wx.grid.Grid):
         attr.SetAlignment(wx.ALIGN_LEFT, wx.ALIGN_CENTRE)
         self.SetColAttr(0,attr)
         self.CreateGrid(lngth, 1)
-        self.SetSelectionMode(wx.grid.Grid.wxGridSelectRows)
+        self.SetSelectionMode(wx.grid.Grid.GridSelectRows)
         self.SelectRow(0)
         self.Bind(wx.grid.EVT_GRID_CMD_SELECT_CELL, self.onGridSelectCell, self)
 
@@ -375,7 +374,7 @@ class ShowMenu(eg.ActionBase):
         mainSizer = panel.sizer
         topSizer=wx.BoxSizer(wx.HORIZONTAL)
         topMiddleSizer=wx.BoxSizer(wx.VERTICAL)
-        topRightSizer=wx.FlexGridSizer(5, 2, 8, 10)
+        topRightSizer=wx.FlexGridSizer(rows=0, cols=2, vgap=8, hgap=10)
         previewLbl=wx.StaticText(panel, -1, self.text.menuPreview)
         mainSizer.Add(previewLbl)
         mainSizer.Add(topSizer,0,wx.TOP,5)
@@ -401,7 +400,7 @@ class ShowMenu(eg.ActionBase):
             font.SetPointSize(36)
             fontInfo = font.GetNativeFontInfoDesc()
         else:
-            font = wx.FontFromNativeInfoString(fontInfo)
+            font = wx.Font(fontInfo)
         for n in range(10,20):
             font.SetPointSize(n)
             btnUP.SetFont(font)
@@ -514,7 +513,7 @@ class ShowMenu(eg.ActionBase):
 
         def OnFontBtn(evt):
             value = evt.GetValue()
-            font = wx.FontFromNativeInfoString(value)
+            font = wx.Font(value)
             for n in range(10,20):
                 font.SetPointSize(n)
                 btnUP.SetFont(font)
@@ -555,7 +554,7 @@ class ShowMenu(eg.ActionBase):
             sel = evt.GetRow()
             label = labelCtrl.GetValue()
             event = eventCtrl.GetValue()
-            if label.strip()<>"":
+            if label.strip()!="":
                 if [item[0] for item in self.choices].count(label)==1:
                     self.oldSel=sel
                     item = self.choices[sel]
@@ -624,7 +623,7 @@ class ShowMenu(eg.ActionBase):
 
 
         def OnTextChange(evt):
-            if self.choices<>[]:
+            if self.choices!=[]:
                 flag = False
                 sel = self.oldSel
                 label = labelCtrl.GetValue()
@@ -632,8 +631,8 @@ class ShowMenu(eg.ActionBase):
                 self.choices[sel]=(label,event)
                 listBoxCtrl.Set([item[0] for item in self.choices])
                 listBoxCtrl.SetSelection(sel)
-                if label.strip()<>"":
-                    if event.strip()<>"":
+                if label.strip()!="":
+                    if event.strip()!="":
                         if [item[0] for item in self.choices].count(label)==1:
                             flag = True
                 panel.EnableButtons(flag)
@@ -751,9 +750,9 @@ class CreateMenuFromList(eg.ActionBase):
                 return
             chcs = []
             for item in lst:
-                if type(item) is unicode or type(item) is str:
+                if isinstance(item, str):
                     chcs.append((item, item))
-                elif type(item) is tuple or type(item) is list:
+                elif isinstance(item, (tuple, list)):
                     if len(item) == 1:
                         chcs.append((item[0], item[0]))
                     else:
@@ -802,7 +801,7 @@ class CreateMenuFromList(eg.ActionBase):
         panel = eg.ConfigPanel(self)
         mainSizer = panel.sizer
         topSizer=wx.BoxSizer(wx.HORIZONTAL)
-        topRightSizer=wx.FlexGridSizer(5,2,8,30)
+        topRightSizer=wx.FlexGridSizer(rows=0, cols=2, vgap=8, hgap=30)
         previewLbl=wx.StaticText(panel, -1, self.text.menuPreview)
         mainSizer.Add(previewLbl)
         mainSizer.Add(topSizer,0,wx.TOP,5)
@@ -831,9 +830,9 @@ class CreateMenuFromList(eg.ActionBase):
         chcs = []
         if lst and len(lst) > 0:
             for item in lst:
-                if type(item) is unicode or type(item) is str:
+                if isinstance(item, str):
                     chcs.append((item, item))
-                elif type(item) is tuple or type(item) is list:
+                elif isinstance(item, (tuple, list)):
                     if len(item) == 1:
                         chcs.append((item[0], item[0]))
                     else:
@@ -850,7 +849,7 @@ class CreateMenuFromList(eg.ActionBase):
             font.SetPointSize(36)
             fontInfo = font.GetNativeFontInfoDesc()
         else:
-            font = wx.FontFromNativeInfoString(fontInfo)
+            font = wx.Font(fontInfo)
         for n in range(10,20):
             font.SetPointSize(n)
             fontButton.SetFont(font)
@@ -914,7 +913,7 @@ class CreateMenuFromList(eg.ActionBase):
 
         def OnFontBtn(evt):
             value = evt.GetValue()
-            font = wx.FontFromNativeInfoString(value)
+            font = wx.Font(value)
             for n in range(10,20):
                 font.SetPointSize(n)
                 fontButton.SetFont(font)
@@ -957,9 +956,9 @@ class CreateMenuFromList(eg.ActionBase):
                 if lst and len(lst) > 0:
                     chcs = []
                     for item in lst:
-                        if type(item) is unicode or type(item) is str:
+                        if isinstance(item, str):
                             chcs.append((item, item))
-                        elif type(item) is tuple or type(item) is list:
+                        elif isinstance(item, (tuple, list)):
                             if len(item) == 1:
                                 chcs.append((item[0], item[0]))
                             else:
@@ -989,9 +988,9 @@ class CreateMenuFromList(eg.ActionBase):
                 chcs = []
                 if lst and len(lst)>0:
                     for item in lst:
-                        if type(item) is unicode or type(item) is str:
+                        if isinstance(item, str):
                             chcs.append((item, item))
-                        elif type(item) is tuple or type(item) is list:
+                        elif isinstance(item, (tuple, list)):
                             if len(item) == 1:
                                 chcs.append((item[0], item[0]))
                             else:
@@ -1230,7 +1229,7 @@ class Menu(wx.Frame):
             font.SetPointSize(36)
             fontInfo = font.GetNativeFontInfoDesc()
         else:
-            font = wx.FontFromNativeInfoString(fontInfo)
+            font = wx.Font(fontInfo)
         self.eventChoiceCtrl.SetFont(font)
         self.SetFont(font)
         # menu height calculation:
@@ -1239,7 +1238,7 @@ class Menu(wx.Frame):
             self.eventChoiceCtrl.SetCellValue(i,0,choices[i])
             self.eventChoiceCtrl.SetRowSize(i,h)
         height0 = len(choices)*h
-        height1 = h*((hs-20)/h)
+        height1 = h*((hs-20)//h)
         height = min(height0, height1)+6
         # menu width calculation:
         width_lst=[]
@@ -1250,10 +1249,10 @@ class Menu(wx.Frame):
         if height1 < height0:
             width += SYS_VSCROLL_X
         width = min((width,ws-50))+6
-        x_pos = x+(ws-width)/2
-        y_pos = y + (hs-height)/2
-        self.SetDimensions(x_pos,y_pos,width,height)
-        self.eventChoiceCtrl.SetDimensions(2,2,width-6,height-6,wx.SIZE_AUTO)
+        x_pos = x+(ws-width)//2
+        y_pos = y + (hs-height)//2
+        self.SetSize(x_pos,y_pos,width,height)
+        self.eventChoiceCtrl.SetSize(2,2,width-6,height-6,wx.SIZE_AUTO)
         mainSizer =wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(mainSizer)
         mainSizer.Add(self.eventChoiceCtrl, 0, wx.EXPAND)
@@ -1402,6 +1401,11 @@ class MyTimer():
 
 
     def Run(self):
+        # called from the timer thread -> do the GUI work in the main thread
+        wx.CallAfter(self._Destroy)
+
+
+    def _Destroy(self):
         try:
             self.plugin.menuDlg.destroyMenu()
         except:

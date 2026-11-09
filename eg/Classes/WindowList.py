@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,6 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import sys
 import wx
 import wx.lib.mixins.listctrl as listmix
 
@@ -40,15 +38,15 @@ class WindowList(wx.ListCtrl, listmix.ListCtrlAutoWidthMixin):
             imageIdx = 0
             icon = GetHwndIcon(hwnd)
             if icon:
-                imageIdx = imageList.AddIcon(icon)
-            idx = self.InsertImageStringItem(
-                sys.maxint,
+                imageIdx = imageList.Add(icon)
+            idx = self.InsertItem(
+                self.GetItemCount(),
                 GetWindowProcessName(hwnd),
                 imageIdx
             )
-            self.SetStringItem(idx, 1, GetWindowText(hwnd))
-            self.SetStringItem(idx, 2, GetClassName(hwnd))
-            self.SetStringItem(idx, 3, str(hwnd))
+            self.SetItem(idx, 1, GetWindowText(hwnd))
+            self.SetItem(idx, 2, GetClassName(hwnd))
+            self.SetItem(idx, 3, str(hwnd))
         for i in range(4):
             self.SetColumnWidth(i, -2)
             headerSize = self.GetColumnWidth(i)

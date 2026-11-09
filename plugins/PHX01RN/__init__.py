@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # PHX01RN plugin v3.0
 #

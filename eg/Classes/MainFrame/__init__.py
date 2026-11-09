@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,9 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import inspect
 import re
-import types
 import wx
 import wx.aui
 from collections import defaultdict
@@ -40,12 +37,12 @@ ADD_MACRO_ICON = CreateBitmapOnTopOfIcon(ADD_ICON, eg.Icons.MACRO_ICON)
 ADD_EVENT_ICON = CreateBitmapOnTopOfIcon(ADD_ICON, eg.Icons.EVENT_ICON)
 ADD_ACTION_ICON = CreateBitmapOnTopOfIcon(ADD_ICON, eg.Icons.ACTION_ICON)
 
-ID_DISABLED = wx.NewId()
-ID_EXECUTE = wx.NewId()
-ID_PYTHON = wx.NewId()
-ID_TOOLBAR_EXECUTE = wx.NewId()
+ID_DISABLED = wx.NewIdRef()
+ID_EXECUTE = wx.NewIdRef()
+ID_PYTHON = wx.NewIdRef()
+ID_TOOLBAR_EXECUTE = wx.NewIdRef()
 
-ID = defaultdict(wx.NewId, {
+ID = defaultdict(wx.NewIdRef, {
     "Save": wx.ID_SAVE,
     "Undo": wx.ID_UNDO,
     "Redo": wx.ID_REDO,
@@ -122,7 +119,7 @@ class MainFrame(wx.Frame):
 
         iconBundle = wx.IconBundle()
         iconBundle.AddIcon(eg.taskBarIcon.stateIcons[0])
-        icon = wx.EmptyIcon()
+        icon = wx.Icon()
         icon.LoadFile(join(eg.imagesDir, "icon32x32.png"), wx.BITMAP_TYPE_PNG)
         iconBundle.AddIcon(icon)
         self.SetIcons(iconBundle)
@@ -192,8 +189,8 @@ class MainFrame(wx.Frame):
             eg.config.onlyLogAssigned = flag
             self.statusBar.SetCheckBoxColour(flag)
 
-        toggleOnlyLogAssignedId = wx.NewId()
-        wx.EVT_MENU(self, toggleOnlyLogAssignedId, ToggleOnlyLogAssigned)
+        toggleOnlyLogAssignedId = wx.NewIdRef()
+        self.Bind(wx.EVT_MENU, ToggleOnlyLogAssigned, id=toggleOnlyLogAssignedId)
 
         # find the accelerator key in the label of the checkbox
         labelText = eg.text.MainFrame.onlyLogAssigned
@@ -209,14 +206,14 @@ class MainFrame(wx.Frame):
 
         def OnDelKey(dummyEvent):
             self.DispatchCommand('OnCmdDelete')
-        delId = wx.NewId()
-        wx.EVT_MENU(self, delId, OnDelKey)
+        delId = wx.NewIdRef()
+        self.Bind(wx.EVT_MENU, OnDelKey, id=delId)
 
         def OnEnterKey(dummyEvent):
             if self.lastFocus == self.treeCtrl.editControl:
                 self.treeCtrl.EndEditLabel(self.treeCtrl.editLabelId, False)
-        enterId = wx.NewId()
-        wx.EVT_MENU(self, enterId, OnEnterKey)
+        enterId = wx.NewIdRef()
+        self.Bind(wx.EVT_MENU, OnEnterKey, id=enterId)
 
         self.acceleratorTable = wx.AcceleratorTable(
             [
@@ -268,7 +265,7 @@ class MainFrame(wx.Frame):
             item = wx.MenuItem(menu, ID[ident], label + hotkey, "", kind)
             if image:
                 item.SetBitmap(image)
-            menu.AppendItem(item)
+            menu.Append(item)
             func = getattr(self, "OnCmd" + ident)
 
             def FuncWrapper(dummyEvent):
@@ -380,7 +377,7 @@ class MainFrame(wx.Frame):
         text = Text.Menu
 
         def Append(ident, image):
-            toolBar.AddSimpleTool(ID[ident], image, getattr(text, ident))
+            toolBar.AddTool(ID[ident], "", image, getattr(text, ident))
 
         Append("New", GetInternalBitmap("New"))
         Append("Open", GetInternalBitmap("Open"))
@@ -405,10 +402,11 @@ class MainFrame(wx.Frame):
         # the execute button must be added with unique id, because otherwise
         # the menu command OnCmdExecute will be used in conjunction to
         # our special mouse click handlers
-        toolBar.AddSimpleTool(
+        toolBar.AddTool(
             ID_TOOLBAR_EXECUTE,
+            "",
             GetInternalBitmap("Execute"),
-            getattr(text, "Execute")
+            text.Execute
         )
         toolBar.AddSeparator()
         Append("Expand", GetInternalBitmap("expand"))
@@ -454,7 +452,7 @@ class MainFrame(wx.Frame):
         def Append(ident, kind=wx.ITEM_NORMAL, image=wx.NullBitmap):
             item = wx.MenuItem(menu, ID[ident], getattr(text, ident), "", kind)
             item.SetBitmap(image)
-            menu.AppendItem(item)
+            menu.Append(item)
             return item
 
         Append("Expand", image=GetInternalBitmap("expand"))
@@ -475,7 +473,7 @@ class MainFrame(wx.Frame):
         Append("Paste")
         Append("Delete")
         menu.AppendSeparator()
-        menu.AppendMenu(wx.ID_ANY, text=text.ExpandCollapseMenu, submenu=subm)
+        menu.AppendSubMenu(subm, text.ExpandCollapseMenu)
         menu.AppendSeparator()
         Append("AddPlugin", image=ADD_PLUGIN_ICON)
         Append("AddFolder", image=ADD_FOLDER_ICON)
@@ -678,7 +676,7 @@ class MainFrame(wx.Frame):
         Handle wx.EVT_MOVE
         """
         if not self.IsMaximized() and not self.IsIconized():
-            Config.position = self.GetPositionTuple()
+            Config.position = tuple(self.GetPosition())
         event.Skip()
 
     def OnPaneClose(self, event):
@@ -792,7 +790,7 @@ class MainFrame(wx.Frame):
     def UpdateRatio(self):
         self.logCtrl.SetColumnWidth(
             0,
-            self.logCtrl.GetSizeTuple()[0] - self.corConst
+            self.logCtrl.GetSize()[0] - self.corConst
         )
         if not eg.config.propResize:
             return
@@ -809,9 +807,9 @@ class MainFrame(wx.Frame):
             elif dir in ("1", "3"):
                 coord = 1
             if coord is not None:
-                l_val = self.logCtrl.GetSizeTuple()[coord]
-                t_val = self.treeCtrl.GetSizeTuple()[coord]
-                self.ratio = float(t_val) / float(l_val)
+                l_val = self.logCtrl.GetSize()[coord]
+                t_val = self.treeCtrl.GetSize()[coord]
+                self.ratio = t_val / l_val if l_val else self.ratio
                 Config.ratio = self.ratio
         else:
             self.ratioLock = True
@@ -828,9 +826,9 @@ class MainFrame(wx.Frame):
                 elif dir in ("1", "3"):
                     coord = 1
                 if coord is not None:
-                    l_val = self.logCtrl.GetSizeTuple()[coord]
-                    t_val = self.treeCtrl.GetSizeTuple()[coord]
-                    c_val = self.GetClientSizeTuple()[coord]
+                    l_val = self.logCtrl.GetSize()[coord]
+                    t_val = self.treeCtrl.GetSize()[coord]
+                    c_val = self.GetClientSize()[coord]
                     k = c_val - l_val - t_val
                     l_val = int((c_val - k) / (1 + self.ratio))
                     #t_val = (c_val-k)-l_val
@@ -841,11 +839,11 @@ class MainFrame(wx.Frame):
                     self.auiManager.LoadPerspective(s, True)
                     self.logCtrl.SetColumnWidth(
                         0,
-                        self.logCtrl.GetSizeTuple()[0] - self.corConst
+                        self.logCtrl.GetSize()[0] - self.corConst
                     )
         self.mainSizeFlag = True
         if not self.IsMaximized() and not self.IsIconized():
-            Config.size = self.GetSizeTuple()
+            Config.size = tuple(self.GetSize())
 
     def UpdateViewOptions(self):
         expandOnEvents = (
@@ -1057,61 +1055,6 @@ class MainFrame(wx.Frame):
             return
 
         import wx.py as py
-
-        # The FillingTree of the pyCrustFrame has some bug, that will raise
-        # a UnicodeError if some item has a non-ascii str-representation.
-        # For example a module that resides in a non-ascii file-system path
-        # will trigger that error.
-        # Thus we monkey-path the responsible code here with a bug-fixed
-        # version.
-        from wx.py.filling import FillingTree
-
-        def display(self):
-            item = self.item
-            if not item:
-                return
-            if self.IsExpanded(item):
-                self.addChildren(item)
-            self.setText('')
-            obj = self.GetPyData(item)
-            if wx.Platform == '__WXMSW__':
-                if obj is None:  # Windows bug fix.
-                    return
-            self.SetItemHasChildren(item, self.objHasChildren(obj))
-            otype = type(obj)
-            text = u''
-            text += self.getFullName(item)
-            text += '\n\nType: ' + str(otype)
-            try:
-                # BUGFIX: Here is the problematic code. We replace str(obj)
-                #         with unicode(obj) and everything seems to be fine.
-                #value = str(obj)
-                value = unicode(obj)
-            except:
-                value = ''
-            if otype is types.StringType or otype is types.UnicodeType:  # NOQA
-                value = repr(obj)
-            text += '\n\nValue: ' + value
-            if otype not in SIMPLETYPES:  # NOQA
-                try:
-                    text += '\n\nDocstring:\n\n"""' + \
-                            inspect.getdoc(obj).strip() + '"""'
-                except:
-                    pass
-            if otype is types.InstanceType:  # NOQA
-                try:
-                    text += '\n\nClass Definition:\n\n' + \
-                            inspect.getsource(obj.__class__)
-                except:
-                    pass
-            else:
-                try:
-                    text += '\n\nSource Code:\n\n' + \
-                            inspect.getsource(obj)
-                except:
-                    pass
-            self.setText(text)
-        FillingTree.display.im_func.func_code = display.func_code
 
         fileName = join(eg.configDir, 'PyCrust')
         pyCrustConfig = wx.FileConfig(localFilename=fileName)

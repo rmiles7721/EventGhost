@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -21,9 +20,10 @@ import os
 import re
 import sys
 import time
+import winreg
 import wx
-import _winreg
-from StringIO import StringIO
+import wx.html
+from io import StringIO
 
 # Local imports
 import eg
@@ -32,10 +32,10 @@ from eg.WinApi.Dynamic import (
 )
 
 try:
-    import stackless  # NOQA
-    is_stackless = True
-except ImportError:
-    is_stackless = False
+    from importlib.metadata import version as _pkgVersion
+    greenletVersion = _pkgVersion("greenlet")
+except Exception:
+    greenletVersion = None
 
 class Text(eg.TranslatableStrings):
     Title = "About EventGhost"
@@ -83,9 +83,9 @@ class AboutDialog(eg.TaskletDialog):
 
         buttonSizer = eg.HBoxSizer(
             ((0, 0), 1, wx.EXPAND),
-            (okButton, 0, wx.ALIGN_CENTER_HORIZONTAL | wx.EXPAND | wx.ALL, 5),
+            (okButton, 0, wx.ALL, 5),
             ((0, 0), 1, wx.EXPAND),
-            (eg.SizeGrip(self), 0, wx.ALIGN_BOTTOM | wx.ALIGN_RIGHT),
+            (eg.SizeGrip(self), 0, wx.ALIGN_BOTTOM),
         )
         mainSizer = eg.VBoxSizer(
             (notebook, 1, wx.EXPAND | wx.TOP | wx.LEFT | wx.RIGHT, 5),
@@ -160,8 +160,8 @@ class AboutPanel(wx.Panel):
                 ((5, 5), 1),
                 (hypelink3, 0, wx.EXPAND, 15),
                 ((5, 5), 1),
-            ), 0, wx.ALIGN_CENTER | wx.EXPAND | wx.TOP, 15),
-            (animatedWindow, 1, wx.ALIGN_CENTER | wx.ALL | wx.EXPAND, 10),
+            ), 0, wx.EXPAND | wx.TOP, 15),
+            (animatedWindow, 1, wx.ALL | wx.EXPAND, 10),
         )
         self.SetSizerAndFit(sizer)
 
@@ -221,11 +221,11 @@ class SystemInfoPanel(HtmlPanel):
         buildTime = time.strftime(
             Text.CreationDate,
             time.gmtime(eg.Version.buildTime)
-        ).decode(eg.systemEncoding)
+        )
         totalMemory = GetRam()[0]
         pythonVersion = "%d.%d.%d %s %d" % tuple(sys.version_info)
-        if is_stackless:
-            pythonVersion = "Stackless Python " + pythonVersion
+        if greenletVersion:
+            pythonVersion += f" (greenlet {greenletVersion})"
         self.sysInfos = [
             "Software",
             ("Program Version", eg.Version.string),
@@ -292,25 +292,27 @@ class ChangelogPanel(HtmlPanel):
     @eg.TimeIt
     def __init__(self, parent):
         try:
-            infile = open(os.path.join(eg.mainDir, "CHANGELOG.md"))
-            text = infile.read()
-        except IOError:
+            with open(
+                os.path.join(eg.mainDir, "CHANGELOG.md"), encoding="utf-8"
+            ) as infile:
+                text = infile.read()
+        except OSError:
             text = ""
 
         # test if the changelog has changed. If not read the changelog.dat
         # from the config dir, as it is already parsed.
-        digest = hashlib.md5(text).hexdigest()
+        digest = hashlib.md5(text.encode("utf-8")).hexdigest()
         changelogDatPath = os.path.join(eg.configDir, "changelog.dat")
         if not os.path.exists(changelogDatPath):
             text = self.UpdateChangelog(changelogDatPath, text, digest)
         else:
-            changelogDatFile = open(changelogDatPath, "rt")
-            oldDigest = changelogDatFile.readline().strip()
+            with open(changelogDatPath, encoding="utf-8",
+                      errors="replace") as changelogDatFile:
+                oldDigest = changelogDatFile.readline().strip()
+                if oldDigest == digest:
+                    text = changelogDatFile.read()
             if oldDigest != digest:
-                changelogDatFile.close()
                 text = self.UpdateChangelog(changelogDatPath, text, digest)
-            else:
-                text = changelogDatFile.read()
         HtmlPanel.__init__(self, parent, text)
 
     @eg.LogIt
@@ -320,10 +322,9 @@ class ChangelogPanel(HtmlPanel):
         eg.configDir to speed up loading.
         """
         text = eg.Utils.DecodeMarkdown(text)
-        changelogDatFile = open(changelogDatPath, "wt")
-        changelogDatFile.write(digest + "\n")
-        changelogDatFile.write(text)
-        changelogDatFile.close()
+        with open(changelogDatPath, "w", encoding="utf-8") as changelogDatFile:
+            changelogDatFile.write(digest + "\n")
+            changelogDatFile.write(text)
         return text
 
 
@@ -341,7 +342,7 @@ def GetCpuName():
         vendor = GetRegistryValue(
             r"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
             "VendorIdentifier")
-        return "%s, %s" % (id, vendor)
+        return f"{id}, {vendor}"
 
 def GetPluginAuthors():
     """
@@ -351,9 +352,9 @@ def GetPluginAuthors():
     containing all plugin names of the author.
     """
     pluginAuthors = {}
-    for pluginInfo in eg.pluginManager.database.itervalues():
+    for pluginInfo in eg.pluginManager.database.values():
         pluginName = pluginInfo.name.replace(" ", "&nbsp;")
-        for part in re.split("\s*(?:&|,|\+|/|and)\s*", pluginInfo.author):
+        for part in re.split(r"\s*(?:&|,|\+|/|and)\s*", pluginInfo.author):
             author = part.strip()
             if author in pluginAuthors:
                 pluginAuthors[author].append(pluginName)
@@ -361,8 +362,9 @@ def GetPluginAuthors():
                 pluginAuthors[author] = [pluginName]
         else:
             continue
-    tmp = pluginAuthors.items()
-    tmp.sort(key=lambda x: (-len(x[1]), x[0].lower()))
+    tmp = sorted(
+        pluginAuthors.items(), key=lambda x: (-len(x[1]), x[0].lower())
+    )
     authorList = []
     for author, pluginNames in tmp:
         pluginNames.sort(key=lambda s: s.lower())
@@ -380,13 +382,13 @@ def GetRam():
 
 def GetRegistryValue(key, value):
     key, subkey = key.split("\\", 1)
-    handle = _winreg.OpenKey(getattr(_winreg, key), subkey)
     try:
-        val = _winreg.QueryValueEx(handle, value)[0]
-    except WindowsError, err:
+        with winreg.OpenKey(getattr(winreg, key), subkey) as handle:
+            val = winreg.QueryValueEx(handle, value)[0]
+    except OSError as err:
         val = None
-        if err[0] == 2:
-            eg.PrintError("%s: %s" % (err[1].decode(eg.systemEncoding), value))
+        if err.winerror == 2:
+            eg.PrintError(f"{err.strerror}: {value}")
         else:
             raise
     return val

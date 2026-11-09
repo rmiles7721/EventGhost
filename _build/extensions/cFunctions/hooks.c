@@ -1,7 +1,8 @@
+#define PY_SSIZE_T_CLEAN
 #include "Python.h"
-#define _WIN32_WINNT 0x501
-#include "windows.h"
+#include <windows.h>
 #include "utils.h"
+#include "hooks.h"
 #include "keyhook.h"
 #include "mousehook.h"
 
@@ -9,101 +10,133 @@ volatile DWORD gLastTickCount;
 volatile BOOL gIsInIdle = FALSE;
 DWORD gWaitThreadId = 0;
 static DWORD gHookThreadId = 0;
-static HANDLE gHookThreadHandle;
-static HANDLE gWaitThreadHandle;
-static HANDLE waitEvent;
+static HANDLE gHookThreadHandle = NULL;
+static HANDLE gWaitThreadHandle = NULL;
+static HANDLE waitEvent = NULL;
 DWORD gIdleTimeout = 60000;
 
-PyObject* gPyIdleCallback;
-PyObject* gPyUnIdleCallback;
+static PyObject *gPyIdleCallback = NULL;
+static PyObject *gPyUnIdleCallback = NULL;
 
 
-DWORD WINAPI 
-HookThreadProc(HANDLE startupEvent)
+/* Call one of the idle callbacks from a non-Python thread. */
+static void CallIdleCallback(PyObject **callbackPtr)
 {
-    MSG msg;
-    BOOL bRet; 
-	HINSTANCE hMod;
+	PyGILState_STATE gil;
+	PyObject *callback, *res;
+
+	if (Py_IsFinalizing())
+		return;
+	gil = PyGILState_Ensure();
+	callback = *callbackPtr;
+	if (callback != NULL) {
+		Py_INCREF(callback);
+		res = PyObject_CallNoArgs(callback);
+		if (res == NULL)
+			PyErr_Print();
+		else
+			Py_DECREF(res);
+		Py_DECREF(callback);
+	}
+	PyGILState_Release(gil);
+}
+
+
+static HMODULE GetOwnModuleHandle(void)
+{
+	HMODULE hMod = NULL;
+
+	GetModuleHandleExW(
+		GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+		GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		(LPCWSTR) &GetOwnModuleHandle,
+		&hMod);
+	return hMod;
+}
+
+
+static DWORD WINAPI
+HookThreadProc(LPVOID startupEvent)
+{
+	MSG msg;
+	BOOL bRet;
+	HMODULE hMod;
 
 	CoInitialize(NULL);
-	khData.lock = CreateMutex(NULL, FALSE, NULL);
-	if(0==SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL))
+	khData.lock = CreateMutexW(NULL, FALSE, NULL);
+	if (0 == SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL))
 		ErrorExit("SetThreadPriority");
-	hMod = LoadLibrary("cFunctions.pyd");
+	hMod = GetOwnModuleHandle();
 	SetKeyboardHook(hMod);
 	SetMouseHook(hMod);
-    PeekMessage(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE);
-	SetEvent(startupEvent);
+	PeekMessageW(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE);
+	SetEvent((HANDLE) startupEvent);
 	DBG("HookThread: started");
-	while( (bRet = GetMessage( &msg, NULL, 0, 0 )) != 0)
-    { 
-        if (bRet == -1)
-        {
+	while ((bRet = GetMessageW(&msg, NULL, 0, 0)) != 0)
+	{
+		if (bRet == -1)
+		{
 			DBG("HookThreadProc: GetMessage: error");
-			// handle the error and possibly exit
-        }
-        else
-        {
-			if(msg.message == WM_USER + 1)
+			break;
+		}
+		else
+		{
+			if (msg.message == WM_USER + 1)
 			{
 				DBG("HookThread: WM_USER+1\n");
-				//break;
 			}
-			TranslateMessage(&msg); 
-            DispatchMessage(&msg); 
-        }
-    } 
+			TranslateMessage(&msg);
+			DispatchMessageW(&msg);
+		}
+	}
 	UnsetKeyboardHook();
 	UnsetMouseHook();
 	CloseHandle(khData.lock);
 	CoUninitialize();
 	DBG("HookThread: stopped");
-	return(0);
+	return 0;
 }
 
 
-DWORD WINAPI 
-WaitThreadProc(HANDLE startupEvent)
+static DWORD WINAPI
+WaitThreadProc(LPVOID startupEvent)
 {
 	DWORD res;
-	PyGILState_STATE gil;
-	HANDLE pHandles[] = { waitEvent }; 
+	HANDLE pHandles[1];
 	MSG msg;
 	BOOL isKeyDown = FALSE;
-	DWORD timeout;
+	DWORD timeout, elapsed;
 
+	pHandles[0] = waitEvent;
 	CoInitialize(NULL);
 	gLastTickCount = GetTickCount();
 
-	if(0==SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL))
+	if (0 == SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL))
 		ErrorExit("WaitThread SetThreadPriority");
-				
-	PeekMessage(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE);
-	SetEvent(startupEvent);
+
+	PeekMessageW(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE);
+	SetEvent((HANDLE) startupEvent);
 	DBG("WaitThread: started");
-	while(1)
+	while (1)
 	{
-		while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) 
+		while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE))
 		{
-			//DispatchMessage(&msg);
-            switch(msg.message)
+			switch (msg.message)
 			{
-				case WM_USER+1: // awake thread
+				case WM_USER + 1: // awake thread
 					DBG("WaitThread: WM_USER+1: awake)");
-					if(gIsInIdle)
+					if (gIsInIdle)
 					{
 						DBG("    calling gPyUnIdleCallback");
-						gil = PyGILState_Ensure();
-						PyObject_CallObject(gPyUnIdleCallback, NULL);
-						PyGILState_Release(gil);
+						CallIdleCallback(&gPyUnIdleCallback);
 						gIsInIdle = FALSE;
 					}
 					continue;
-				case WM_USER+2: // key down
+				case WM_USER + 2: // key down
 					DBG("WaitThread: WM_USER+2: key down");
 					isKeyDown = TRUE;
 					continue;
-				case WM_USER+3: // key up
+				case WM_USER + 3: // key up
 					DBG("WaitThread: WM_USER+3: key up");
 					isKeyDown = FALSE;
 					continue;
@@ -113,48 +146,43 @@ WaitThreadProc(HANDLE startupEvent)
 				default:
 					DBG("WaitThread: got mesg");
 					TranslateMessage(&msg);
-					DispatchMessage(&msg); 
+					DispatchMessageW(&msg);
 			}
 		}
 		if (isKeyDown)
 		{
 			timeout = 100;
-		}else if (gIsInIdle)
+		}
+		else if (gIsInIdle)
 		{
 			timeout = INFINITE;
 		}
 		else
 		{
-			timeout = gIdleTimeout - (GetTickCount() - gLastTickCount);
+			elapsed = GetTickCount() - gLastTickCount;
+			timeout = (elapsed >= gIdleTimeout) ? 0 : gIdleTimeout - elapsed;
 		}
-		DBG("timeout: %d", timeout);
-		res = MsgWaitForMultipleObjects(
-			1, 
-			pHandles, 
-			FALSE, 
-			timeout,
-			QS_ALLEVENTS);
+		DBG("timeout: %lu", timeout);
+		res = MsgWaitForMultipleObjects(1, pHandles, FALSE, timeout, QS_ALLEVENTS);
 
 		switch (res)
 		{
-			case WAIT_OBJECT_0: 
+			case WAIT_OBJECT_0:
 				DBG("WaitThread: WAIT_OBJECT_0");
 				continue;
-			case WAIT_OBJECT_0+1: 
+			case WAIT_OBJECT_0 + 1:
 				DBG("WaitThread: WAIT_OBJECT_0+1");
 				continue;
-			case WAIT_TIMEOUT: 
+			case WAIT_TIMEOUT:
 				DBG("WaitThread: WAIT_TIMEOUT");
 				if (isKeyDown)
 				{
 					isKeyDown = CheckKeyState();
 				}
-				if(!gIsInIdle && ((GetTickCount() - gLastTickCount) >= gIdleTimeout))
+				if (!gIsInIdle && ((GetTickCount() - gLastTickCount) >= gIdleTimeout))
 				{
 					DBG("    calling PyIdleCallback");
-					gil = PyGILState_Ensure();
-					PyObject_CallObject(gPyIdleCallback, NULL);
-					PyGILState_Release(gil);
+					CallIdleCallback(&gPyIdleCallback);
 					gIsInIdle = TRUE;
 				}
 				continue;
@@ -162,13 +190,11 @@ WaitThreadProc(HANDLE startupEvent)
 				DBG("WaitThread: ***unknow result!***\n");
 				continue;
 		}
-		//res = WaitForSingleObject(waitEvent, INFINITE);
-
 	}
 out:
 	DBG("WaitThread: stopped");
 	CoUninitialize();
-	return(0);
+	return 0;
 }
 
 
@@ -176,17 +202,20 @@ void AwakeWaitThread(void)
 {
 	gLastTickCount = GetTickCount();
 	if (gIsInIdle)
-		PostThreadMessage(gWaitThreadId, WM_USER+1, 0, 0);
+		PostThreadMessageW(gWaitThreadId, WM_USER + 1, 0, 0);
 }
 
 
 PyObject *
 SetIdleTime(PyObject *self, PyObject *args)
+// def SetIdleTime(milliseconds) => None
 {
+	unsigned long idleTimeout;
 
-	if (!PyArg_ParseTuple(args, "l", &gIdleTimeout))
-        return NULL;
-	PostThreadMessage(gWaitThreadId, WM_USER+1, 0, 0);
+	if (!PyArg_ParseTuple(args, "k", &idleTimeout))
+		return NULL;
+	gIdleTimeout = idleTimeout;
+	PostThreadMessageW(gWaitThreadId, WM_USER + 1, 0, 0);
 	Py_RETURN_NONE;
 }
 
@@ -194,8 +223,19 @@ SetIdleTime(PyObject *self, PyObject *args)
 PyObject *
 ResetIdleTimer(PyObject *self, PyObject *args)
 {
-	PostThreadMessage(gWaitThreadId, WM_USER+1, 0, 0);
+	PostThreadMessageW(gWaitThreadId, WM_USER + 1, 0, 0);
 	Py_RETURN_NONE;
+}
+
+
+static BOOL WaitForStartup(HANDLE startupEvent)
+{
+	DWORD res;
+
+	Py_BEGIN_ALLOW_THREADS
+	res = WaitForSingleObject(startupEvent, 3000);
+	Py_END_ALLOW_THREADS
+	return res == WAIT_OBJECT_0;
 }
 
 
@@ -204,54 +244,77 @@ StartHooks(PyObject *self, PyObject *args)
 // def StartHooks(idleCallback, unidleCallback) => None
 {
 	HANDLE startupEvent;
+	PyObject *idleCallback, *unIdleCallback;
 
-	if (!PyArg_ParseTuple(args, "OO", &gPyIdleCallback, &gPyUnIdleCallback))
-	{
-		PyErr_Print();
+	if (!PyArg_ParseTuple(args, "OO", &idleCallback, &unIdleCallback))
 		return NULL;
-	}
-	Py_INCREF(gPyIdleCallback);
-	Py_INCREF(gPyUnIdleCallback);
-	PyEval_InitThreads();
+	if (gHookThreadId != 0 || gWaitThreadId != 0)
+		RAISE_SYSTEMERR("hooks are already started");
+
+	Py_INCREF(idleCallback);
+	Py_XSETREF(gPyIdleCallback, idleCallback);
+	Py_INCREF(unIdleCallback);
+	Py_XSETREF(gPyUnIdleCallback, unIdleCallback);
 
 	DBG("RegisterKeyhook");
-	waitEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
-	startupEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+	if (waitEvent == NULL)
+		waitEvent = CreateEventW(NULL, FALSE, FALSE, NULL);
+	startupEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
 	gWaitThreadHandle = CreateThread(
-		NULL,			// default security
-		0,				// default stack size
+		NULL,           // default security
+		0,              // default stack size
 		WaitThreadProc, // name of the thread function
 		startupEvent,   // the thread parameters
-		0,				// default startup flags
+		0,              // default startup flags
 		&gWaitThreadId);
-	switch(WaitForSingleObject(startupEvent, 3000))
+	if (gWaitThreadHandle == NULL || !WaitForStartup(startupEvent))
 	{
-		case WAIT_TIMEOUT:
-			RAISE_SYSTEMERR("WAIT_TIMEOUT for WaitThread");
-		case WAIT_OBJECT_0:
-			break;
+		CloseHandle(startupEvent);
+		RAISE_SYSTEMERR("WAIT_TIMEOUT for WaitThread");
 	}
 	ResetEvent(startupEvent);
-	if(PostThreadMessage(gWaitThreadId, WM_USER+1, 0, 0) == 0)
+	if (PostThreadMessageW(gWaitThreadId, WM_USER + 1, 0, 0) == 0)
+	{
+		CloseHandle(startupEvent);
 		RAISE_SYSTEMERR("PostThreadMessage WaitThread");
+	}
 
 	gHookThreadHandle = CreateThread(
-		NULL,			// default security
-		0,				// default stack size
+		NULL,           // default security
+		0,              // default stack size
 		HookThreadProc, // name of the thread function
-		startupEvent,	// the thread parameters
-		0,				// default startup flags
+		startupEvent,   // the thread parameters
+		0,              // default startup flags
 		&gHookThreadId);
-	switch(WaitForSingleObject(startupEvent, 3000))
+	if (gHookThreadHandle == NULL || !WaitForStartup(startupEvent))
 	{
-		case WAIT_TIMEOUT:
-			RAISE_SYSTEMERR("WAIT_TIMEOUT for HookThread");
-		case WAIT_OBJECT_0:
-			break;
+		CloseHandle(startupEvent);
+		RAISE_SYSTEMERR("WAIT_TIMEOUT for HookThread");
 	}
 	CloseHandle(startupEvent);
 
 	Py_RETURN_NONE;
+}
+
+
+static BOOL StopThread(DWORD *threadId, HANDLE *threadHandle)
+{
+	DWORD res;
+
+	if (*threadId == 0)
+		return TRUE;
+	if (PostThreadMessageW(*threadId, WM_QUIT, 0, 0) == 0)
+		return FALSE;
+	/* The thread might need the GIL to finish a callback. */
+	Py_BEGIN_ALLOW_THREADS
+	res = WaitForSingleObject(*threadHandle, 3000);
+	Py_END_ALLOW_THREADS
+	if (res != WAIT_OBJECT_0)
+		return FALSE;
+	CloseHandle(*threadHandle);
+	*threadHandle = NULL;
+	*threadId = 0;
+	return TRUE;
 }
 
 
@@ -261,22 +324,12 @@ StopHooks(PyObject *self, PyObject *args)
 {
 	DBG("StopHooks");
 
-	if (gHookThreadId != 0)
-	{
-		if(PostThreadMessage(gHookThreadId, WM_QUIT, 0, 0) == 0)
-			RAISE_SYSTEMERR("PostThreadMessage HookThread");
-		if(WaitForSingleObject(gHookThreadHandle, 3000) != WAIT_OBJECT_0)
-			RAISE_SYSTEMERR("WaitForSingleObject HookThread");
-		gHookThreadId = 0;
-	}
-
-	if (gWaitThreadId != 0)
-	{
-		if(PostThreadMessage(gWaitThreadId, WM_QUIT, 0, 0) == 0)
-			RAISE_SYSTEMERR("PostThreadMessage WaitThread");
-		if(WaitForSingleObject(gWaitThreadHandle, 3000) != WAIT_OBJECT_0)
-			RAISE_SYSTEMERR("WaitForSingleObject WaitThread");
-		gWaitThreadId = 0;
-	}
+	if (!StopThread(&gHookThreadId, &gHookThreadHandle))
+		RAISE_SYSTEMERR("could not stop HookThread");
+	if (!StopThread(&gWaitThreadId, &gWaitThreadHandle))
+		RAISE_SYSTEMERR("could not stop WaitThread");
+	gIsInIdle = FALSE;
+	Py_CLEAR(gPyIdleCallback);
+	Py_CLEAR(gPyUnIdleCallback);
 	Py_RETURN_NONE;
 }

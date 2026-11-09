@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -57,5 +56,4 @@ class ExportDialog(eg.TaskletDialog):
         self.SetSize((450, 400))
         while self.Affirmed():
             items = tree.GetSelections()
-            GetPyData = tree.GetPyData
-            self.SetResult([GetPyData(item) for item in items])
+            self.SetResult([tree.GetItemData(item) for item in items])

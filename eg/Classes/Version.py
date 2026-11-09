@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,7 +17,12 @@
 
 class Version:
     try:
-        import VersionInfo
+        # Python 2's implicit relative import found eg/Classes/VersionInfo.py
+        # as well as a top level VersionInfo module (frozen build)
+        try:
+            from . import VersionInfo
+        except ImportError:
+            import VersionInfo
         locals().update(VersionInfo.__dict__)
     except ImportError:
         base = string = "WIP"

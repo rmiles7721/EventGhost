@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -23,11 +22,11 @@
 
 import wx
 import ctypes
+import ctypes.wintypes
 from comtypes import GUID
 
 import eg
 from eg.WinApi.Dynamic import (
-    windll,
     byref,
     cast,
     POINTER,
@@ -143,8 +142,24 @@ if eg.WindowsVersion.IsXP():
         PBT_APMQUERYSUSPEND: 'QuerySuspend', # pre win vista
     })
 else:
+    # private WinDLL instance, so that the 64-bit safe prototypes don't
+    # interfere with other users of windll.user32
+    _user32 = ctypes.WinDLL("user32")
+    _RegisterPowerSettingNotification = (
+        _user32.RegisterPowerSettingNotification
+    )
+    _RegisterPowerSettingNotification.restype = ctypes.c_void_p
+    _RegisterPowerSettingNotification.argtypes = [
+        ctypes.wintypes.HANDLE, ctypes.c_void_p, DWORD
+    ]
+    _UnregisterPowerSettingNotification = (
+        _user32.UnregisterPowerSettingNotification
+    )
+    _UnregisterPowerSettingNotification.restype = ctypes.wintypes.BOOL
+    _UnregisterPowerSettingNotification.argtypes = [ctypes.c_void_p]
+
     def Register(guid):
-        return windll.user32.RegisterPowerSettingNotification(
+        return _RegisterPowerSettingNotification(
             eg.messageReceiver.hwnd,
             byref(guid),
             0
@@ -152,7 +167,8 @@ else:
 
 
     def Unregister(cls):
-        windll.user32.UnregisterPowerSettingNotification(cls)
+        if cls:
+            _UnregisterPowerSettingNotification(cls)
 
 
 def CreatePowerClass(lParam, cls):

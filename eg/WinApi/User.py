@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,6 +17,7 @@
 
 import win32api
 import win32net
+import win32security
 import platform
 
 
@@ -48,7 +48,7 @@ def Domain():
     return NameSamCompatible().split('\\')[0]
 
 
-def Groups(user_name=Name(), server=None):
+def Groups(user_name=None, server=None):
     """
     Retrieves direct and indirect group name the username is a member of for a
     specific computer/server. If no parameters are passed it will default to
@@ -58,6 +58,9 @@ def Groups(user_name=Name(), server=None):
     :type server: str
     :rtype: list
     """
+    if user_name is None:
+        # local lookups of domain accounts need the DOMAIN\user form
+        user_name = NameSamCompatible() if server is None else Name()
     return win32net.NetUserGetLocalGroups(server, user_name)
 
 
@@ -77,7 +80,23 @@ def IsLocalAdmin():
 
     :rtype: bool
     """
-    return 'Administrators' in Groups()
+    # Check the process token for the BUILTIN\Administrators SID. With UAC
+    # a non elevated token still contains it (as deny-only group), so this
+    # reports group membership independent of elevation, works offline for
+    # domain accounts and does not depend on the localized group name.
+    adminSid = win32security.CreateWellKnownSid(
+        win32security.WinBuiltinAdministratorsSid
+    )
+    token = win32security.OpenProcessToken(
+        win32api.GetCurrentProcess(), win32security.TOKEN_QUERY
+    )
+    try:
+        groups = win32security.GetTokenInformation(
+            token, win32security.TokenGroups
+        )
+    finally:
+        token.Close()
+    return any(sid == adminSid for sid, _attributes in groups)
 
 
 def IsDomainAdmin():
@@ -95,7 +114,7 @@ def IsDomainAdmin():
         try:
             return 'Administrators' in Groups(server=Domain())
         except win32net.error as err:
-            if err[0] == 1722:
+            if err.winerror == 1722:
                 return False
             else:
                 raise

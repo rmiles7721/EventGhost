@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,12 +17,12 @@
 
 # Local imports
 import eg
-from MacroItem import MacroItem
-from TreeItem import HINT_MOVE_INSIDE, HINT_MOVE_AFTER
+from .MacroItem import MacroItem
+from .TreeItem import HINT_MOVE_INSIDE, HINT_MOVE_AFTER
 from datetime import datetime
 
 
-class Time(object):
+class Time:
     _datetime = None
 
     def __init__(self):

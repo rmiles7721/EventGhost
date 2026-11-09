@@ -1,49 +1,73 @@
+#define PY_SSIZE_T_CLEAN
 #include "Python.h"
-#define _WIN32_WINNT 0x500
-#include "windows.h"
+#include <windows.h>
+#include <stdio.h>
+#include "utils.h"
 
-void ErrorExit(LPTSTR lpszFunction) 
-{ 
-    LPVOID lpMsgBuf;
-    LPVOID lpDisplayBuf;
+void ErrorExit(const char *functionName)
+{
+    LPWSTR msgBuf = NULL;
+    WCHAR displayBuf[1024];
+    DWORD dw = GetLastError();
 
-    DWORD dw = GetLastError(); 
-
-    FormatMessage(
-        FORMAT_MESSAGE_ALLOCATE_BUFFER | 
-        FORMAT_MESSAGE_FROM_SYSTEM,
+    FormatMessageW(
+        FORMAT_MESSAGE_ALLOCATE_BUFFER |
+        FORMAT_MESSAGE_FROM_SYSTEM |
+        FORMAT_MESSAGE_IGNORE_INSERTS,
         NULL,
         dw,
         MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
-        (LPTSTR) &lpMsgBuf,
-        0, NULL );
+        (LPWSTR) &msgBuf,
+        0, NULL);
 
-    lpDisplayBuf = (LPVOID)LocalAlloc(LMEM_ZEROINIT, 
-        (lstrlen((LPCTSTR)lpMsgBuf)+lstrlen((LPCTSTR)lpszFunction)+40)*sizeof(TCHAR)); 
-    wsprintf((LPTSTR)lpDisplayBuf, 
-        TEXT("%s failed with error %d: %s"), 
-        lpszFunction, dw, lpMsgBuf); 
-    MessageBox(NULL, (LPCTSTR)lpDisplayBuf, TEXT("Error"), MB_OK); 
+    _snwprintf_s(
+        displayBuf, _countof(displayBuf), _TRUNCATE,
+        L"%hs failed with error %lu: %s",
+        functionName, dw, msgBuf ? msgBuf : L"");
+    MessageBoxW(NULL, displayBuf, L"Error", MB_OK);
 
-    LocalFree(lpMsgBuf);
-    LocalFree(lpDisplayBuf);
-    ExitProcess(dw); 
+    if (msgBuf)
+        LocalFree(msgBuf);
+    ExitProcess(dw);
 }
 
 
 void dbgprint(const char *fmt, ...)
 {
-	char buf[1024];
-	va_list ap;
-	//PyGILState_STATE gil;
+    char buf[1024];
+    va_list ap;
 
-	va_start(ap, fmt);
-	vsnprintf(buf, sizeof(buf), fmt, ap);
-	va_end(ap);
-	OutputDebugString(buf);
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    OutputDebugStringA(buf);
+}
 
-	//gil = PyGILState_Ensure();
-	//PySys_WriteStdout("%s\n", buf);
-	//PyGILState_Release(gil);
-	
+
+int HandleConverter(PyObject *obj, void *result)
+{
+    void *handle;
+    PyObject *number;
+
+    if (obj == Py_None) {
+        *(void **)result = NULL;
+        return 1;
+    }
+    if (PyLong_Check(obj)) {
+        handle = PyLong_AsVoidPtr(obj);
+    } else {
+        number = PyNumber_Long(obj);
+        if (number == NULL) {
+            PyErr_Format(PyExc_TypeError,
+                         "expected an integer handle, got %.200s",
+                         Py_TYPE(obj)->tp_name);
+            return 0;
+        }
+        handle = PyLong_AsVoidPtr(number);
+        Py_DECREF(number);
+    }
+    if (handle == NULL && PyErr_Occurred())
+        return 0;
+    *(void **)result = handle;
+    return 1;
 }

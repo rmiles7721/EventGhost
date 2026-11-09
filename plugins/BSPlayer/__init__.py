@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/BSlayer/__init__.py
 #

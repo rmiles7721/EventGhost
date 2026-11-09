@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -175,7 +174,8 @@ class AtiRemoteWonder2(eg.PluginBase):
     def __stop__(self):
         self.winUsb.Stop()
 
-    def Callback1(self, (_, x, y)):
+    def Callback1(self, data):
+        (_, x, y) = data
         if x > 127:
             x -= 256
         if y > 127:
@@ -185,13 +185,14 @@ class AtiRemoteWonder2(eg.PluginBase):
         y += y * self.mouse_speed
 
         dwFlags = DWORD(MOUSEEVENTF_MOVE)
-        dx = DWORD(x)
-        dy = DWORD(y)
+        dx = DWORD(int(x) & 0xFFFFFFFF)
+        dy = DWORD(int(y) & 0xFFFFFFFF)
         dwData = DWORD(0)
         dwExtraInfo = ULONG_PTR()
         mouse_event(dwFlags, dx, dy, dwData, dwExtraInfo)
 
-    def Callback2(self, (device, event, code)):
+    def Callback2(self, data):
+        (device, event, code) = data
         if device != self.currentDevice:
             self.currentDevice = device
             self.TriggerEvent(DEVICES[device])

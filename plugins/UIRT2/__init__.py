@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-from __future__ import with_statement
+
 import eg
 
 eg.RegisterPlugin(
@@ -40,9 +39,9 @@ eg.RegisterPlugin(
 
 import wx
 from threading import Thread, Event
-from time import sleep, clock
-from binascii import hexlify, unhexlify
-from Queue import Queue, Full
+from time import sleep, perf_counter as clock
+from binascii import unhexlify
+from queue import Queue, Full
 from string import hexdigits
 
 
@@ -101,18 +100,18 @@ from string import hexdigits
 def CalcChecksum(data):
     checksum = 0
     for byte in data:
-        checksum += ord(byte)
+        checksum += byte
         checksum %= 256
     checksum = (0x100 - checksum) % 256
-    return chr(checksum)
+    return bytes((checksum,))
 
 
-class HexValidator(wx.PyValidator):
+class HexValidator(wx.Validator):
 
     def __init__(self, maxLength=100, allowRaw=False):
         self.maxLength = maxLength
         self.allowRaw = allowRaw
-        wx.PyValidator.__init__(self)
+        wx.Validator.__init__(self)
         self.Bind(wx.EVT_CHAR, self.OnChar)
 
 
@@ -148,7 +147,7 @@ class HexValidator(wx.PyValidator):
         startPos, endPos = textCtrl.GetSelection()
         length = textCtrl.GetLastPosition() - (endPos - startPos)
         if length >= self.maxLength:
-            if not wx.Validator_IsSilent():
+            if not wx.Validator.IsSilent():
                 wx.Bell()
             return
 
@@ -164,7 +163,7 @@ class HexValidator(wx.PyValidator):
             textCtrl.WriteText(chr(key).upper())
             return
 
-        if not wx.Validator_IsSilent():
+        if not wx.Validator.IsSilent():
             wx.Bell()
 
         # Returning without calling event.Skip eats the event before it
@@ -176,7 +175,7 @@ class UIRT2(eg.IrDecoderPlugin):
 
     def __init__(self):
         eg.IrDecoderPlugin.__init__(self, 50.0)
-        self.buffer = ""
+        self.buffer = b""
         self.AddAction(TransmitIR)
 
 
@@ -188,17 +187,17 @@ class UIRT2(eg.IrDecoderPlugin):
         for dummyCounter in range(3):
             sleep(0.05)
             serialThread.Flush()
-            serialThread.Write("\x23\xdd") # get version
-            if serialThread.Read(3, 0.2) != "\x01\x04\xFB":
+            serialThread.Write(b"\x23\xdd") # get version
+            if serialThread.Read(3, 0.2) != b"\x01\x04\xFB":
                 continue
-            serialThread.Write("\x21\xdf") # set RAW mode
-            if serialThread.Read(1, 0.1) != "\x21":
+            serialThread.Write(b"\x21\xdf") # set RAW mode
+            if serialThread.Read(1, 0.1) != b"\x21":
                 continue
             break
         else:
             serialThread.Close()
             raise self.Exceptions.InitFailed
-        self.buffer = ""
+        self.buffer = b""
         serialThread.SetReadEventCallback(self.OnReceive)
         self.sendQueue = Queue(50)
         self.alive = True
@@ -210,7 +209,7 @@ class UIRT2(eg.IrDecoderPlugin):
         self.alive = False
         self.sendQueue.put((StopIteration, None))
         self.serialThread.SuspendReadEvents()
-        self.serialThread.Write("\x20\xe0")
+        self.serialThread.Write(b"\x20\xe0")
         self.serialThread.Close()
 
 
@@ -222,7 +221,7 @@ class UIRT2(eg.IrDecoderPlugin):
     def OnReceive(self, serialThread):
         self.buffer += serialThread.Read(1024)
         while True:
-            terminatorPos = self.buffer.find("\xff")
+            terminatorPos = self.buffer.find(b"\xff")
             #print terminatorPos
             if terminatorPos < 0:
                 break
@@ -243,15 +242,15 @@ class UIRT2(eg.IrDecoderPlugin):
                 serial.Write(code)
                 sleep(0.05)
                 data = serial.Read(1)
-                if data != " ":
+                if data != b" ":
                     self.PrintError("Error sending IR code to UIRT2")
-                data = ""
+                data = b""
                 startTime = clock()
-                while data != "\x21":
+                while data != b"\x21":
                     if (clock() - startTime) > 5.0:
                         self.PrintError("Transmitting timed out")
                         break
-                    serial.Write("\x21\xdf")
+                    serial.Write(b"\x21\xdf")
                     sleep(0.05)
                     data = serial.Read(1)
             event.set()
@@ -271,6 +270,10 @@ class TransmitIR(eg.ActionBase):
 
     def __call__(self, code, waitUntilFinished=True):
         finishEvent = Event()
+        # The code is stored in the configuration as a str of latin-1 code
+        # units (it was a byte string in the Py2 version).
+        if isinstance(code, str):
+            code = code.encode("latin-1")
         try:
             self.plugin.sendQueue.put((code, finishEvent), False)
         except Full:
@@ -291,22 +294,24 @@ class TransmitIR(eg.ActionBase):
         repeatCount = 4
         carrier = 0
         if code:
-            code += (48 * "\x00")
-            if code[0] == "\x36":
-                length = ord(code[1])
-                code1 = "R" + hexlify(code[2:length]).upper()
-                repeatCount = ord(code[length]) & 0x1F
-                carrier = ord(code[length]) >> 6
+            if isinstance(code, str):
+                code = code.encode("latin-1")
+            code += (48 * b"\x00")
+            if code[0] == 0x36:
+                length = code[1]
+                code1 = "R" + code[2:length].hex().upper()
+                repeatCount = code[length] & 0x1F
+                carrier = code[length] >> 6
             else:
-                repeatCount = ord(code[0]) & 0x1F
+                repeatCount = code[0] & 0x1F
                 if repeatCount > 0:
-                    carrier = ord(code[0]) >> 6
-                    code1 = hexlify(code[1:26]).upper()
+                    carrier = code[0] >> 6
+                    code1 = code[1:26].hex().upper()
                 else:
-                    repeatCount = ord(code[26]) & 0x1F
-                    carrier = ord(code[0]) >> 6
-                    code1 = hexlify(code[1:26]).upper()
-                    code2 = hexlify(code[27:48]).upper()
+                    repeatCount = code[26] & 0x1F
+                    carrier = code[0] >> 6
+                    code1 = code[1:26].hex().upper()
+                    code2 = code[27:48].hex().upper()
         if carrier < 0:
             carrier = 0
         elif carrier > 3:
@@ -315,7 +320,7 @@ class TransmitIR(eg.ActionBase):
             repeatCount = 1
         elif repeatCount > 31:
             repeatCount = 31
-        sizer = wx.FlexGridSizer(4, 2, 5, 5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         sizer.AddGrowableCol(1)
 
         sizer.Add(panel.StaticText("Code 1:"), 0, wx.ALIGN_CENTER_VERTICAL)
@@ -365,18 +370,19 @@ class TransmitIR(eg.ActionBase):
             if code1[0] == "R":
                 data = unhexlify(code1[1:])
                 bCmd = repeatCount | (carrier << 6)
-                code = "\x36" + chr(len(data) + 2) + data + chr(bCmd)
+                code = b"\x36" + bytes((len(data) + 2,)) + data + bytes((bCmd,))
             elif len(code2) == 0:
                 data = unhexlify(code1)
                 bCmd = repeatCount | (carrier << 6)
-                code = chr(bCmd) + data
+                code = bytes((bCmd,)) + data
             else:
                 bCmd = 0 | (carrier << 6)
                 bCmd2 = repeatCount | (carrier << 6)
-                code = chr(bCmd) + unhexlify(code1) \
-                       + chr(bCmd2) + unhexlify(code2)
+                code = bytes((bCmd,)) + unhexlify(code1) \
+                       + bytes((bCmd2,)) + unhexlify(code2)
+            # store as str of latin-1 code units (compatible with old configs)
             panel.SetResult(
-                code + CalcChecksum(code),
+                (code + CalcChecksum(code)).decode("latin-1"),
                 waitUntilFinishedCtrl.GetValue()
             )
 

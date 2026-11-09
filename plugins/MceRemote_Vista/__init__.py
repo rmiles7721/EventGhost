@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/MceRemote_Vista/__init__.py
 #
@@ -57,9 +56,9 @@ import win32pipe
 import win32api
 import win32event
 import win32service
-import _winreg as reg
+import winreg as reg
 from struct import unpack_from, unpack, pack
-from pronto import Pronto2MceTimings, ConvertIrCodeToProntoRaw
+from .pronto import Pronto2MceTimings, ConvertIrCodeToProntoRaw
 prontoClock = 0.241246
 #The Mce Driver parameters are 32 bits long on 32 bit OS's and 64 on 64 bit OS's
 #ptr_fmt is a global that is set once per installation, so we can use the correct size
@@ -136,7 +135,7 @@ class TransmitIR(eg.ActionBase):
         panel.sizer.Add((5, 5))
         panel.sizer.Add(editCtrl,0,wx.EXPAND)
         panel.sizer.Add((5, 5))
-        panel.sizer.Add(eg.HBoxSizer(panel.StaticText("Repeat Counter:"),(5,5),repeatCtrl,(5,5),panel.StaticText("Learn Counter:"),(5,5),correctnessCtrl,((5,5),1,wx.EXPAND),(learnButton,0,wx.ALIGN_RIGHT)),0,wx.EXPAND)
+        panel.sizer.Add(eg.HBoxSizer(panel.StaticText("Repeat Counter:"),(5,5),repeatCtrl,(5,5),panel.StaticText("Learn Counter:"),(5,5),correctnessCtrl,((5,5),1,wx.EXPAND),(learnButton,0)),0,wx.EXPAND)
 
         def LearnIR(event):
             code = self.plugin.client.LearnIR(correctnessCtrl.GetValue(),True)
@@ -190,7 +189,7 @@ class IRLearnDialog(wx.Dialog):
             leftSizer.Add(staticText, 0, wx.EXPAND|wx.TOP, 5)
 
             rightSizer = wx.BoxSizer(wx.VERTICAL)
-            rightSizer.Add(cancelButton, 0, wx.EXPAND|wx.ALIGN_RIGHT)
+            rightSizer.Add(cancelButton, 0, wx.EXPAND)
             rightSizer.Add((0, 0), 1)
             rightSizer.Add(carrierFreqSizer, 0, wx.EXPAND)
             rightSizer.Add((0, 0), 1)
@@ -218,25 +217,25 @@ class IRLearnDialog(wx.Dialog):
         self.Close()
 
     def GotCode(self, freqs, code):
-        median_freq = sorted(freqs)[len(freqs)/2]
+        median_freq = sorted(freqs)[len(freqs) // 2]
         if self.dialogEnabled:
             self.carrierFreqCtrl.SetLabel(
-                "%d.%03d kHz" % (median_freq / 1000, median_freq % 1000)
+                "%d.%03d kHz" % (median_freq // 1000, median_freq % 1000)
             )
             self.code1.append(ConvertIrCodeToProntoRaw(median_freq,code))
             if self.tryes==0:
                 self.firstLength=len(self.code1[self.tryes])
                 self.tryes+=1
-                print "IR: "+str(self.tryes)+"/"+str(self.maxTryes)+" IR codes received successfully!"
+                print("IR: "+str(self.tryes)+"/"+str(self.maxTryes)+" IR codes received successfully!")
             elif len(self.code1[self.tryes])==self.firstLength:
                 self.tryes+=1
-                print "IR: "+str(self.tryes)+"/"+str(self.maxTryes)+" IR codes received successfully!"
+                print("IR: "+str(self.tryes)+"/"+str(self.maxTryes)+" IR codes received successfully!")
             else:
                 del self.code1[-1]
-                print "IR ERROR: Length of the latest IR code is not equal to the length of the first IR code, please try again!"
+                print("IR ERROR: Length of the latest IR code is not equal to the length of the first IR code, please try again!")
             if self.tryes==self.maxTryes:
                 self.tryes=0
-                print "IR: calculating..."
+                print("IR: calculating...")
                 time.sleep(1)
                 for i in range(self.maxTryes):
                     if i==0:
@@ -259,16 +258,16 @@ class IRLearnDialog(wx.Dialog):
             if self.tryes==0:
                 self.firstLength=len(self.code1[self.tryes])
                 self.tryes+=1
-                print "IR: "+str(self.tryes)+"/"+str(self.maxTryes)+" IR codes received successfully!"
+                print("IR: "+str(self.tryes)+"/"+str(self.maxTryes)+" IR codes received successfully!")
             elif len(self.code1[self.tryes])==self.firstLength:
                 self.tryes+=1
-                print "IR: "+str(self.tryes)+"/"+str(self.maxTryes)+" IR codes received successfully!"
+                print("IR: "+str(self.tryes)+"/"+str(self.maxTryes)+" IR codes received successfully!")
             else:
-                print "IR ERROR: Length of the latest IR code is not equal to the length of the first IR code, aborting Learn!"
+                print("IR ERROR: Length of the latest IR code is not equal to the length of the first IR code, aborting Learn!")
                 self.exit = 1
             if self.tryes==self.maxTryes and self.exit==0:
                 self.tryes=0
-                print "IR: calculating..."
+                print("IR: calculating...")
                 for i in range(self.maxTryes):
                     if i==0:
                         finalList1=self.code1[i].split(" ")
@@ -346,7 +345,7 @@ class SetLearnMode(eg.ActionBase):
     def __call__(self):
         if self.plugin.client is None:
             return
-        mode = "l".encode("ascii")
+        mode = b"l"
         self.plugin.client.ChangeReceiveMode(mode)
 
 class SetNormalMode(eg.ActionBase):
@@ -355,7 +354,7 @@ class SetNormalMode(eg.ActionBase):
     def __call__(self):
         if self.plugin.client is None:
             return
-        mode = "n".encode("ascii")
+        mode = b"n"
         self.plugin.client.ChangeReceiveMode(mode)
 
 def CheckForMceDriver():
@@ -369,7 +368,7 @@ def CheckForMceDriver():
         tmpkey = HID_SUB_KEY+a
         try:
             key = reg.OpenKey(reg.HKEY_LOCAL_MACHINE, tmpkey, 0, reg.KEY_READ)
-        except WindowsError:
+        except OSError:
             noKeyCount = noKeyCount + 1
             continue
     if noKeyCount == len(ValuesToCheck):
@@ -388,29 +387,30 @@ def CheckForAlternateService():
     return True
 
 def RoundAndPackTimings(timingData):
-    out = ""
+    out = b""
     for v in timingData:
-        newVal = 50*int(round(v/50))
+        # Py2 integer division semantics (floor to a multiple of 50)
+        newVal = 50 * (int(v) // 50)
         out = out + pack("i",newVal)
     return out
 
 def IsServiceStopped(service):
- 	  status = win32service.QueryServiceStatus(service)[1]
- 	  return status == win32service.SERVICE_STOPPED
+          status = win32service.QueryServiceStatus(service)[1]
+          return status == win32service.SERVICE_STOPPED
 
 def StartService(service):
- 	  try:
- 	      win32service.StartService(service, None)
- 	      status = win32service.QueryServiceStatus(service)[1]
- 	      while (status == win32service.SERVICE_START_PENDING):
- 	          time.sleep(1)
- 	          status = win32service.QueryServiceStatus(service)[1]
- 	      return status == win32service.SERVICE_RUNNING
- 	  except:
- 	      return False
+          try:
+              win32service.StartService(service, None)
+              status = win32service.QueryServiceStatus(service)[1]
+              while (status == win32service.SERVICE_START_PENDING):
+                  time.sleep(1)
+                  status = win32service.QueryServiceStatus(service)[1]
+              return status == win32service.SERVICE_RUNNING
+          except:
+              return False
 
 
-class MceMessageReceiver(object):
+class MceMessageReceiver:
     """
     Connect to AlternateMceIrService in a new threading.Thread.  This class is callable, so can be assigned to a thread.
     """
@@ -455,7 +455,7 @@ class MceMessageReceiver(object):
         if self.file:
             writeOvlap = win32file.OVERLAPPED()
             writeOvlap.hEvent = win32event.CreateEvent(None, 0, 0, None)
-            msg = "q".encode("ascii")
+            msg = b"q"
             win32file.WriteFile(self.file, msg, writeOvlap)
             win32file.CloseHandle(self.file)
             self.file = None
@@ -486,14 +486,14 @@ class MceMessageReceiver(object):
     def LearnIR(self, correctnessCount, dialog):
         if not self.learnDialog is None: #already have dialog open
             return None
-        if not self.ChangeReceiveMode("l".encode("ascii")):
+        if not self.ChangeReceiveMode(b"l"):
             return None
         code = None
         #reset some variables for learning
         self.freqs = [0]
         self.result = []
         self.learnDialog = IRLearnDialog(correctnessCount, dialog)
-        print "IR: Starting to learn code"
+        print("IR: Starting to learn code")
         if dialog:
             self.learnDialog.ShowModal()
         else:
@@ -501,9 +501,9 @@ class MceMessageReceiver(object):
                 time.sleep(1)
         if self.learnDialog.exit == 1:
             code = self.learnDialog.code
-            print "IR: Done!"
+            print("IR: Done!")
         #self.learnDialog.Destroy()
-        self.ChangeReceiveMode("n".encode("ascii"))
+        self.ChangeReceiveMode(b"n")
         #reset some variables for normal processing
         self.learnDialog = None
         self.freqs = [0]
@@ -519,7 +519,7 @@ class MceMessageReceiver(object):
         writeOvlap = win32file.OVERLAPPED()
         writeOvlap.hEvent = win32event.CreateEvent(None, 0, 0, None)
         self.deviceInfoEvent = win32event.CreateEvent(None, 0, 0, None)
-        win32file.WriteFile(self.file, "b".encode("ascii"), writeOvlap)
+        win32file.WriteFile(self.file, b"b", writeOvlap)
         if win32event.WaitForSingleObject(self.deviceInfoEvent, 250) == win32event.WAIT_OBJECT_0:
             return self.deviceInfo
         return None
@@ -533,7 +533,7 @@ class MceMessageReceiver(object):
         writeOvlap = win32file.OVERLAPPED()
         writeOvlap.hEvent = win32event.CreateEvent(None, 0, 0, None)
         self.deviceTestEvent = win32event.CreateEvent(None, 0, 0, None)
-        win32file.WriteFile(self.file, "t".encode("ascii"), writeOvlap)
+        win32file.WriteFile(self.file, b"t", writeOvlap)
         if win32event.WaitForSingleObject(self.deviceTestEvent, 250) == win32event.WAIT_OBJECT_0:
             return True
         return None
@@ -542,7 +542,7 @@ class MceMessageReceiver(object):
         """
         This will be called to detect available IR Blasters.
         """
-        if not(mode == "l" or mode == "n"):
+        if mode not in (b"l", b"n"):
             return False#needs to be normal or learn
         if not self.file:
             return False
@@ -633,11 +633,12 @@ class MceMessageReceiver(object):
                 nGot = self.readOvlap.InternalHigh
                 if nGot == 0:
                     continue
+                data = bytes(data[:nGot])
                 if nGot % ptr_len == 1: #Query result, not ir code data
-                    if data[0] == "b".encode("ascii"):
+                    if data[0:1] == b"b":
                         self.deviceInfo = unpack_from(6*ptr_fmt,data[1:nGot])
                         win32event.SetEvent(self.deviceInfoEvent)
-                    elif data[0] == "t".encode("ascii"):
+                    elif data[0:1] == b"t":
                         win32event.SetEvent(self.deviceTestEvent)
                     continue
                 #pull of the header data
@@ -651,7 +652,7 @@ class MceMessageReceiver(object):
                     nGot -= dataEnd
                     val_data = data[3*ptr_len:dataEnd]
                     dataEnd = dataEnd - 3*ptr_len
-                    vals = unpack_from((dataEnd/4)*"i",val_data)
+                    vals = unpack_from((dataEnd // 4)*"i",val_data)
                     data = data[100 + 3*ptr_len:]
                     for i,v in enumerate(vals):
                         a = abs(v)
@@ -730,7 +731,7 @@ class MCE_Vista(eg.IrDecoderPlugin):
         import sys
         #print "CheckForMceDriver",str(CheckForMceDriver())
         #print "CheckForAlternateService",str(CheckForAlternateService())
-        scriptPath = join(dirname(__file__.decode(sys.getfilesystemencoding())), "Install.py")
+        scriptPath = join(dirname(__file__), "Install.py")
         panel = eg.ConfigPanel()
         installButton = panel.Button("Install Service")
         def OnInstallButton(event):

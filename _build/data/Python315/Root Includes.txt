@@ -1,0 +1,7 @@
+//CHANGELOG.md
+EventGhost.chm
+EventGhost.exe
+Example.egtree
+LICENSE.TXT
+py.exe
+pyw.exe

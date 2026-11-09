@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,24 +16,19 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import wx
-import wx.gizmos
+import wx.lib.gizmos
 
 # Local imports
 import eg
 
-class NamespaceTree(wx.gizmos.TreeListCtrl):
+class NamespaceTree(wx.lib.gizmos.TreeListCtrl):
     def __init__(self, parent, namespace):
         self.namespace = namespace
-        wx.gizmos.TreeListCtrl.__init__(
+        wx.lib.gizmos.TreeListCtrl.__init__(
             self,
             parent,
-            style=(
-                wx.TR_FULL_ROW_HIGHLIGHT |
-                wx.TR_DEFAULT_STYLE |
-                wx.VSCROLL |
-                wx.ALWAYS_SHOW_SB  #|
-                #wx.CLIP_CHILDREN
-            )
+            style=wx.VSCROLL | wx.ALWAYS_SHOW_SB,
+            agwStyle=wx.TR_FULL_ROW_HIGHLIGHT | wx.TR_DEFAULT_STYLE,
         )
         self.AddColumn("Name")
         self.AddColumn("Type")
@@ -42,17 +36,13 @@ class NamespaceTree(wx.gizmos.TreeListCtrl):
 
     def FillTree(self):
         root = self.AddRoot("Root")
-        for name, value in self.namespace.__dict__.items():
+        for name, value in list(self.namespace.__dict__.items()):
             item = self.AppendItem(root, name)
-            typeStr = str(type(value))
-            if typeStr.startswith("<class "):
-                typeStr = "class"
-            else:
-                typeStr = typeStr[7:-2]
+            typeStr = "class" if isinstance(value, type) else type(value).__name__
             self.SetItemText(item, typeStr, 1)
             valueStr = repr(value)
             self.SetItemText(item, valueStr, 2)
-            self.SetPyData(item, value)
+            self.SetItemPyData(item, value)
         self.Expand(root)
 
     @classmethod

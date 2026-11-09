@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -252,7 +251,7 @@ class SoundMixerTree(wx.TreeCtrl):
                 parentItem,
                 mixerControl.szName
             )
-            self.SetPyData(ctrlItem, mixerControl.dwControlID)
+            self.SetItemData(ctrlItem, mixerControl.dwControlID)
 
     def FillTree(self):
         root = self.AddRoot("Sound Card")
@@ -265,7 +264,9 @@ class SoundMixerTree(wx.TreeCtrl):
         if rc != MMSYSERR_NOERROR:
             raise SoundMixerException()
 
-        if mixerGetDevCaps(mixerHandle, byref(mixercaps), sizeof(MIXERCAPS)):
+        if mixerGetDevCaps(
+            mixerHandle.value or 0, byref(mixercaps), sizeof(MIXERCAPS)
+        ):
             raise SoundMixerException()
 
         for i in range(mixercaps.cDestinations):
@@ -294,7 +295,7 @@ class SoundMixerTree(wx.TreeCtrl):
                 self.AddControls(sourceItem, mixerline)
 
     def OnSelectionChanged(self, event):
-        dwControlID = self.GetPyData(event.GetItem())
+        dwControlID = self.GetItemData(event.GetItem())
         panel = self.panel
         panel.DestroyChildren()
         sizer = wx.BoxSizer(wx.VERTICAL)
@@ -318,7 +319,7 @@ class SoundMixerTree(wx.TreeCtrl):
             MIXER_GETLINECONTROLSF_ONEBYID
         )
         if err:
-            print "error", err
+            print("error", err)
             return
 
         idCtrl = wx.StaticText(panel, -1, "Name: " + mixerControl.szName)
@@ -413,5 +414,5 @@ class SoundMixerTree(wx.TreeCtrl):
                 MIXER_GETCONTROLDETAILSF_LISTTEXT
             )
             for i in range(cChannels * numMultipleItems):
-                print labels[i].szName
+                print(labels[i].szName)
         panel.SetSizerAndFit(sizer)

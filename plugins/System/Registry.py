@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,34 +15,33 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import binascii
 import wx
-import _winreg
+import winreg
 
 # Local imports
 import eg
 from eg.cFunctions import RegEnumKeysAndValues
 
 regKeys = (
-    (_winreg.HKEY_CLASSES_ROOT, "HKEY_CLASSES_ROOT", "HKCR"),
-    (_winreg.HKEY_CURRENT_USER, "HKEY_CURRENT_USER", "HKCU"),
-    (_winreg.HKEY_LOCAL_MACHINE, "HKEY_LOCAL_MACHINE", "HKLM"),
-    (_winreg.HKEY_USERS, "HKEY_USERS", "HKU"),
-    (_winreg.HKEY_CURRENT_CONFIG, "HKEY_CURRENT_CONFIG", "HKCC")
+    (winreg.HKEY_CLASSES_ROOT, "HKEY_CLASSES_ROOT", "HKCR"),
+    (winreg.HKEY_CURRENT_USER, "HKEY_CURRENT_USER", "HKCU"),
+    (winreg.HKEY_LOCAL_MACHINE, "HKEY_LOCAL_MACHINE", "HKLM"),
+    (winreg.HKEY_USERS, "HKEY_USERS", "HKU"),
+    (winreg.HKEY_CURRENT_CONFIG, "HKEY_CURRENT_CONFIG", "HKCC")
 )
 
 regTypes = (
     (None, "Auto"),
-    (_winreg.REG_BINARY, "REG_BINARY"),
-    (_winreg.REG_DWORD, "REG_DWORD"),
-    (_winreg.REG_EXPAND_SZ, "REG_EXPAND_SZ"),
-    (_winreg.REG_MULTI_SZ, "REG_MULTI_SZ"),
-    (_winreg.REG_NONE, "REG_NONE"),
-    (_winreg.REG_SZ, "REG_SZ")
+    (winreg.REG_BINARY, "REG_BINARY"),
+    (winreg.REG_DWORD, "REG_DWORD"),
+    (winreg.REG_EXPAND_SZ, "REG_EXPAND_SZ"),
+    (winreg.REG_MULTI_SZ, "REG_MULTI_SZ"),
+    (winreg.REG_NONE, "REG_NONE"),
+    (winreg.REG_SZ, "REG_SZ")
 )
 
 class Config(eg.PersistentData):
-    lastKeySelected = _winreg.HKEY_CURRENT_USER
+    lastKeySelected = winreg.HKEY_CURRENT_USER
     lastSubkeySelected = "Software"
     lastValueNameSelected = None
 
@@ -113,15 +111,15 @@ class RegistryChange(eg.ActionBase):
         #try to get handle
         try:
             if action == 0:
-                regHandle = _winreg.CreateKey(key, subkey)
+                regHandle = winreg.CreateKey(key, subkey)
             else:
-                regHandle = _winreg.OpenKey(
+                regHandle = winreg.OpenKey(
                     key,
                     subkey,
                     0,
-                    _winreg.KEY_WRITE | _winreg.KEY_READ
+                    winreg.KEY_WRITE | winreg.KEY_READ
                 )
-        except EnvironmentError, exc:
+        except OSError as exc:
             if action != 1:
                 eg.PrintError(self.text2.keyOpenError + ": " + str(exc))
             return 0
@@ -129,15 +127,15 @@ class RegistryChange(eg.ActionBase):
         #getting old value
         oldType = None
         try:
-            regValue = _winreg.QueryValueEx(regHandle, valueName)
+            regValue = winreg.QueryValueEx(regHandle, valueName)
             oldType = regValue[1]
-        except EnvironmentError, exc:
+        except OSError as exc:
             #exit because value does not exist
             if (action == 1):
-                _winreg.CloseKey(regHandle)
+                winreg.CloseKey(regHandle)
                 return 1
             if (action == 2):
-                _winreg.CloseKey(regHandle)
+                winreg.CloseKey(regHandle)
                 return 0
 
         #try to determine type if none is given
@@ -146,12 +144,12 @@ class RegistryChange(eg.ActionBase):
                 try:
                     int(newValue)
                     #is int
-                    keyType = _winreg.REG_DWORD
-                except ValueError, exc:
+                    keyType = winreg.REG_DWORD
+                except ValueError as exc:
                     if newValue.count("%") > 1:
-                        keyType = _winreg.REG_EXPAND_SZ
+                        keyType = winreg.REG_EXPAND_SZ
                     else:
-                        keyType = _winreg.REG_SZ
+                        keyType = winreg.REG_SZ
             #if key already exists use the old type
             else:
                 keyType = oldType
@@ -159,15 +157,14 @@ class RegistryChange(eg.ActionBase):
         #set or delete key
         try:
             if (action == 0) or (action == 1):
-                if keyType == _winreg.REG_DWORD:
-                    newValue = int(newValue)
+                newValue = ConvertValue(newValue, keyType)
                 #change key
-                _winreg.SetValueEx(regHandle, valueName, 0, keyType, newValue)
+                winreg.SetValueEx(regHandle, valueName, 0, keyType, newValue)
             elif (action == 2):
                 #delete value
-                _winreg.DeleteValue(regHandle, valueName)
+                winreg.DeleteValue(regHandle, valueName)
             return 1
-        except (EnvironmentError, ValueError), exc:
+        except (OSError, ValueError) as exc:
             self.PrintError(self.text2.valueChangeError + ": " + str(exc))
             return 0
 
@@ -224,7 +221,7 @@ class RegistryChange(eg.ActionBase):
         actionSizer = wx.BoxSizer(wx.HORIZONTAL)
 
         choices = len(text.actions)
-        rb = range(0, choices)
+        rb = list(range(0, choices))
 
         actionSizer.Add(
             wx.StaticText(panel, -1, text2.actionText),
@@ -254,7 +251,7 @@ class RegistryChange(eg.ActionBase):
         panel.sizer.Add(wx.Size(5, 5))
 
         #new Value Input
-        newValueSizer = wx.FlexGridSizer(2, 4, 5, 5)
+        newValueSizer = wx.FlexGridSizer(rows=0, cols=4, vgap=5, hgap=5)
         newValueSizer.AddGrowableCol(1)
 
         newValueSizer.Add(
@@ -350,9 +347,9 @@ class RegistryQuery(eg.ActionBase):
 
         success = False
         try:
-            regHandle = _winreg.OpenKey(key, subkey)
+            regHandle = winreg.OpenKey(key, subkey)
             success = True
-        except EnvironmentError:
+        except OSError:
             pass
 
         #key does not exist or is not readable
@@ -376,7 +373,7 @@ class RegistryQuery(eg.ActionBase):
 
         #reading value
         try:
-            regValue = _winreg.QueryValueEx(regHandle, valueName)
+            regValue = winreg.QueryValueEx(regHandle, valueName)
             value = regValue[0]
             if action == 0:
                 return True
@@ -384,7 +381,7 @@ class RegistryQuery(eg.ActionBase):
                 return value
             elif action == 2:
                 return str(value) == compareValue
-        except EnvironmentError:
+        except OSError:
             if action == 0:
                 return False
             elif action == 1:
@@ -439,8 +436,8 @@ class RegistryQuery(eg.ActionBase):
         panel.sizer.Add(wx.Size(5, 5))
 
         choices = len(text.actions)
-        rb = range(0, choices)
-        sizer2 = wx.FlexGridSizer(1, choices + 2, 5, 5)
+        rb = list(range(0, choices))
+        sizer2 = wx.FlexGridSizer(rows=0, cols=choices + 2, vgap=5, hgap=5)
         sizer2.AddGrowableCol(4)
 
         sizer2.Add(
@@ -506,7 +503,7 @@ class RegistryChooser(wx.Window):
         parent,
         id = -1,
         text = None,
-        key = _winreg.HKEY_CURRENT_USER,
+        key = winreg.HKEY_CURRENT_USER,
         subkey = "Software",
         valueName = None,
         pos = wx.DefaultPosition,
@@ -616,22 +613,22 @@ class RegistryChooser(wx.Window):
         curValue = None
         if valueName is not None:
             try:
-                regHandle = _winreg.OpenKey(key, subkey)
-                regValue = _winreg.QueryValueEx(regHandle, valueName)
-                _winreg.CloseKey(regHandle)
+                regHandle = winreg.OpenKey(key, subkey)
+                regValue = winreg.QueryValueEx(regHandle, valueName)
+                winreg.CloseKey(regHandle)
                 for i in range(1, len(regTypes)):
                     if regTypes[i][0] == regValue[1]:
                         curType = regTypes[i][1]
                         break
-            except EnvironmentError:
+            except OSError:
                 curType = ""
                 curValue = self.text.noValueText
             if len(curType) > 0:
-                try:
-                    curValue = unicode(regValue[0])
-                except:
+                if isinstance(regValue[0], (bytes, bytearray)):
                     #convert to hex
-                    curValue = "0x" + binascii.hexlify(regValue[0]).upper()
+                    curValue = "0x" + regValue[0].hex().upper()
+                else:
+                    curValue = str(regValue[0])
         else:
             curType = self.text.keyText2
             curValue = ""
@@ -696,7 +693,7 @@ class RegistryLazyTree(wx.TreeCtrl):
         self,
         parent,
         id=-1,
-        key = _winreg.HKEY_CURRENT_USER,
+        key = winreg.HKEY_CURRENT_USER,
         subkey = "Software",
         valueName = None,
         pos = wx.DefaultPosition,
@@ -720,7 +717,7 @@ class RegistryLazyTree(wx.TreeCtrl):
         self.treeRoot = self.AddRoot(
             "Registry",
             image = rootIcon,
-            data = wx.TreeItemData((True, None, None, None))
+            data = (True, None, None, None)
         )
         #Adding keys
         for item in regKeys:
@@ -734,7 +731,7 @@ class RegistryLazyTree(wx.TreeCtrl):
                 self.treeRoot,
                 item[1],
                 image = self.folderIcon,
-                data =wx.TreeItemData((False, item[0], "", None))
+                data = (False, item[0], "", None)
             )
             self.SetItemHasChildren(tmp, True)
             if item[0] == key:
@@ -748,7 +745,7 @@ class RegistryLazyTree(wx.TreeCtrl):
         self.Bind(wx.EVT_TREE_ITEM_EXPANDING, self.OnExpandNode)
 
     def GetValue(self):
-        data = self.GetItemData(self.GetSelection()).GetData()
+        data = self.GetItemData(self.GetSelection())
         return data[1], data[2], data[3]
 
     def OnExpandNode(self, event):
@@ -766,22 +763,20 @@ class RegistryLazyTree(wx.TreeCtrl):
             node = self.GetSelection()
 
         keyHasBeenQueried, fatherKey, \
-            fatherSubkey, fatherValueName = self.GetItemData(node).GetData()
+            fatherSubkey, fatherValueName = self.GetItemData(node)
         subkey2Find = None
         newItemSelected = False
 
         if not keyHasBeenQueried:  #check for subkeys
             self.SetItemData(
                 node,
-                wx.TreeItemData(
-                    (True, fatherKey, fatherSubkey, fatherValueName)
-                )
+                (True, fatherKey, fatherSubkey, fatherValueName)
             )
 
             #buildung tree
             try:
-                regHandle = _winreg.OpenKey(fatherKey, fatherSubkey)
-            except EnvironmentError, exc:
+                regHandle = winreg.OpenKey(fatherKey, fatherSubkey)
+            except OSError as exc:
                 eg.PrintError(self.text.keyOpenError + ": " + str(exc))
                 return 0
 
@@ -809,8 +804,8 @@ class RegistryLazyTree(wx.TreeCtrl):
             keyNames, valueList = RegEnumKeysAndValues(regHandle.handle)
 
             #sorting
-            keyNames.sort(lambda a, b: cmp(a[0].lower(), b[0].lower()))
-            valueList.sort(lambda a, b: cmp(a[0].lower(), b[0].lower()))
+            keyNames = sorted(keyNames, key=lambda a: a[0].lower())
+            valueList = sorted(valueList, key=lambda a: a[0].lower())
 
             #subkeys
             for keyName, numSubKeys, numSubValues in keyNames:
@@ -825,7 +820,7 @@ class RegistryLazyTree(wx.TreeCtrl):
                     node,
                     keyName,
                     image=self.folderIcon,
-                    data=wx.TreeItemData(data)
+                    data=data
                 )
                 if subkey2Find == keyName.lower():
                     newItemSelected = True
@@ -843,7 +838,7 @@ class RegistryLazyTree(wx.TreeCtrl):
                     node,
                     enumValueName,
                     image = self.valueIcon,
-                    data = wx.TreeItemData(data)
+                    data = data
                 )
                 if (
                     valueName2Select is not None and
@@ -861,6 +856,32 @@ class RegistryLazyTree(wx.TreeCtrl):
                 valueName2Select
             )
         event.Skip()
+
+
+def ConvertValue(value, keyType):
+    """
+    Converts the string entered in the configuration dialog to the Python
+    type winreg.SetValueEx() expects for the given registry type.
+    """
+    if not isinstance(value, str):
+        return value
+    if keyType in (winreg.REG_DWORD, winreg.REG_QWORD):
+        return int(value, 0) if value.lower().startswith("0x") else int(value)
+    if keyType == winreg.REG_BINARY:
+        # accept the hex notation shown as "Current value" ("0x0A0B..." or
+        # "0A 0B ..."); otherwise store the UTF-16-LE text bytes like the
+        # Python 2 version did.
+        hexValue = value.strip()
+        if hexValue[:2].lower() == "0x":
+            hexValue = hexValue[2:]
+        hexValue = hexValue.replace(" ", "").replace(",", "")
+        try:
+            return bytes.fromhex(hexValue)
+        except ValueError:
+            return value.encode("utf-16-le")
+    if keyType == winreg.REG_MULTI_SZ:
+        return value.splitlines()
+    return value
 
 
 def FullKeyName(key, subkey, valueName, maxSubkeyLength=15):
@@ -888,6 +909,6 @@ def FullKeyName(key, subkey, valueName, maxSubkeyLength=15):
     if valueName is None:
         return label
     elif len(valueName) == 0:
-        return label + "\\" + Text.RegistryGroup.defaultText
+        return label + "\\" + Text.defaultText
     else:
         return label + "\\" + valueName

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -35,6 +34,7 @@ class MainDialog(wx.Dialog):
         # create controls
         self.ctrls = {}
         ctrlsSizer = wx.BoxSizer(wx.VERTICAL)
+        checked = False
         for task in buildSetup.tasks:
             if not task.visible:
                 continue
@@ -69,17 +69,17 @@ class MainDialog(wx.Dialog):
 
         # create controls for github connection
         ghSzr = wx.StaticBoxSizer(
-            wx.StaticBox(self, wx.ID_ANY, u"GitHub"), wx.VERTICAL)
+            wx.StaticBox(self, wx.ID_ANY, "GitHub"), wx.VERTICAL)
         sb = ghSzr.GetStaticBox()
 
-        lblRepo = wx.StaticText(sb, wx.ID_ANY, u"Repository:")
+        lblRepo = wx.StaticText(sb, wx.ID_ANY, "Repository:")
         self.chcRepo = wx.Choice(sb, wx.ID_ANY)
-        repos = buildSetup.gitConfig["all_repos"].keys()
+        repos = list(buildSetup.gitConfig["all_repos"].keys())
         self.chcRepo.SetItems(repos)
         self.chcRepo.SetStringSelection(buildSetup.gitConfig["repo_full"])
         self.chcRepo.Bind(wx.EVT_CHOICE, self.OnRepoSelection)
 
-        lblBranch = wx.StaticText(sb, wx.ID_ANY, u"Branch:")
+        lblBranch = wx.StaticText(sb, wx.ID_ANY, "Branch:")
         self.chcBranch = wx.Choice(sb, wx.ID_ANY)
         self.chcBranch.SetItems(
             buildSetup.gitConfig["all_repos"]
@@ -132,7 +132,7 @@ class MainDialog(wx.Dialog):
 
         # widgets for website updating
         web_szr = wx.StaticBoxSizer(
-            wx.StaticBox(self, wx.ID_ANY, u"Website (docs)"), wx.VERTICAL)
+            wx.StaticBox(self, wx.ID_ANY, "Website (docs)"), wx.VERTICAL)
         sb = web_szr.GetStaticBox()
         url_txt = 'URL (sftp://<user>:<pw>@<domain.net>:' \
                   '<port>/<root/of/website>/)'
@@ -140,19 +140,19 @@ class MainDialog(wx.Dialog):
             parent=sb,
             label=url_txt
         )
-        lbl_url.SetToolTipString(url_txt)
+        lbl_url.SetToolTip(url_txt)
         self.url = wx.TextCtrl(sb, value=self.buildSetup.args.websiteUrl)
-        self.url.SetToolTipString(url_txt)
+        self.url.SetToolTip(url_txt)
         web_szr.Add(lbl_url)
         web_szr.Add(self.url, 0, wx.EXPAND)
 
         # combine all controls to a main sizer
         mainSizer = wx.BoxSizer(wx.VERTICAL)
-        mainSizer.Add(ghSzr, 0, wx.ALL | wx.ALIGN_CENTER_HORIZONTAL | wx.EXPAND, 5)
-        mainSizer.Add(egSzr, 0, wx.ALL | wx.ALIGN_CENTER_HORIZONTAL | wx.EXPAND, 5)
-        mainSizer.Add(web_szr, 0, wx.ALL | wx.ALIGN_CENTER_HORIZONTAL | wx.EXPAND, 5)
+        mainSizer.Add(ghSzr, 0, wx.ALL | wx.EXPAND, 5)
+        mainSizer.Add(egSzr, 0, wx.ALL | wx.EXPAND, 5)
+        mainSizer.Add(web_szr, 0, wx.ALL | wx.EXPAND, 5)
         mainSizer.Add(sizer2, 1, wx.ALL | wx.EXPAND, 10)
-        mainSizer.Add(btnSizer, 0, wx.ALL | wx.ALIGN_RIGHT | wx.EXPAND, 10)
+        mainSizer.Add(btnSizer, 0, wx.ALL | wx.EXPAND, 10)
         self.SetSizerAndFit(mainSizer)
         self.Center()
         self.Bind(wx.EVT_CLOSE, self.OnClose)
@@ -232,7 +232,10 @@ class MainDialog(wx.Dialog):
         thread.start()
 
     def OnRefreshVersion(self, event):
-        GetVersion(self.buildSetup)
+        (
+            self.buildSetup.appVersion,
+            self.buildSetup.appVersionInfo
+        ) = GetVersion(self.buildSetup)
         self.UpdateVersion()
 
     def OnRepoSelection(self, event):

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,26 +15,33 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import glob
+import importlib.metadata
 import os
-import pkg_resources
-import platform
 import re
 import sys
-import warnings
+import winreg
 from os.path import basename, exists, expandvars, join
-from pip._vendor import requests
-from shutil import copy2
-from string import digits
 
 # Local imports
 from builder import VirtualEnv
-from builder.DllVersionInfo import GetFileVersion
 from builder.InnoSetup import GetInnoCompilerPath
 from builder.Utils import (
-    GetEnvironmentVar, GetHtmlHelpCompilerPath, IsAdmin, StartProcess,
-    WrapText,
+    GetEnvironmentVar, GetHtmlHelpCompilerPath, Is64bitInterpreter, IsAdmin,
+    StartProcess, WrapText,
 )
+
+MIN_PYTHON = "3.15"
+SOURCE_DIR = os.path.abspath(join(os.path.dirname(__file__), "..", ".."))
+REQUIREMENTS = join(SOURCE_DIR, "requirements.txt")
+BUILD_REQUIREMENTS = join(SOURCE_DIR, "_build", "requirements-build.txt")
+
+# Build requirements that are only needed for some command line tasks.
+NEEDED_FOR = {
+    "pyinstaller": ("build",),
+    "sphinx": ("package", "docs"),
+    "paramiko": ("release", "sync", "docs"),
+}
+
 
 # Exceptions
 class MissingChocolatey(Exception):
@@ -51,14 +57,17 @@ class MissingPowerShell(Exception):
 class WrongVersion(Exception):
     pass
 
-class DependencyBase(object):
+
+class DependencyBase:
     #name = None
     #version = None
-    attr = None
     exact = False
-    module = None
-    package = None
+    package = None  # Chocolatey package name
+    pip = None      # pip requirement specifier
     url = None
+    # Only needed for these command line tasks (None means always needed).
+    # In GUI mode all dependencies are needed.
+    neededFor = None
 
     def __init__(self, **kwargs):
         self.__dict__.update(kwargs)
@@ -66,41 +75,10 @@ class DependencyBase(object):
     def Check(self):
         raise NotImplementedError
 
-
-class DllDependency(DependencyBase):
-    def Check(self):
-        with open(join(self.buildSetup.pyVersionDir, "Manifest.xml")) as f:
-            manifest = f.read()
-        match = re.search(
-            'name="(?P<name>.+\.CRT)"\n'
-            '\s*version="(?P<ver>.+)"\n'
-            '\s*processorArchitecture="(?P<arch>.+)"',
-            manifest
-        )
-        self.exact = True
-        self.version = match.group("ver")
-        wantedVersion = tuple(int(x) for x in self.version.split("."))
-
-        files = glob.glob(
-            join(
-                os.environ["SystemRoot"],
-                "WinSxS",
-                "{2}_{0}_*_{1}_*_*".format(
-                    *match.groups()
-                ),
-                "*.dll",
-            )
-        )
-
-        if len(files):
-            for file in files:
-                if GetFileVersion(file) != wantedVersion:
-                    raise WrongVersion
-                else:
-                    dest = join(self.buildSetup.sourceDir, basename(file))
-                    copy2(file, dest)
-        else:
-            raise MissingDependency
+    def IsNeeded(self, buildSetup):
+        if self.neededFor is None or buildSetup.showGui:
+            return True
+        return any(getattr(buildSetup.args, arg) for arg in self.neededFor)
 
 
 class GitDependency(DependencyBase):
@@ -118,11 +96,12 @@ class HtmlHelpWorkshopDependency(DependencyBase):
     name = "HTML Help Workshop"
     version = "1.32"
     package = "html-help-workshop"
-    #url = "https://www.microsoft.com/download/details.aspx?id=21138"
     url = (
-        "https://download.microsoft.com/download"
-        "/0/A/9/0A939EF6-E31C-430F-A3DF-DFAE7960D564/htmlhelp.exe"
+        "https://web.archive.org/web/2016/https://download.microsoft.com/"
+        "download/0/A/9/0A939EF6-E31C-430F-A3DF-DFAE7960D564/htmlhelp.exe"
     )
+    # optional: without it the installer is built without the CHM help
+    neededFor = ()
 
     def Check(self):
         if not GetHtmlHelpCompilerPath():
@@ -131,236 +110,225 @@ class HtmlHelpWorkshopDependency(DependencyBase):
 
 class InnoSetupDependency(DependencyBase):
     name = "Inno Setup"
-    version = "5.6.1"
+    version = "6.3.0"  # needed for "x64compatible"
     package = "innosetup"
-    url = "https://files.jrsoftware.org/is/5/innosetup-5.6.1-unicode.exe"
+    url = "https://jrsoftware.org/isdl.php"
+    neededFor = ("package",)
 
     def Check(self):
         if not GetInnoCompilerPath():
             raise MissingDependency
 
 
-class ModuleDependency(DependencyBase):
+class PackageDependency(DependencyBase):
+    """
+    A Python package (distribution) installed with pip.
+    """
     def Check(self):
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")
-                module = __import__(self.module)
-        except ImportError:
+            version = importlib.metadata.version(self.name)
+        except importlib.metadata.PackageNotFoundError:
             raise MissingDependency
-        if self.attr and hasattr(module, self.attr):
-            version = getattr(module, self.attr)
-        elif hasattr(module, "__version__"):
-            version = module.__version__
-        elif hasattr(module, "VERSION"):
-            version = module.VERSION
-        elif hasattr(module, "version"):
-            version = module.version
-        else:
-            result = None
-            try:
-                dist = pkg_resources.get_distribution(self.name)
-            except pkg_resources.DistributionNotFound:
-                pass
-            else:
-                if dist.has_version():
-                    result = dist.version
-
-            if result:
-                version = result
-            else:
-                raise Exception("Can't get version information")
-
-        if not isinstance(version, basestring):
-            version = ".".join(str(x) for x in version)
-        if CompareVersion(version, self.version) < 0:
+        if self.exact:
+            if CompareVersion(version, self.version) != 0:
+                raise WrongVersion
+        elif CompareVersion(version, self.version) < 0:
             raise WrongVersion
 
 
-class PyWin32Dependency(DependencyBase):
-    name = "pywin32"
-    module = "pywin32"
-    version = "228"
+class PythonDependency(DependencyBase):
+    name = "Python (64-bit)"
+    version = MIN_PYTHON
+    url = "https://www.python.org/downloads/windows/"
 
     def Check(self):
-        versionFilePath = join(
-            sys.prefix, "lib/site-packages/pywin32.version.txt"
-        )
-        try:
-            version = open(versionFilePath, "rt").readline().strip()
-        except IOError:
-            raise MissingDependency
-        if CompareVersion(version, self.version) < 0:
+        if not Is64bitInterpreter():
+            raise WrongVersion
+        actual = "%d.%d.%d" % sys.version_info[:3]
+        if CompareVersion(actual, self.version) < 0:
             raise WrongVersion
 
 
-class StacklessDependency(DependencyBase):
-    name = "Stackless Python"
-    version = "2.7.16"
-    url = "http://www.stackless.com/binaries/python-2.7.16150-stackless.msi"
+class VCRuntimeDependency(DependencyBase):
+    """
+    The x64 Microsoft Visual C++ 2015-2022 runtime. wxPython needs
+    msvcp140.dll, which isn't part of its wheel. PyInstaller copies the DLLs
+    from the build machine into the frozen application, so they have to be
+    installed here. (The old vcredist_x86.exe for VC 2008 is obsolete.)
+    """
+    name = "Microsoft Visual C++ 2015-2022 Redistributable (x64)"
+    version = "14.0"
+    package = "vcredist140"
+    url = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+    neededFor = ("build", "package")
 
     def Check(self):
+        subkey = r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64"
         try:
-            import stackless  # NOQA
-        except:
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE, subkey, 0,
+                winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+            ) as key:
+                installed = winreg.QueryValueEx(key, "Installed")[0]
+        except OSError:
+            installed = 0
+        system32 = join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+        dlls = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+        if not installed or not all(exists(join(system32, n)) for n in dlls):
             raise MissingDependency
-        if CompareVersion("%d.%d.%d" % sys.version_info[:3], self.version) < 0:
-            raise WrongVersion
 
 
-DEPENDENCIES = [
-    ModuleDependency(
-        name = "commonmark",
-        module = "commonmark",
-        version = "0.9.1",
-    ),
-    ModuleDependency(
-        name = "comtypes",
-        module = "comtypes",
-        version = "1.2.1",
-    ),
-    ModuleDependency(
-        name = "ctypeslib3",
-        module = "ctypeslib",
-        version = "0.5.6",
-    ),
-    ModuleDependency(
-        name = "future",
-        module = "future",
-        version = "1.0.0",
-    ),
-    #GitDependency(),
-    HtmlHelpWorkshopDependency(),
-    InnoSetupDependency(),
-    DllDependency(
-        name="Microsoft Visual C++ Redistributable",
-        package="vcredist2008",
-        #url = "https://www.microsoft.com/download/details.aspx?id=29",
-        url = (
-            "https://download.microsoft.com/download"
-            "/1/1/1/1116b75a-9ec3-481a-a3c8-1777b5381140/vcredist_x86.exe"
-        ),
-    ),
-    ModuleDependency(
-        name = "Pillow",
-        module = "PIL",
-        attr = "PILLOW_VERSION",
-        version = "6.2.2",
-    ),
-    ModuleDependency(
-        name = "py2exe_py2",
-        module = "py2exe",
-        version = "0.6.9",
-    ),
-    ModuleDependency(
-        name = "PyCrypto",
-        module = "Crypto",
-        version = "2.6.1",
-    ),
-    PyWin32Dependency(),
-    ModuleDependency(
-        name = "Jinja2",
-        module = "jinja2",
-        version = "2.8.1",
-    ),
-    ModuleDependency(
-        name = "Sphinx",
-        module = "sphinx",
-        version = "1.8.6",
-    ),
-    StacklessDependency(),
-    ModuleDependency(
-        name = "wxPython",
-        module = "wx",
-        version = "3.0.2.0",
-        url = "https://eventghost.github.io/dist/dependencies/wxPython-3.0.2.0-cp27-none-win32.whl",
-    ),
-]
+def ReadRequirements(path):
+    """
+    Read a pip requirements file and return a list of PackageDependency.
+    Only simple "name==version" / "name>=version" lines are supported.
+    """
+    deps = []
+    if not exists(path):
+        return deps
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if not line or line.startswith("-"):
+                continue
+            match = re.match(
+                r"^([A-Za-z0-9_.\-]+)\s*(==|>=|~=)?\s*([^\s;,]+)?", line
+            )
+            if not match:
+                continue
+            name, op, version = match.groups()
+            deps.append(PackageDependency(
+                name=name,
+                version=version or "0",
+                exact=False,  # newer versions are accepted
+                pip=line,
+                neededFor=NEEDED_FOR.get(name.lower()),
+            ))
+    return deps
+
+
+def GetDependencies():
+    deps = []
+    names = set()
+    for dep in (
+        [PythonDependency()] +
+        ReadRequirements(REQUIREMENTS) +
+        ReadRequirements(BUILD_REQUIREMENTS) +
+        [
+            #GitDependency(),
+            VCRuntimeDependency(),
+            HtmlHelpWorkshopDependency(),
+            InnoSetupDependency(),
+        ]
+    ):
+        if dep.name.lower() not in names:
+            names.add(dep.name.lower())
+            deps.append(dep)
+    return deps
+
+
+DEPENDENCIES = GetDependencies()
+
 
 def CheckDependencies(buildSetup):
     failedDeps = []
+    optionalDeps = []
 
     for dep in DEPENDENCIES:
         dep.buildSetup = buildSetup
         try:
             dep.Check()
         except (WrongVersion, MissingDependency):
-            failedDeps.append(dep)
+            if dep.IsNeeded(buildSetup):
+                failedDeps.append(dep)
+            else:
+                optionalDeps.append(dep)
+
+    for dep in optionalDeps:
+        print(WrapText(
+            "WARNING: %s %s is not installed (only needed for other tasks)."
+            % (dep.name, dep.version)
+        ))
 
     if failedDeps and buildSetup.args.make_env and not os.environ.get("_REST"):
-        if not IsAdmin():
-            print WrapText(
-                "ERROR: Can't create virtual environment from a command "
-                "prompt without administrative privileges."
-            )
-            return False
-
         if not VirtualEnv.Running():
             if not VirtualEnv.Exists():
-                print "Creating our virtual environment..."
+                print("Creating our virtual environment...")
                 CreateVirtualEnv()
-                print ""
+                print("")
             VirtualEnv.Activate()
 
         for dep in failedDeps[:]:
-            print "Installing %s..." % dep.name
+            if isinstance(dep, PythonDependency):
+                continue
+            if dep.package and not IsAdmin():
+                print(WrapText(
+                    "ERROR: Can't install %s from a command prompt without "
+                    "administrative privileges." % dep.name
+                ))
+                continue
+            print("Installing %s..." % dep.name)
             try:
-                if InstallDependency(dep):  #and dep.Check():
+                if InstallDependency(dep):
                     failedDeps.remove(dep)
                 else:
-                    print "ERROR: Installation of %s failed!" % dep.name
+                    print("ERROR: Installation of %s failed!" % dep.name)
             except MissingChocolatey:
-                print WrapText(
+                print(WrapText(
                     "ERROR: To complete installation of this package, I need "
                     "package manager Chocolatey, which wasn't found and "
                     "couldn't be installed automatically. Please install it "
                     "by hand and try again."
-                )
+                ))
             except MissingPip:
-                print WrapText(
+                print(WrapText(
                     "ERROR: To complete installation of this package, I need "
                     "package manager pip, which wasn't found. Note that "
                     "all versions of Python capable of building EventGhost "
                     "come bundled with pip, so please install a supported "
                     "version of Python and try again."
-                )
+                ))
             except MissingPowerShell:
-                print WrapText(
+                print(WrapText(
                     "ERROR: To complete installation of this package, I need "
                     "package manager Chocolatey, which can't be installed "
                     "without PowerShell. Please install PowerShell by hand "
                     "and try again."
-                )
-            print ""
+                ))
+            except MissingInstallMethod:
+                print("ERROR: Don't know how to install %s." % dep.name)
+            print("")
         VirtualEnv.Restart()
 
     if failedDeps:
-        print WrapText(
+        print(WrapText(
             "Before we can continue, the following dependencies must "
             "be installed:"
-        )
-        print ""
+        ))
+        print("")
         for dep in failedDeps:
-            print "  *", dep.name, dep.version
+            print("  *", dep.name, dep.version)
             if dep.url:
-                print "    Link:", dep.url
-            print ""
-        print WrapText(
-            "Dependencies without an associated URL can be installed via "
-            "`pip install [package-name]`. Dependencies in .whl format "
-            "can be installed via `pip install [url]`. All other dependencies "
-            "will need to be installed manually or via Chocolatey "
-            "<https://chocolatey.org/>."
-        )
+                print("    Link:", dep.url)
+            print("")
+        print(WrapText(
+            "Python packages can be installed via `pip install -r "
+            "requirements.txt -r _build\\requirements-build.txt`. All other "
+            "dependencies will need to be installed manually or via "
+            "Chocolatey <https://chocolatey.org/>."
+        ))
         if not buildSetup.args.make_env:
-            print ""
-            print WrapText(
-                "Alternately, from a command prompt with administrative "
-                "privileges, I can try to create a virtual environment for "
-                "you that satisfies all dependencies via `%s %s --make-env`."
+            print("")
+            print(WrapText(
+                "Alternately, I can try to create a virtual environment for "
+                "you that satisfies all Python dependencies via `%s %s "
+                "--make-env` (run it from a command prompt with "
+                "administrative privileges to also install the other "
+                "dependencies with Chocolatey)."
                 % (basename(sys.executable).split(".")[0], sys.argv[0])
-            )
+            ))
     return not failedDeps
+
 
 def Choco(*args):
     choco = GetChocolateyPath()
@@ -369,80 +337,65 @@ def Choco(*args):
             if not (StartProcess(
                 "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-Command", "iex ((new-object net.webclient).DownloadString"
-                "('https://chocolatey.org/install.ps1'))"
+                "('https://community.chocolatey.org/install.ps1'))"
             ) == 0):
                 raise MissingChocolatey
-        except WindowsError:
+        except OSError:
             raise MissingPowerShell
 
     choco = GetChocolateyPath()
     args = list(args) + ["-f", "-y"]
     return (StartProcess(choco, *args) == 0)
 
+
 def CompareVersion(actualVersion, wantedVersion):
+    """
+    Compare two version strings numerically, part by part.
+    Return -1, 0 or 1 if actualVersion is lower, equal or higher.
+    """
+    def ToInt(part):
+        digits = re.match(r"\d*", part).group()
+        return int(digits) if digits else 0
+
     wantedParts = wantedVersion.split(".")
     actualParts = actualVersion.split(".")
     numParts = min(len(wantedParts), len(actualParts))
     for i in range(numParts):
-        wantedPart = wantedParts[i]
-        actualPart = actualParts[i]
-        wantedPart = int(filter(lambda c: c in digits, wantedPart))
-        actualPart = int(filter(lambda c: c in digits, actualPart))
+        wantedPart = ToInt(wantedParts[i])
+        actualPart = ToInt(actualParts[i])
         if wantedPart > actualPart:
             return -1
         elif wantedPart < actualPart:
             return 1
     return 0
 
+
 def CreateVirtualEnv():
-    # These files will be replaced by virtualenv. We don't want that.
-    backups = [
-        join(VirtualEnv.PATH, "Lib", "distutils", "__init__.py"),
-        join(VirtualEnv.PATH, "Lib", "site.py"),
-    ]
-
-    # Install virtualenv and virtualenvwrapper.
-    #Pip("install", "pip", "-q")
-    Pip("install", "virtualenvwrapper-win", "-q")
-
-    # Install Stackless Python in virtualenv folder.
-    url = [d.url for d in DEPENDENCIES if d.name == "Stackless Python"][0]
-    file = DownloadFile(url)
-    InstallMSI(file, VirtualEnv.PATH)
-    os.unlink(file)
-
-    # Backup stock files.
-    for f in backups:
-        copy2(f, f + ".bak")
-
-    # Create virtualenv on top of Stackless Python.
+    """
+    Create a venv (based on the running Python 3.15 x64) for the build.
+    """
     result = (StartProcess(
-        sys.executable,
-        "-m",
-        "virtualenv",
-        "--python=%s" % join(VirtualEnv.PATH, "python.exe"),
-        VirtualEnv.PATH,
+        sys.executable, "-m", "venv", VirtualEnv.PATH,
     ) == 0)
 
-    # Restore stock files.
-    for f in backups:
-        os.unlink(f)
-        os.rename(f + ".bak", f)
-
     # Start in build folder when virtualenv activated manually.
-    with open(join(VirtualEnv.PATH, ".project"), "w") as f:
+    with open(join(VirtualEnv.PATH, ".project"), "w", encoding="utf-8") as f:
         f.write(os.getcwd())
 
     return result
 
-def DownloadFile(url, path = "%TEMP%"):
+
+def DownloadFile(url, path="%TEMP%"):
+    import urllib.request
     file = expandvars(join(path, basename(url.split("?")[0])))
-    r = requests.get(url, stream=True)
-    with open(file, "wb") as f:
-        for chunk in r.iter_content(chunk_size=16384):
-            if chunk:
-                f.write(chunk)
+    with urllib.request.urlopen(url) as response, open(file, "wb") as f:
+        while True:
+            chunk = response.read(16384)
+            if not chunk:
+                break
+            f.write(chunk)
     return file
+
 
 def GetChocolateyPath():
     path = join(
@@ -452,6 +405,7 @@ def GetChocolateyPath():
     )
     return path if exists(path) else ""
 
+
 def GetGitPath():
     path = ""
     for p in GetEnvironmentVar("PATH").split(os.pathsep):
@@ -459,33 +413,18 @@ def GetGitPath():
             path = join(p, "git.exe")
     return path if exists(path) else ""
 
+
 def InstallDependency(dep):
-    if dep.name == "Stackless Python":
-        return dep.Check()
-    elif not dep.url and not dep.package:
-        package = dep.name + ("==" + dep.version if dep.exact else "")
-        return Pip("install", package)
-    elif dep.url and dep.url.endswith(".whl"):
-        return Pip("install", dep.url)
+    if dep.pip:
+        return Pip("install", dep.pip)
     elif dep.package:
         args = []
         if dep.exact:
             args.append("--version=%s" % dep.version)
-            if platform.architecture()[0] == "32bit":
-                args.append("--x86")
         return Choco("install", dep.package, *args)
     else:
         raise MissingInstallMethod
 
-def InstallMSI(file, path):
-    file = file if exists(file) else DownloadFile(file)
-    return (StartProcess(
-        "msiexec",
-        "/a",
-        file,
-        "/qb",
-        "TARGETDIR=%s" % path,
-    ) == 0)
 
 def Pip(*args):
     args = list(args)
@@ -496,5 +435,5 @@ def Pip(*args):
 
     try:
         return (StartProcess(sys.executable, "-m", "pip", *args) == 0)
-    except WindowsError:
+    except OSError:
         raise MissingPip

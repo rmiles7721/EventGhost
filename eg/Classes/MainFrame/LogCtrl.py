@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -31,11 +30,11 @@ WARNING_ICON = eg.Icons.WARNING_ICON
 
 
 def _create_colour_attributes(foreground, background):
-    attr1 = wx.ListItemAttr()
+    attr1 = wx.ItemAttr()
     attr1.BackgroundColour = eg.colour.GetOddLogColour(background)
     attr1.TextColour = foreground
 
-    attr2 = wx.ListItemAttr()
+    attr2 = wx.ItemAttr()
     attr2.BackgroundColour = background
     attr2.TextColour = foreground
 
@@ -65,7 +64,14 @@ class LogCtrl(wx.ListCtrl):
         )
         if eg.config.useFixedFont:
             df = self.GetFont()
-            font = wx.Font(df.GetPointSize(), wx.DEFAULT, wx.NORMAL, wx.NORMAL, False, "Courier New")
+            font = wx.Font(
+                df.GetPointSize(),
+                wx.FONTFAMILY_MODERN,
+                wx.FONTSTYLE_NORMAL,
+                wx.FONTWEIGHT_NORMAL,
+                False,
+                "Courier New"
+            )
             self.SetFont(font)
 
         self.SetImageList(eg.Icons.gImageList, wx.IMAGE_LIST_SMALL)
@@ -96,11 +102,11 @@ class LogCtrl(wx.ListCtrl):
         menu.Append(wx.ID_COPY, eg.text.MainFrame.Menu.Copy)
         self.Bind(wx.EVT_MENU, self.OnCmdCopy, id=wx.ID_COPY)
         menu.AppendSeparator()
-        menuId = wx.NewId()
+        menuId = wx.NewIdRef()
         menu.Append(menuId, eg.text.MainFrame.Menu.Replay)
         self.Bind(wx.EVT_MENU, self.OnCmdReplay, id=menuId)
         menu.AppendSeparator()
-        menuId = wx.NewId()
+        menuId = wx.NewIdRef()
         menu.Append(menuId, eg.text.MainFrame.Menu.ClearLog)
         self.Bind(wx.EVT_MENU, self.OnCmdClearLog, id=menuId)
         self.contextMenu = menu
@@ -119,7 +125,7 @@ class LogCtrl(wx.ListCtrl):
 
         self.logDates = True
         self.logTimes = True
-        self._datetime_fmt = " {0}  %X   ".format(eg.config.datestamp)
+        self._datetime_fmt = f" {eg.config.datestamp}  %X   "
         self.__inSelection = False
         self.isOdd = False
         self.data = collections.deque()
@@ -145,7 +151,7 @@ class LogCtrl(wx.ListCtrl):
         eg.log.SetCtrl(None)
 
     def FocusLastItem(self):
-        if self.GetFocusedItem() == -1:
+        if self.GetFocusedItem() == -1 and self.data:
             item = len(self.data) - 1
             self.Focus(item)
             self.SetItemState(item, 0, wx.LIST_STATE_SELECTED)
@@ -193,7 +199,9 @@ class LogCtrl(wx.ListCtrl):
             if lines == 1:
                 eventstring, icon = self.GetItemData(firstItem)[:2]
                 if icon == EVENT_ICON:
-                    customDataObject = wx.CustomDataObject("DragEventItem")
+                    customDataObject = wx.CustomDataObject(
+                        wx.DataFormat("DragEventItem")
+                    )
                     customDataObject.SetData(eventstring.encode("UTF-8"))
                     dataObjectComposite.Add(customDataObject)
 
@@ -276,7 +284,7 @@ class LogCtrl(wx.ListCtrl):
         text = itemData[2]
         # create our own data format and use it in a
         # custom data object
-        customData = wx.CustomDataObject(wx.CustomDataFormat("DragItem"))
+        customData = wx.CustomDataObject(wx.DataFormat("DragItem"))
         customData.SetData(text.encode("utf-8"))
 
         # And finally, create the drop source and begin the drag
@@ -303,7 +311,7 @@ class LogCtrl(wx.ListCtrl):
 
         if eg.document.visibleLogItem:
             self.EnsureVisible(eg.document.visibleLogItem)
-        else:
+        elif self.data:
             self.EnsureVisible(len(self.data) - 1)
 
         # self.Thaw()
@@ -325,9 +333,9 @@ class LogCtrl(wx.ListCtrl):
 
     def SetDTLogging(self):
         if self.logDates and self.logTimes:
-            self._datetime_fmt = " {0}  %X   ".format(eg.config.datestamp)
+            self._datetime_fmt = f" {eg.config.datestamp}  %X   "
         elif self.logDates:
-            self._datetime_fmt = " {0}   ".format(eg.config.datestamp)
+            self._datetime_fmt = f" {eg.config.datestamp}   "
         elif self.logTimes:
             self._datetime_fmt = " %X   "
 

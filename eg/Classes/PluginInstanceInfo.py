@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,14 +15,14 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
+import importlib
 import sys
 from os.path import exists, join
-from types import ClassType
 
 # Local imports
 import eg
 from eg.Utils import SetDefault
-from PluginModuleInfo import PluginModuleInfo
+from .PluginModuleInfo import PluginModuleInfo
 
 class PluginInstanceInfo(PluginModuleInfo):
     pluginCls = None
@@ -105,10 +104,10 @@ class PluginInstanceInfo(PluginModuleInfo):
         try:
             plugin.__init__()
             self.initFailed = False
-        except eg.Exceptions.PluginNotFound, exc:
+        except eg.Exceptions.PluginNotFound as exc:
             pass
         except eg.Exception as exc:
-            eg.PrintError(exc.text.decode(eg.systemEncoding))
+            eg.PrintError(getattr(exc, "text", None) or str(exc))
         except:
             eg.PrintTraceback()
 
@@ -147,7 +146,7 @@ class PluginInstanceInfo(PluginModuleInfo):
             if moduleName in sys.modules:
                 module = sys.modules[moduleName]
             else:
-                module = __import__(moduleName, None, None, [''])
+                module = importlib.import_module(moduleName)
         except:
             eg.PrintTraceback(
                 eg.text.Error.pluginLoadError % self.path,
@@ -160,7 +159,7 @@ class PluginInstanceInfo(PluginModuleInfo):
 
         englishText = pluginCls.text
         if englishText is None:
-            englishText = ClassType("EmptyDefaultText", (), {})
+            englishText = type("EmptyDefaultText", (), {})
 
         englishText.name = self.englishName
         englishText.description = self.englishDescription
@@ -196,13 +195,13 @@ class PluginInstanceInfo(PluginModuleInfo):
             self.instance.__start__(*self.args)
             self.isStarted = True
             self.treeItem.Refresh()
-        except eg.Exception, exc:
+        except eg.Exception as exc:
             self.lastException = exc
             msg = eg.text.Error.pluginStartError % self.name
-            msg += "\n" + unicode(exc)
+            msg += "\n" + str(exc)
             eg.PrintError(msg, source=self.treeItem)
             self.treeItem.Refresh()
-        except Exception, exc:
+        except Exception as exc:
             self.lastException = exc
             eg.PrintError(
                 eg.text.Error.pluginStartError % self.name,
@@ -225,13 +224,13 @@ class PluginInstanceInfo(PluginModuleInfo):
         self.isStarted = False
         try:
             self.instance.__stop__()
-        except eg.Exception, exc:
+        except eg.Exception as exc:
             self.lastException = exc
             msg = eg.text.Error.pluginStartError % self.name
-            msg += "\n" + unicode(exc)
+            msg += "\n" + str(exc)
             self.treeItem.PrintError(msg)
             self.treeItem.Refresh()
-        except Exception, exc:
+        except Exception as exc:
             self.lastException = exc
             self.treeItem.PrintError(
                 eg.text.Error.pluginStartError % self.name
@@ -240,10 +239,14 @@ class PluginInstanceInfo(PluginModuleInfo):
             self.treeItem.Refresh()
 
 
-class PluginProxy(object):
+class PluginProxy:
     def __init__(self, plugin):
         self.plugin = plugin
         self.actions = plugin.info.actions
 
     def __getattr__(self, name):
-        return self.actions[name]()
+        try:
+            action = self.actions[name]
+        except KeyError:
+            raise AttributeError(name) from None
+        return action()

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -38,17 +37,17 @@ class Rcmm(IrProtocolBase):
         if mode != 0:
             addr = self.GetBits()
             data = self.ShiftInBits(4)
-            return "RC-MM.%s.%X.%04X" % (MODES[mode], addr, data)
+            return f"RC-MM.{MODES[mode]}.{addr:X}.{data:04X}"
         mode = self.GetBits()
         if mode != 0:
             data = self.ShiftInBits(10)
-            return "RC-MM.Ex%s.%06X" % (MODES[mode], data)
+            return f"RC-MM.Ex{MODES[mode]}.{data:06X}"
         mode = self.GetBits()
         if mode != 3:
             raise DecodeError("wrong OEM mode")
         customerId = self.ShiftInBits(3)
         data = self.ShiftInBits(6)
-        return "RC-MM.Oem%02X.%04X" % (customerId, data)
+        return f"RC-MM.Oem{customerId:02X}.{data:04X}"
 
     def GetBits(self):
         if 66 > self.data[self.pos] > 266:
@@ -68,7 +67,7 @@ class Rcmm(IrProtocolBase):
 
     def ShiftInBits(self, numBits):
         data = 0
-        for dummyCounter in xrange(numBits):
+        for dummyCounter in range(numBits):
             data <<= 2
             data |= self.GetBits()
         return data

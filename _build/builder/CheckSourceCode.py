@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -61,8 +60,7 @@ PLUGINS = [
     "ZoomPlayer",
 ]
 
-HEADER = """# -*- coding: utf-8 -*-
-#
+HEADER = """#
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
 #
@@ -117,28 +115,28 @@ class CheckSourceCode(builder.Task):
         """
         Checks if the source file has the right GPLv2 header.
         """
-        sourceFile = open(path, "rt")
-        header = sourceFile.read(len(HEADER))
+        with open(path, encoding="utf-8", errors="replace") as sourceFile:
+            header = sourceFile.read(len(HEADER))
         if header != HEADER:
-            print "wrong file header:", path
+            print("wrong file header:", path)
 
     def CheckLineLength(self, path):
         """
         Checks if the source file doesn't exceed the line length.
         """
-        sourceFile = open(path, "rt")
-        for line in sourceFile.readlines():
+        with open(path, encoding="utf-8", errors="replace") as sourceFile:
+            lines = sourceFile.readlines()
+        for line in lines:
             if len(line.rstrip()) > 79:
-                print "line too long", path, line.rstrip()
+                print("line too long", path, line.rstrip())
                 return
 
     def FixTrailingWhitespace(self, path):
         """
         Removes trailing whitespace from the source file.
         """
-        sourceFile = open(path, "rt")
-        oldContent = sourceFile.read()
-        sourceFile.close()
+        with open(path, encoding="utf-8") as sourceFile:
+            oldContent = sourceFile.read()
         lines = [line.rstrip() for line in oldContent.splitlines()]
         while len(lines) and lines[-1].strip() == "":
             del lines[-1]
@@ -146,6 +144,5 @@ class CheckSourceCode(builder.Task):
         lines.append("")
         newContent = "\n".join(lines)
         if oldContent != newContent:
-            sourceFile = open(path, "wt")
-            sourceFile.write(newContent)
-            sourceFile.close()
+            with open(path, "w", encoding="utf-8") as sourceFile:
+                sourceFile.write(newContent)

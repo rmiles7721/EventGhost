@@ -1,4 +1,3 @@
-# -*- coding: latin-1 -*-
 #
 # YamahaSerial V0.0.1
 # ================
@@ -55,7 +54,7 @@ eg.RegisterPlugin(
     createMacrosOnAdd = True,
 )
 
-import thread
+import _thread
 import time
 import re
 
@@ -378,10 +377,10 @@ class YamahaSerial(eg.PluginClass):
         def createWriter(cmd):
             def write(self):
                 if not('\x11' in cmd or '\x12' in cmd or '\x13' in cmd or '\x03' in cmd or '\x02' in cmd):
-                    self.plugin.serial.write('\x02')
+                    self.plugin.serial.write(b'\x02')
                 #print cmd
-                self.plugin.serial.write(cmd)
-                self.plugin.serial.write('\x03')
+                self.plugin.serial.write(cmd.encode('latin-1'))
+                self.plugin.serial.write(b'\x03')
             return write
 
         for cmd_name, cmd_text, cmd_cmd, cmd_rangespec in cmdList:
@@ -428,10 +427,12 @@ class YamahaSerial(eg.PluginClass):
         line=""
         parmre=re.compile('(.)(.)(.)(..)(..)')
         while self.readerkiller is False:
-            ch=self.serial.read()
+            ch=self.serial.read().decode('latin-1')
             if ch=='\x03':
                 #print('line: '+line)
-                if line[0]=='\x12' and len(line)==43:
+                if not line:
+                    pass
+                elif line[0]=='\x12' and len(line)==43:
                     #print('Power On')
                     self.TriggerEvent('PowerOn')
                 elif line[0]=='\x02' and len(line)==7:
@@ -456,7 +457,7 @@ class YamahaSerial(eg.PluginClass):
         self.serial.setDTR(1)
         self.serial.setRTS(1)
         self.readerkiller = False
-        thread.start_new_thread(self.reader,());
+        _thread.start_new_thread(self.reader,());
         # Do an initial master volume query so we can track it
         #self.serial.write('\x02' + '22001' + '\x03');
 

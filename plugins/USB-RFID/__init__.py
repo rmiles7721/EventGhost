@@ -22,7 +22,7 @@ eg.RegisterPlugin(
     guid = '{017848B7-CC6D-45A8-989A-752A5CB1A8C9}'
 )
 
-import binascii
+
 import sys
 from eg.WinApi.HID import HIDThread
 from eg.WinApi.HID import GetDevicePath
@@ -58,25 +58,27 @@ class USB_RFID(eg.PluginClass):
         self.AddAction(tmpAction)
 
     def RawCallback(self, data):
+        data = bytes(data)
         if eg.debugLevel:
-            print "USB_RFID RawCallBack", binascii.hexlify(data)
+            print("USB_RFID RawCallBack", data.hex())
 
-        if len(data) != 9 or data[0:3] != "\x02\x07\xA0":
+        if len(data) != 9 or data[0:3] != b"\x02\x07\xA0":
             self.PrintError("data must have a length of 9 and start with 02 07 A0")
-        errorId = ord(data[3:4])
+            return
+        errorId = data[3]
         if errorId == 0:
             pass
             #everything is fine
         elif errorId == 1:
             #Firmware version was requested
-            self.version = ord(data[4:5])
+            self.version = data[4]
         elif errorId == 2:
             #Firmware version was requested
-            self.version = ord(data[4:5])
+            self.version = data[4]
         elif errorId == 3:
             self.PrintError("invalid command length")
         elif errorId == 4 or errorId == 5:
-            eventstring = binascii.hexlify(data[4:5]).upper() + "." + binascii.hexlify(data[5:]).upper()
+            eventstring = data[4:5].hex().upper() + "." + data[5:].hex().upper()
             knownCode = False
             for eventHandler in eg.eventTable.get(self.info.eventPrefix + "." + eventstring, []):
                 knownCode = True
@@ -91,9 +93,9 @@ class USB_RFID(eg.PluginClass):
     def PrintVersion(self):
         #create the following python command to show version number
         #eg.plugins.USB-RFID.plugin.PrintVersion()
-        versionMajor = self.version / 16
+        versionMajor = self.version // 16
         versionMinor = self.version % 16
-        print "Firmware version %d.%d" % (versionMajor, versionMinor)
+        print("Firmware version %d.%d" % (versionMajor, versionMinor))
 
     def StopCallback(self):
         self.TriggerEvent("Stopped")
@@ -120,7 +122,7 @@ class USB_RFID(eg.PluginClass):
         self.RequestVersion()
 
     def RequestVersion(self):
-        self.thread.Write('\x01\x01\xf0\x00\x00', 1000)
+        self.thread.Write(b'\x01\x01\xf0\x00\x00', 1000)
 
     def ReconnectDevice(self, event):
         """method to reconnect a disconnect device"""
@@ -161,7 +163,9 @@ class ActionBase(eg.ActionBase):
     description = None
 
     def __call__(self, duration):
-        self.plugin.thread.Write("\x01\x02" + chr(self.funcCode) + chr(duration) + "\x00", 1000)
+        self.plugin.thread.Write(
+            bytes((0x01, 0x02, self.funcCode, duration, 0x00)), 1000
+        )
 
     def GetLabel(self, duration):
         #print str(duration) + "0 ms"

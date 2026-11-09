@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -40,8 +39,8 @@ class Colour:
 
     These might get configurable in the future.
     """
-    windowText = wx.SystemSettings_GetColour(wx.SYS_COLOUR_WINDOWTEXT).Get()
-    windowBackground = wx.SystemSettings_GetColour(wx.SYS_COLOUR_WINDOW).Get()
+    windowText = wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOWTEXT).Get(False)
+    windowBackground = wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOW).Get(False)
     treeItem = windowText
     pluginError = (255, 0, 0)
     errorText = (0, 0, 0)

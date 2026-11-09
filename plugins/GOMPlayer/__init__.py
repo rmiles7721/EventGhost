@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # Plugins/GOMlayer/__init__.py
 #

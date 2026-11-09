@@ -121,7 +121,7 @@ class BtRemote(eg.PluginClass):
 
     def _LowerAck(self):
         gpio = self._regspydll.ReadDword(self._card, self._GPIO_ADDRESS)
-        gpio = gpio & (~self._ACK_BIT)
+        gpio = gpio & ~self._ACK_BIT & 0xFFFFFFFF
         self._regspydll.WriteDword(self._card, self._GPIO_ADDRESS, gpio)
 
     def _SetupOutputEnable(self):
@@ -132,7 +132,7 @@ class BtRemote(eg.PluginClass):
         # Set up our ins and outs.
         oe = self._regspydll.ReadDword(self._card, self._GPIO_OE_ADDRESS)
         # Make the mask bits be inputs so we can actually read the remote.
-        oe = oe & (~(self._KEY_MASK | self._DOWN_BIT))
+        oe = oe & ~(self._KEY_MASK | self._DOWN_BIT) & 0xFFFFFFFF
         # Make the ack bit be an output so we can raise/lower it.
         oe = oe | self._ACK_BIT
         self._regspydll.WriteDword(self._card, self._GPIO_OE_ADDRESS, oe)
@@ -170,18 +170,34 @@ class BtRemote(eg.PluginClass):
         dll_path = os.path.join(_GetModulePath(), 'regspydll.dll')
         try:
             self._regspydll = ctypes.cdll.LoadLibrary(dll_path)
-        except WindowsError:
-            print 'Unable to load regspydll.dll'
+        except OSError:
+            print('Unable to load regspydll.dll')
             self._regspydll = None
 
         if self._regspydll is None:
             return
+        # Declare pointer/handle types so they are not truncated on x64.
+        # NOTE: regspydll.dll shipped with the plugin is 32-bit only; a 64-bit
+        # build is required for this plugin to load in 64-bit EventGhost.
+        dll = self._regspydll
+        dll.GetDriver.restype = ctypes.c_void_p
+        dll.GetDriver.argtypes = []
+        dll.DeleteDriver.argtypes = [ctypes.c_void_p]
+        dll.OpenCard.restype = ctypes.c_void_p
+        dll.OpenCard.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong
+        ]
+        dll.ReadDword.restype = ctypes.c_uint32
+        dll.ReadDword.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+        dll.WriteDword.argtypes = [
+            ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32
+        ]
         self._SetupHardware()
         self._stop = threading.Event()
         self._poller = threading.Thread(target=self._BtPoller)
         self._poll_delay = self._SLOW_POLL
         self._poller.start()
-        print 'bt8x8 Started'
+        print('bt8x8 Started')
 
     def _BtPoller(self):
         """Run in a separate thread to poll the remote for new events.
@@ -205,7 +221,7 @@ class BtRemote(eg.PluginClass):
         last_key, last_down = ReadKey()
         up_suffix = ' u'
         down_suffix = ' d'
-        while not stop.isSet():
+        while not stop.is_set():
             key, down = ReadKey()
 
             # Fill in any logically missing events:

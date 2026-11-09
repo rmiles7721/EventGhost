@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -50,18 +49,18 @@ class BuildVersionFile(builder.Task):
         buildSetup = self.buildSetup
         buildSetup.buildTime = time.time()
         filename = join(buildSetup.tmpDir, "VersionInfo.py")
-        outfile = open(filename, "wt")
+        outfile = open(filename, "w", encoding="utf-8")
         base = buildSetup.appVersion.split("-")[0]
         major, minor, patch, alpha, beta, rc = buildSetup.appVersionInfo
-        outfile.write("string = '{0}'\n".format(buildSetup.appVersion))
-        outfile.write("base = '{0}'\n".format(base))
-        outfile.write("major = {0}\n".format(major))
-        outfile.write("minor = {0}\n".format(minor))
-        outfile.write("patch = {0}\n".format(patch))
-        outfile.write("alpha = {0}\n".format(alpha))
-        outfile.write("beta = {0}\n".format(beta))
-        outfile.write("rc = {0}\n".format(rc))
-        outfile.write("buildTime = {0}\n".format(buildSetup.buildTime))
+        outfile.write(f"string = '{buildSetup.appVersion}'\n")
+        outfile.write(f"base = '{base}'\n")
+        outfile.write(f"major = {major}\n")
+        outfile.write(f"minor = {minor}\n")
+        outfile.write(f"patch = {patch}\n")
+        outfile.write(f"alpha = {alpha}\n")
+        outfile.write(f"beta = {beta}\n")
+        outfile.write(f"rc = {rc}\n")
+        outfile.write(f"buildTime = {buildSetup.buildTime}\n")
         outfile.close()
 
 
@@ -96,7 +95,7 @@ class SynchronizeWebsite(builder.Task):
                          bool(self.buildSetup.args.websiteUrl)
 
     def DoTask(self):
-        from SftpSync import SftpSync
+        from .SftpSync import SftpSync
 
         syncer = SftpSync(self.buildSetup.args.websiteUrl)
         addFiles = [  # (local file, remote file)
@@ -120,7 +119,6 @@ class SynchronizeWebsite(builder.Task):
 from builder.CheckSourceCode import CheckSourceCode  # NOQA
 from builder.BuildStaticImports import BuildStaticImports  # NOQA
 from builder.BuildImports import BuildImports  # NOQA
-from builder.BuildInterpreters import BuildInterpreters  # NOQA
 from builder.BuildLibrary import BuildLibrary  # NOQA
 from builder.BuildDocs import BuildChmDocs, BuildHtmlDocs  # NOQA
 from builder.ReleaseToGitHub import ReleaseToGitHub  # NOQA
@@ -132,7 +130,6 @@ TASKS = [
     CheckSourceCode,
     BuildStaticImports,
     BuildImports,
-    BuildInterpreters,
     BuildLibrary,
     BuildChangelog,
     BuildChmDocs,
@@ -150,7 +147,7 @@ def Main(buildSetup):
     """
     for task in buildSetup.tasks:
         if task.activated:
-            logger.log(22, "--- {0}".format(task.description))
+            logger.log(22, f"--- {task.description}")
             task.DoTask()
             logger.log(22, "")
     logger.log(22, "--- All done!")

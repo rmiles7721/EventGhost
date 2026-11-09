@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -99,7 +98,7 @@ class ControlProviderMixin:
 
     def RadioButton(self, value, label="", *args, **kwargs):
         ctrl = wx.RadioButton(self, -1, label, *args, **kwargs)
-        ctrl.SetValue(value)
+        ctrl.SetValue(bool(value))
         return ctrl
 
     def SerialPortChoice(self, value=0, *args, **kwargs):
@@ -131,7 +130,7 @@ class ControlProviderMixin:
         size=(150, -1),
         style=0,
         validator=wx.DefaultValidator,
-        name=wx.TextCtrlNameStr
+        name="text"
     ):
         """
         Returns a wx.TextCtrl control.

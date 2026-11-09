@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,11 +15,11 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import ConfigParser
+import configparser
 from builder.Utils import IsCIBuild
 
 
-class Config(object):
+class Config:
     def __init__(self, buildSetup, configFilePath):
         self.buildSetup = buildSetup
         self._configFilePath = configFilePath
@@ -30,9 +29,9 @@ class Config(object):
         """
         Load the ini file and set all options.
         """
-        configParser = ConfigParser.ConfigParser()
+        configParser = configparser.ConfigParser(interpolation=None)
         if not IsCIBuild():
-            configParser.read(self._configFilePath)
+            configParser.read(self._configFilePath, encoding="utf-8")
         for task in self.buildSetup.tasks:
             section = task.GetId()
             if not configParser.has_section(section):
@@ -41,8 +40,8 @@ class Config(object):
             for option in options:
                 if option == "enabled":
                     if task.visible:
-                        task.activated = eval(
-                            configParser.get(section, "enabled")
+                        task.activated = configParser.getboolean(
+                            section, "enabled"
                         )
                 else:
                     task.options[option] = configParser.get(section, option)
@@ -67,15 +66,15 @@ class Config(object):
         """
         Save all options to the ini file.
         """
-        config = ConfigParser.ConfigParser()
+        config = configparser.ConfigParser(interpolation=None)
         # make ConfigParser case-sensitive
         config.optionxform = str
-        config.read(self._configFilePath)
+        config.read(self._configFilePath, encoding="utf-8")
         for task in self.buildSetup.tasks:
             section = task.GetId()
             if not config.has_section(section):
                 config.add_section(section)
-            config.set(section, "enabled", task.activated)
+            config.set(section, "enabled", str(bool(task.activated)))
 
         if not config.has_section('GitHub'):
                 config.add_section('GitHub')
@@ -87,6 +86,6 @@ class Config(object):
                 config.add_section('Website')
         config.set('Website', "url", self.buildSetup.args.websiteUrl)
 
-        configFile = open(self._configFilePath, "w")
+        configFile = open(self._configFilePath, "w", encoding="utf-8")
         config.write(configFile)
         configFile.close()

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,7 +17,7 @@
 
 # Local imports
 
-from User import IsLocalAdmin as IsAdmin
+from .User import IsLocalAdmin as IsAdmin
 
 if __name__ == "__main__":
-    print "Current user is administrator:", IsAdmin()
+    print("Current user is administrator:", IsAdmin())

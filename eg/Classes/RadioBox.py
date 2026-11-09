@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -34,7 +33,7 @@ class RadioBox(wx.Panel):
     ):
         self.value = 0
         wx.Panel.__init__(self, parent, id, pos, size, name=name)
-        sizer = self.sizer = wx.GridSizer(len(choices), 1, 6, 6)
+        sizer = self.sizer = wx.GridSizer(rows=0, cols=1, vgap=6, hgap=6)
         style = wx.RB_GROUP
         for i, choice in enumerate(choices):
             radioButton = wx.RadioButton(self, i, choice, style=style)
@@ -57,7 +56,7 @@ class RadioBox(wx.Panel):
 
     def OnSelect(self, event):
         self.value = event.GetId()
-        newEvent = wx.CommandEvent(wx.EVT_RADIOBOX.evtType[0], self.GetId())
+        newEvent = wx.CommandEvent(wx.wxEVT_RADIOBOX, self.GetId())
         newEvent.SetInt(self.value)
         self.ProcessEvent(newEvent)
 

@@ -14,7 +14,6 @@ eg.RegisterPlugin(
 
 import time
 import binascii
-import sys
 import wx.lib.mixins.listctrl as listmix
 from eg.WinApi.HID import HIDThread, GetDevicePath, GetDeviceDescriptions, DeviceDescription, IsDeviceName
 
@@ -38,7 +37,7 @@ class HID(eg.PluginClass):
         self.thread = None
 
     def RawCallback(self, data):
-        self.TriggerEvent(binascii.hexlify(data).upper())
+        self.TriggerEvent(binascii.hexlify(bytes(data)).decode('ascii').upper())
 
     def ButtonCallback(self, data):
         if len(data):
@@ -60,7 +59,7 @@ class HID(eg.PluginClass):
             self.TriggerEvent("Button.None")
 
     def ValueCallback(self, data):
-        for key, value in data.items():
+        for key, value in list(data.items()):
             if key in self.oldValues and value == self.oldValues[key]:
                 continue
             self.oldValues[key] = value
@@ -224,9 +223,9 @@ class HID(eg.PluginClass):
         devices = {}
         idx = 0
         for item in deviceList:
-            idx = hidList.InsertStringItem(sys.maxint, item.productString)
-            hidList.SetStringItem(idx, 1, item.vendorString)
-            hidList.SetStringItem(idx, 2, Text.yes)
+            idx = hidList.InsertItem(hidList.GetItemCount(), item.productString)
+            hidList.SetItem(idx, 1, item.vendorString)
+            hidList.SetItem(idx, 2, Text.yes)
             if item.devicePath == path:
                 hidList.Select(idx)
             devices[idx] = item
@@ -240,9 +239,9 @@ class HID(eg.PluginClass):
                 productID,
                 productString,
                 versionNumber)
-            idx = hidList.InsertStringItem(sys.maxint, item.productString)
-            hidList.SetStringItem(idx, 1, item.vendorString)
-            hidList.SetStringItem(idx, 2, Text.no)
+            idx = hidList.InsertItem(hidList.GetItemCount(), item.productString)
+            hidList.SetItem(idx, 1, item.vendorString)
+            hidList.SetItem(idx, 2, Text.no)
             hidList.Select(idx)
             devices[idx] = item
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -27,9 +26,9 @@ from eg.WinApi.Dynamic import (
 
 FLAGS = WS_CHILD | WS_VISIBLE | SBS_SIZEGRIP | SBS_SIZEBOXTOPLEFTALIGN
 
-class SizeGrip(wx.PyWindow):
+class SizeGrip(wx.Window):
     def __init__(self, parent):
-        wx.PyWindow.__init__(self, parent)
+        wx.Window.__init__(self, parent)
         size = GetSystemMetrics(SM_CYHSCROLL), GetSystemMetrics(SM_CXVSCROLL)
         self.SetMinSize(size)
         self.SetMaxSize(size)

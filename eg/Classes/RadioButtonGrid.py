@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -33,7 +32,7 @@ class RadioButtonGrid(wx.Panel):
     ):
         wx.Panel.__init__(self, parent, id, pos, size)
         biggestWidth = 0
-        sizer = wx.FlexGridSizer(len(rows) + 2, len(columns) + 1)
+        sizer = wx.FlexGridSizer(rows=0, cols=len(columns) + 1, vgap=0, hgap=0)
         sizer.Add((0, 0))
         for column in columns:
             staticText = wx.StaticText(self, -1, column)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -43,25 +42,26 @@ class Text:
 
 
 import wx
-import wx.gizmos
-import types
+import wx.lib.gizmos as gizmos
+
+
+def _ok(item):
+    # wx.lib.gizmos.TreeListCtrl returns None instead of an invalid item
+    return item is not None and item.IsOk()
 
 
 class MenuItemData:
     pass
 
-class MenuTreeListCtrl(wx.gizmos.TreeListCtrl):
+class MenuTreeListCtrl(gizmos.TreeListCtrl):
 
     def __init__(self, parent, text, menuData, selectedItem=None):
         self.highestMenuId = 0
-        wx.gizmos.TreeListCtrl.__init__(
+        gizmos.TreeListCtrl.__init__(
             self,
             parent,
-            style = wx.TR_FULL_ROW_HIGHLIGHT
-                |wx.TR_DEFAULT_STYLE
-                |wx.VSCROLL
-                |wx.ALWAYS_SHOW_SB
-                |wx.CLIP_CHILDREN
+            style=wx.VSCROLL | wx.ALWAYS_SHOW_SB | wx.CLIP_CHILDREN,
+            agwStyle=gizmos.TR_FULL_ROW_HIGHLIGHT | gizmos.TR_DEFAULT_STYLE,
         )
         self.SetMinSize((10, 150))
         self.AddColumn(text.labelHeader)
@@ -74,12 +74,12 @@ class MenuTreeListCtrl(wx.gizmos.TreeListCtrl):
             eventName = data[2]
             item = self.AppendItem(root, name)
             self.SetItemText(item, eventName, 1)
-            self.SetPyData(item, data)
+            self.SetItemData(item, data)
             if menuId == selectedItem:
                 self.SelectItem(item)
 
         self.SetColumnWidth(0, 200)
-        self.ExpandAll(root)
+        self.ExpandAll()
 
         self.__inSizing = False
         self.GetMainWindow().Bind(wx.EVT_SIZE, self.OnSize)
@@ -108,20 +108,20 @@ class MenuTreeListCtrl(wx.gizmos.TreeListCtrl):
 
     def GetPrevious(self, item):
         previous = self.GetPrevSibling(item)
-        if previous.IsOk():
+        if _ok(previous):
             return previous
         previous = self.GetItemParent(item)
         if not self.HasChildren(previous):
             return previous
-        return self.GetLastChild(previous)[0]
+        return self.GetLastChild(previous)
 
 
     def GetNext(self, item):
         if self.HasChildren(item):
-            return self.GetFirstChild()
+            return self.GetFirstChild(item)[0]
         while 1:
             next = self.GetNextSibling(item)
-            if next.IsOk():
+            if _ok(next):
                 return next
             item = self.GetItemParent(item)
             if item == self.GetRootItem():
@@ -130,21 +130,23 @@ class MenuTreeListCtrl(wx.gizmos.TreeListCtrl):
 
     def CopyItem(self, item, parent, prev=None):
         text = self.GetItemText(item)
-        img = self.GetItemImage(item, wx.TreeItemIcon_Normal)
-        selImg = self.GetItemImage(item, wx.TreeItemIcon_Selected)
-        data = self.GetPyData(item)
+        img = self.GetItemImage(item, which=wx.TreeItemIcon_Normal)
+        selImg = self.GetItemImage(item, which=wx.TreeItemIcon_Selected)
+        data = self.GetItemData(item)
         if prev is None:
-            id = self.InsertItemBefore(parent, 0, text, img, selImg)
+            id = self.InsertItem(parent, 0, text, image=img, selImage=selImg)
         else:
-            id = self.InsertItem(parent, prev, text, img, selImg)
-        self.SetPyData(id, data)
+            id = self.InsertItem(
+                parent, prev, text, image=img, selImage=selImg
+            )
+        self.SetItemData(id, data)
         self.SetItemText(id, self.GetItemText(item, 1), 1)
         return id
 
 
     def GetSelectedId(self):
         selectedId = self.GetSelection()
-        data = self.GetPyData(selectedId)
+        data = self.GetItemData(selectedId)
         if data is not None:
             return data[3]
 
@@ -176,6 +178,7 @@ class SysTrayMenu(eg.PluginBase):
 
     def __start__(self, dummy=None):
         self.wxIdToData = {}
+        self.wxIdRefs = []
         self.menuIdToWxItem = {}
         self.menuIdToData = {}
         if len(self.menuData) == 0:
@@ -185,9 +188,11 @@ class SysTrayMenu(eg.PluginBase):
         for data in reversed(self.menuData):
             name, kind, eventName, menuId = data
             if kind == "item":
-                wxId = wx.NewId()
+                wxIdRef = wx.NewIdRef()
+                self.wxIdRefs.append(wxIdRef)
+                wxId = wxIdRef.GetId()
                 wxItem = menu.Prepend(wxId, name)
-                wx.EVT_MENU(menu, wxId, self.OnMenuItem)
+                menu.Bind(wx.EVT_MENU, self.OnMenuItem, id=wxId)
                 self.wxIdToData[wxId] = data
             elif kind == "separator":
                 wxItem = menu.PrependSeparator()
@@ -196,10 +201,13 @@ class SysTrayMenu(eg.PluginBase):
 
 
     def __stop__(self):
-        for item in self.menuIdToWxItem.values():
-            eg.taskBarIcon.menu.RemoveItem(item)
+        for item in list(self.menuIdToWxItem.values()):
+            eg.taskBarIcon.menu.Remove(item)
+        for wxId in self.wxIdToData:
+            eg.taskBarIcon.menu.Unbind(wx.EVT_MENU, id=wxId)
         self.menuIdToWxItem.clear()
         self.wxIdToData.clear()
+        self.wxIdRefs = []
 
 
     @eg.LogIt
@@ -223,7 +231,7 @@ class SysTrayMenu(eg.PluginBase):
             if item == root:
                 enableMoveFlag = False
                 enableEditFlag = False
-            elif tree.GetPyData(item)[1] == "separator":
+            elif tree.GetItemData(item)[1] == "separator":
                 enableMoveFlag = True
                 enableEditFlag = False
                 itemType = 2
@@ -247,9 +255,9 @@ class SysTrayMenu(eg.PluginBase):
         def OnDelete(dummyEvent):
             item = tree.GetSelection()
             next = tree.GetNextSibling(item)
-            if not next.IsOk():
+            if not _ok(next):
                 next = tree.GetPrevSibling(item)
-                if not next.IsOk():
+                if not _ok(next):
                     next = tree.GetItemParent(item)
             tree.SelectItem(next)
             tree.Delete(item)
@@ -263,9 +271,9 @@ class SysTrayMenu(eg.PluginBase):
         def OnUp(dummyEvent):
             item = tree.GetSelection()
             previous = tree.GetPrevSibling(item)
-            if previous.IsOk():
+            if _ok(previous):
                 id = tree.GetPrevSibling(previous)
-                if not id.IsOk():
+                if not _ok(id):
                     id = None
                 newId = tree.CopyItem(item, tree.GetItemParent(previous), id)
                 tree.SelectItem(newId)
@@ -294,7 +302,7 @@ class SysTrayMenu(eg.PluginBase):
             numStr = str(tree.GetCount() + 1)
             item = tree.AppendItem(root, text.unnamedLabel % numStr)
             data = ("", "item", "", tree.GetNewMenuId())
-            tree.SetPyData(item, data)
+            tree.SetItemData(item, data)
             tree.SetItemText(item, text.unnamedEvent % numStr, 1)
             tree.Expand(tree.GetItemParent(item))
             tree.SelectItem(item)
@@ -306,7 +314,7 @@ class SysTrayMenu(eg.PluginBase):
         addSeparatorButton = wx.Button(panel, -1, text.addSeparatorButton)
         def OnAddSeparator(dummyEvent):
             item = tree.AppendItem(root, "---------")
-            tree.SetPyData(item, ("", "separator", "", tree.GetNewMenuId()))
+            tree.SetItemData(item, ("", "separator", "", tree.GetNewMenuId()))
             tree.Expand(tree.GetItemParent(item))
             tree.SelectItem(item)
             tree.EnsureVisible(item)
@@ -340,7 +348,7 @@ class SysTrayMenu(eg.PluginBase):
         addSizer.Add((5, 5))
         addSizer.Add(addSeparatorButton, 0, wx.EXPAND)
 
-        editSizer = wx.FlexGridSizer(2, 2, 5, 5)
+        editSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         editSizer.AddGrowableCol(1)
         editSizer.AddMany((
             (panel.StaticText(text.editLabel), 0, wx.ALIGN_CENTER_VERTICAL),
@@ -371,7 +379,7 @@ class SysTrayMenu(eg.PluginBase):
         panel.sizer.Add(mainSizer, 1, wx.EXPAND)
 
         nextId = tree.GetFirstChild(root)[0]
-        if nextId.IsOk():
+        if _ok(nextId):
             tree.SelectItem(nextId)
         else:
             tree.SelectItem(root)
@@ -380,8 +388,8 @@ class SysTrayMenu(eg.PluginBase):
             resultList = []
             def Traverse(item):
                 child, cookie = tree.GetFirstChild(item)
-                while child.IsOk():
-                    name, kind, eventString, menuId = tree.GetPyData(child)
+                while _ok(child):
+                    name, kind, eventString, menuId = tree.GetItemData(child)
                     name = tree.GetItemText(child, 0)
                     eventString = tree.GetItemText(child, 1)
                     resultList.append((name, kind, eventString, menuId))

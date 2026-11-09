@@ -222,8 +222,11 @@ class Lirc_Reader(asyncore.dispatcher):
 
     ### Sends data from the buffer when called
     def handle_write(self):
-        sent = self.send(self.sbuffer)
-        self.sbuffer = self.sbuffer[sent:]
+        # sbuffer is text; the LIRC protocol is plain ASCII. latin-1 makes
+        # the str <-> bytes round trip lossless for partial sends.
+        data = self.sbuffer.encode("latin-1", "replace")
+        sent = self.send(data)
+        self.sbuffer = data[sent:].decode("latin-1")
 
     ### This will be run if the tcp connection is disconnected
     ### or if we want to close it ourselves.
@@ -251,7 +254,7 @@ class Lirc_Reader(asyncore.dispatcher):
     ###
     def handle_read(self):
         # Append data from the socket onto a buffer
-        self.buffer += self.recv(4096)
+        self.buffer += self.recv(4096).decode("latin-1")
         # Attempt to detect delimeter used..
         if self.delimeter == '':
             if self.buffer.count('\r\n'):
@@ -755,14 +758,14 @@ __ http://www.lirc.org/html/technical.html#applications
             actionCtrl.SetSelection(0)
             actionText = wx.StaticText(panel, -1, text.actaction)
 
-            repeatCtrl = eg.SpinIntCtrl(panel, -1, actionParam, max=600)
+            repeatCtrl = eg.SpinIntCtrl(panel, -1, int(actionParam), max=600)
             repeatText = wx.StaticText(panel, -1, text.actrepeat)
 
             stringText = wx.StaticText(panel, -1, text.actstring)
             textCtrl = wx.TextCtrl(panel, -1, actionStr)
             actionhelpText = wx.StaticText(panel, -1, text.acthelp)
 
-            SelectionSizer = wx.FlexGridSizer(rows=2)
+            SelectionSizer = wx.FlexGridSizer(rows=0, cols=4, vgap=0, hgap=0)
             SelectionSizer.Add(cmdText, 0, wx.LEFT, 5)
             SelectionSizer.Add(remoteText, 0, wx.LEFT, 5)
             SelectionSizer.Add(actionText, 0, wx.LEFT, 5)

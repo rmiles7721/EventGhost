@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/MceRemote/__init__.py
 #
@@ -53,7 +52,9 @@ eg.RegisterPlugin(
 
 import wx
 import os
-import _winreg as reg
+import tempfile
+import winreg as reg
+from ctypes.wintypes import BOOL, DWORD, HANDLE, HWND
 from threading import Timer
 from msvcrt import get_osfhandle
 
@@ -207,6 +208,12 @@ class MceMessageReceiver(eg.ThreadWorker):
         self.hinst = wc.hInstance
 
         self.dll = WinDLL(os.path.join(PLUGIN_DIR, "MceIr.dll"))
+        self.dll.MceIrRegisterEvents.argtypes = [HWND]
+        self.dll.MceIrRegisterEvents.restype = BOOL
+        self.dll.MceIrRecordToFile.argtypes = [HANDLE, DWORD]
+        self.dll.MceIrRecordToFile.restype = BOOL
+        self.dll.MceIrPlaybackFromFile.argtypes = [HANDLE]
+        self.dll.MceIrPlaybackFromFile.restype = BOOL
         if not self.dll.MceIrRegisterEvents(self.hwnd):
             raise self.plugin.Exceptions.DeviceNotFound
         self.dll.MceIrSetRepeatTimes(1,1)
@@ -301,7 +308,7 @@ class MceRemote(eg.PluginBase):
         """
         try:
             self.SetHidState(disableHid)
-        except WindowsError:
+        except OSError:
             dialog = wx.MessageDialog(
                 None,
                 self.text.hidErrorMessage,
@@ -327,7 +334,7 @@ class MceRemote(eg.PluginBase):
         key = reg.OpenKey(
             reg.HKEY_LOCAL_MACHINE, HID_SUB_KEY, 0, reg.KEY_ALL_ACCESS
         )
-        for i in xrange(4):
+        for i in range(4):
             valueName = 'CodeSetNum%i' % i
             if disableHid:
                 reg.DeleteValue(key, valueName)
@@ -344,16 +351,16 @@ class MceRemote(eg.PluginBase):
             key = reg.OpenKey(
                 reg.HKEY_LOCAL_MACHINE, HID_SUB_KEY, 0, reg.KEY_READ
             )
-        except WindowsError:
+        except OSError:
             raise self.Exceptions.DeviceNotFound
 
         needsChange = False
-        for i in xrange(4):
+        for i in range(4):
             valueName = 'CodeSetNum%i' % i
             try:
                 dummyValue, dummyValueType = reg.QueryValueEx(key, valueName)
                 disabled = False
-            except WindowsError:
+            except OSError:
                 disabled = True
             if disableHid != disabled:
                 needsChange = True
@@ -384,12 +391,14 @@ class TransmitIr(eg.ActionBase):
     name = "Transmit IR"
 
     def __call__(self, code=""):
-        tmpFile = os.tmpfile()
-        tmpFile.write(code)
-        tmpFile.seek(0)
-        self.plugin.msgThread.dll.MceIrPlaybackFromFile(
-            get_osfhandle(tmpFile.fileno())
-        )
+        # code is stored as a latin-1 str (one char per raw byte)
+        with tempfile.TemporaryFile() as tmpFile:
+            tmpFile.write(code.encode("latin-1"))
+            tmpFile.flush()
+            tmpFile.seek(0)
+            self.plugin.msgThread.dll.MceIrPlaybackFromFile(
+                get_osfhandle(tmpFile.fileno())
+            )
 
 
     def Configure(self, code=""):
@@ -403,15 +412,14 @@ class TransmitIr(eg.ActionBase):
         editCtrl.SetMinSize((-1, 100))
 
         def Learn(dummyEvent):
-            tmpFile = os.tmpfile()
-            self.plugin.msgThread.dll.MceIrRecordToFile(
-                get_osfhandle(tmpFile.fileno()),
-                10000
-            )
-            tmpFile.seek(0)
-            code = tmpFile.read()
-            tmpFile.close()
-            editCtrl.SetValue(' '.join([("%02X" % ord(c)) for c in code]))
+            with tempfile.TemporaryFile() as tmpFile:
+                self.plugin.msgThread.dll.MceIrRecordToFile(
+                    get_osfhandle(tmpFile.fileno()),
+                    10000
+                )
+                tmpFile.seek(0)
+                code = tmpFile.read()
+            editCtrl.SetValue(code.hex(" ").upper())
         learnButton = wx.Button(panel, -1, "Learn IR Code")
         learnButton.Bind(wx.EVT_BUTTON, Learn)
 
@@ -419,6 +427,8 @@ class TransmitIr(eg.ActionBase):
         panel.sizer.Add((5, 5))
         panel.sizer.Add(learnButton, 0, wx.ALIGN_RIGHT)
         while panel.Affirmed():
-            code = editCtrl.GetValue().replace(" ", "").decode("hex_codec")
+            code = bytes.fromhex(
+                editCtrl.GetValue().replace(" ", "")
+            ).decode("latin-1")
             panel.SetResult(code)
 

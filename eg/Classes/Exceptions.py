@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -39,8 +38,8 @@ class ProgramError(eg.Exception):
     def __init__(self, *args):
         self.args = args
 
-    def __unicode__(self):
-        res = [self.text] + [unicode(arg) for arg in self.args]
+    def __str__(self):
+        res = [self.text] + [str(arg) for arg in self.args]
         return "\n".join(res)
 
 

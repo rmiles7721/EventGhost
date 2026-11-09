@@ -5,11 +5,20 @@
 /_build/data/docs/pluginlist.rst
 /_build/data/docs/eg/*
 !/_build/data/docs/eg/index.rst
-/_build/data/Python??/[Ii]mports.py
+/_build/data/Python*/[Ii]mports.py
 /_build/output/
 /eg/StaticImports.py
-/lib??/*
-!/lib??/site-packages/
+# PyInstaller puts the frozen runtime into lib315/ (next to the tracked
+# lib315/site-packages/ with the native extensions of EventGhost)
+/lib[0-9]*/*
+!/lib[0-9]*/site-packages/
+
+# Build directories of the native extensions (_build/extensions)
+/_build/extensions/**/build/
+/_build/extensions/**/*.obj
+/_build/extensions/**/*.exp
+/_build/extensions/**/*.lib
+/_build/extensions/**/*.pdb
 
 # IDE storage
 /.*/

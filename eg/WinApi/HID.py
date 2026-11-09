@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -23,10 +22,13 @@ import threading
 import win32con
 import win32event
 import win32file
-import _winreg
-from ctypes import c_byte, c_char, c_int, c_long, c_ulong, c_ushort, c_wchar, Structure, Union
-from ctypes import byref, sizeof, pointer, POINTER
-from ctypes.wintypes import BOOLEAN, ULONG
+import winreg
+from ctypes import (
+    c_byte, c_char, c_char_p, c_int, c_long, c_ulong, c_ushort, c_void_p,
+    c_wchar, Structure, Union,
+)
+from ctypes import byref, sizeof, POINTER
+from ctypes.wintypes import BOOL, BOOLEAN, DWORD, HANDLE, HWND, LPCWSTR, ULONG
 
 # Local imports
 import eg
@@ -44,6 +46,16 @@ class Text:
     errorReportLength = "Report length must not be zero for device "
     errorMultipleDevices = "Multiple devices found. Don't know which to use."
     vendorID = "Vendor ID "
+
+def _ToBytes(data):
+    """
+    HID reports are binary. Accept str for backwards compatibility with
+    plugins that built reports as Python 2 byte strings.
+    """
+    if isinstance(data, str):
+        return data.encode("latin-1")
+    return bytes(data)
+
 
 class HIDThread(threading.Thread):
     def __init__(self, deviceName, devicePath, threadName = None):
@@ -83,20 +95,24 @@ class HIDThread(threading.Thread):
                 win32con.FILE_ATTRIBUTE_NORMAL | win32con.FILE_FLAG_OVERLAPPED,
                 0
             )
-        except pywintypes.error as (errno, function, strerror):
+        except pywintypes.error as exc:
+            errno, function, strerror = exc.args
             self.lockObject.release()
             eg.PrintError(self.text.errorOpen + self.deviceName + " (" + strerror + ")")
             return
 
-        hidDLL = ctypes.windll.hid
-        #setupapiDLL = ctypes.windll.setupapi
+        hidDLL = _hid
 
-        #get preparsed data
-        preparsedData = c_ulong()
-        hidDLL.HidD_GetPreparsedData(
+        #get preparsed data (PHIDP_PREPARSED_DATA is an opaque pointer)
+        preparsedData = c_void_p()
+        if not hidDLL.HidD_GetPreparsedData(
             int(handle),
             ctypes.byref(preparsedData)
-        )
+        ) or not preparsedData:
+            win32file.CloseHandle(handle)
+            self.lockObject.release()
+            eg.PrintError(self.text.errorOpen + self.deviceName)
+            return
 
         #getCaps
         hidpCaps = HIDP_CAPS()
@@ -106,6 +122,15 @@ class HIDThread(threading.Thread):
         if n == 0:
             self.abort = True
             eg.PrintError(self.text.errorReportLength + self.deviceName)
+            hidDLL.HidD_FreePreparsedData(preparsedData)
+            win32file.CloseHandle(handle)
+            self.lockObject.release()
+            if self.StopCallback:
+                try:
+                    self.StopCallback()
+                except Exception:
+                    eg.PrintTraceback()
+            return
 
         rt = c_int(0)   #report type input
         rl = c_ulong(n)  #report length
@@ -168,14 +193,16 @@ class HIDThread(threading.Thread):
         data = DataArrayType()
 
         #initializing finished
+        lockReleased = False
         try:
             self.handle = handle
             self.initialized = True
             rc, newBuf = win32file.ReadFile(handle, n, self._overlappedRead)
             if eg.debugLevel:
-                print self.getName() + "init done. Entering loop"
+                print(self.name + "init done. Entering loop")
 
             self.lockObject.release()
+            lockReleased = True
 
             while not self.abort:
                 if rc == 997:  #error_io_pending
@@ -184,11 +211,14 @@ class HIDThread(threading.Thread):
                         win32event.INFINITE
                     )
 
-                buf = newBuf
+                # ReadFile returns a buffer object that is filled
+                # asynchronously; take a bytes snapshot now that it is done.
+                buf = bytes(newBuf)
                 try:
                     win32event.ResetEvent(self._overlappedRead.hEvent)
                     rc, newBuf = win32file.ReadFile(handle, n, self._overlappedRead)
-                except pywintypes.error as (errno, function, strerror):
+                except pywintypes.error as exc:
+                    errno, function, strerror = exc.args
                     #device got disconnected so set status to waiting
                     self.abort = True
                     if errno == 1167:
@@ -213,7 +243,7 @@ class HIDThread(threading.Thread):
                             ctypes.byref(data),
                             ctypes.byref(dataL),
                             preparsedData,
-                            ctypes.c_char_p(str(buf)),
+                            buf,
                             rl
                         )
                         #parse data to trigger events
@@ -244,13 +274,18 @@ class HIDThread(threading.Thread):
                                 eg.PrintTraceback()
         except:
             self.abort = True
+            if not lockReleased:
+                # don't leave WaitForInit() blocked forever
+                self.initialized = False
+                self.lockObject.release()
             eg.PrintError(self.text.errorRead + self.deviceName)
 
         finally:
             win32file.CloseHandle(handle)
 
             #free references
-            hidDLL.HidD_FreePreparsedData(ctypes.byref(preparsedData))
+            if preparsedData:
+                hidDLL.HidD_FreePreparsedData(preparsedData)
 
             #HID thread finished
             if self.StopCallback:
@@ -267,8 +302,13 @@ class HIDThread(threading.Thread):
     @eg.LogIt
     def SetFeature(self, buffer):
         if self.handle:
+            buffer = _ToBytes(buffer)
             bufferLength = ULONG(len(buffer))
-            result = ctypes.windll.hid.HidD_SetFeature(int(self.handle), ctypes.create_string_buffer(buffer), bufferLength)
+            result = _hid.HidD_SetFeature(
+                int(self.handle),
+                ctypes.create_string_buffer(buffer, len(buffer)),
+                bufferLength
+            )
             if not result:
                 raise Exception("could not set feature")
 
@@ -287,21 +327,25 @@ class HIDThread(threading.Thread):
             self.lockObject.acquire()
             if not self.initialized:
                 if eg.debugLevel:
-                    print "waiting for init of HID-Thread " + self.getName()
+                    print("waiting for init of HID-Thread " + self.name)
         finally:
             self.lockObject.release()
             if eg.debugLevel:
-                print "finished waiting for init of HID-Thread " + self.getName()
+                print("finished waiting for init of HID-Thread " + self.name)
 
     @eg.LogIt
     def Write(self, data, timeout):
         if self.handle:
+            data = _ToBytes(data)
             try:
                 self.lockObject.acquire()
                 if eg.debugLevel:
-                    print "writing " + str(len(data)) + " bytes to " + self.getName()
+                    print("writing " + str(len(data)) + " bytes to " + self.name)
                 if not self._overlappedWrite:
                     self._overlappedWrite = win32file.OVERLAPPED()
+                    self._overlappedWrite.hEvent = win32event.CreateEvent(
+                        None, 1, 0, None
+                    )
                 err, n = win32file.WriteFile(self.handle, data, self._overlappedWrite)
                 if err:  #will be ERROR_IO_PENDING:
                     # Wait for the write to complete.
@@ -339,27 +383,25 @@ def GetDeviceDescriptions():
     deviceList = []
 
     #dll references
-    setupapiDLL = ctypes.windll.setupapi
-    hidDLL = ctypes.windll.hid
+    setupapiDLL = _setupapi
+    hidDLL = _hid
 
     #prepare Interfacedata
     interfaceInfo = SP_DEVICE_INTERFACE_DATA()
     interfaceInfo.cbSize = sizeof(interfaceInfo)
 
     #prepare InterfaceDetailData Structure
-    interfaceDetailData = SP_DEVICE_INTERFACE_DETAIL_DATA_A()
-    interfaceDetailData.cbSize = 5
+    interfaceDetailData = SP_DEVICE_INTERFACE_DETAIL_DATA_W()
+    # cbSize is the size of the fixed part: 6 on x86 (packed), 8 on x64
+    interfaceDetailData.cbSize = 8 if sizeof(c_void_p) == 8 else 6
 
-    #prepare HIDD_ATTRIBUTES
-    hiddAttributes = HIDD_ATTRIBUTES()
-    hiddAttributes.cbSize = sizeof(hiddAttributes)
 
     #get guid for HID device class
     g = GUID()
     hidDLL.HidD_GetHidGuid(byref(g))
 
     #get handle to the device information set
-    hinfo = setupapiDLL.SetupDiGetClassDevsA(
+    hinfo = setupapiDLL.SetupDiGetClassDevsW(
         byref(g),
         None,
         None,
@@ -378,8 +420,8 @@ def GetDeviceDescriptions():
         i += 1
 
         #get the required size
-        requiredSize = c_ulong()
-        setupapiDLL.SetupDiGetDeviceInterfaceDetailA(
+        requiredSize = DWORD()
+        setupapiDLL.SetupDiGetDeviceInterfaceDetailW(
             hinfo,
             byref(interfaceInfo),
             None,
@@ -387,17 +429,17 @@ def GetDeviceDescriptions():
             byref(requiredSize),
             None
         )
-        if requiredSize.value > 250:
+        if requiredSize.value > sizeof(interfaceDetailData):
             eg.PrintError(Text.errorRetrieval)
             continue  #prevent a buffer overflow
 
         #get the actual info
-        setupapiDLL.SetupDiGetDeviceInterfaceDetailA(
+        setupapiDLL.SetupDiGetDeviceInterfaceDetailW(
             hinfo,
             byref(interfaceInfo),
             byref(interfaceDetailData),
             requiredSize,
-            pointer(requiredSize),
+            byref(requiredSize),
             None
         )
         devicePath = interfaceDetailData.DevicePath
@@ -421,6 +463,8 @@ def GetDeviceDescriptions():
             continue
 
         #getting additional info
+        hiddAttributes = HIDD_ATTRIBUTES()
+        hiddAttributes.cbSize = sizeof(hiddAttributes)
         hidDLL.HidD_GetAttributes(int(hidHandle), byref(hiddAttributes))
 
         #prepare string buffer for device info strings
@@ -442,12 +486,15 @@ def GetDeviceDescriptions():
         if not result or len(infoStr.value) == 0:
             #getting product name via registry
             devicePathSplit = devicePath[4:].split("#")
-            regHandle = _winreg.OpenKey(
-                _winreg.HKEY_LOCAL_MACHINE,
+            regHandle = winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
                 "SYSTEM\\CurrentControlSet\\Enum\\" + devicePathSplit[0] +
                 "\\" + devicePathSplit[1] + "\\" + devicePathSplit[2])
-            productString, regType = _winreg.QueryValueEx(regHandle, "DeviceDesc")
-            _winreg.CloseKey(regHandle)
+            productString, regType = winreg.QueryValueEx(regHandle, "DeviceDesc")
+            # strip an indirect string prefix like "@input.inf,%desc%;"
+            if productString.startswith("@") and ";" in productString:
+                productString = productString.split(";", 1)[1]
+            winreg.CloseKey(regHandle)
         else:
             productString = infoStr.value
 
@@ -462,7 +509,6 @@ def GetDeviceDescriptions():
             hiddAttributes.ProductID,
             productString,
             hiddAttributes.VersionNumber)
-        vendorString
 
         #add device to internal list
         deviceList.append(device)
@@ -552,10 +598,10 @@ class SP_DEVICE_INTERFACE_DATA(Structure):
     ]
 
 
-class SP_DEVICE_INTERFACE_DETAIL_DATA_A(Structure):
+class SP_DEVICE_INTERFACE_DETAIL_DATA_W(Structure):
     _fields_ = [
         ("cbSize", c_ulong),
-        ("DevicePath", c_char * 255)
+        ("DevicePath", c_wchar * 512)
     ]
 
 
@@ -687,3 +733,50 @@ DIGCF_PRESENT         = 0x00000002
 DIGCF_ALLCLASSES      = 0x00000004
 DIGCF_PROFILE         = 0x00000008
 DIGCF_DEVICEINTERFACE = 0x00000010
+
+
+# Private ctypes prototypes (64-bit safe: handles/pointers are c_void_p).
+# Separate WinDLL instances are used so that the global ctypes.windll
+# function objects used elsewhere are not modified.
+_hid = ctypes.WinDLL("hid")
+_setupapi = ctypes.WinDLL("setupapi")
+
+def _proto(dll, name, restype, argtypes):
+    func = getattr(dll, name)
+    func.restype = restype
+    func.argtypes = argtypes
+    return func
+
+PHIDP_PREPARSED_DATA = c_void_p
+HDEVINFO = c_void_p
+
+_proto(_hid, "HidD_GetHidGuid", None, [POINTER(GUID)])
+_proto(_hid, "HidD_GetPreparsedData", BOOLEAN,
+       [HANDLE, POINTER(PHIDP_PREPARSED_DATA)])
+_proto(_hid, "HidD_FreePreparsedData", BOOLEAN, [PHIDP_PREPARSED_DATA])
+_proto(_hid, "HidD_GetAttributes", BOOLEAN,
+       [HANDLE, POINTER(HIDD_ATTRIBUTES)])
+_proto(_hid, "HidD_GetManufacturerString", BOOLEAN,
+       [HANDLE, c_void_p, ULONG])
+_proto(_hid, "HidD_GetProductString", BOOLEAN, [HANDLE, c_void_p, ULONG])
+_proto(_hid, "HidD_SetFeature", BOOLEAN, [HANDLE, c_void_p, ULONG])
+_proto(_hid, "HidP_GetCaps", c_long,
+       [PHIDP_PREPARSED_DATA, POINTER(HIDP_CAPS)])
+_proto(_hid, "HidP_MaxDataListLength", ULONG, [c_int, PHIDP_PREPARSED_DATA])
+_proto(_hid, "HidP_GetButtonCaps", c_long,
+       [c_int, c_void_p, POINTER(c_ushort), PHIDP_PREPARSED_DATA])
+_proto(_hid, "HidP_GetValueCaps", c_long,
+       [c_int, c_void_p, POINTER(c_ushort), PHIDP_PREPARSED_DATA])
+_proto(_hid, "HidP_GetData", c_long,
+       [c_int, c_void_p, POINTER(ULONG), PHIDP_PREPARSED_DATA, c_char_p,
+        ULONG])
+
+_proto(_setupapi, "SetupDiGetClassDevsW", HDEVINFO,
+       [POINTER(GUID), LPCWSTR, HWND, DWORD])
+_proto(_setupapi, "SetupDiEnumDeviceInterfaces", BOOL,
+       [HDEVINFO, c_void_p, POINTER(GUID), DWORD,
+        POINTER(SP_DEVICE_INTERFACE_DATA)])
+_proto(_setupapi, "SetupDiGetDeviceInterfaceDetailW", BOOL,
+       [HDEVINFO, POINTER(SP_DEVICE_INTERFACE_DATA), c_void_p, DWORD,
+        POINTER(DWORD), c_void_p])
+_proto(_setupapi, "SetupDiDestroyDeviceInfoList", BOOL, [HDEVINFO])

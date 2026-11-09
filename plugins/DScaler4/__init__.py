@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # Plugins/DScaler/__init__.py
 # DScaler Plugin for EventGhost.
@@ -176,8 +175,8 @@ def SendCommand(mesg, wParam, lParam=0):
         _, result = SendMessageTimeout(hDScaler, mesg, wParam, lParam,
                                        SMTO_BLOCK|SMTO_ABORTIFHUNG, 2000)
         return result
-    except:
-        raise self.Exception.ProgramNotRunning
+    except Exception:
+        raise eg.Exceptions.ProgramNotRunning from None
 
 
 

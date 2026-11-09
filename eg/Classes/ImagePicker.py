@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,7 +17,7 @@
 
 import wx
 from base64 import b64decode, b64encode
-from cStringIO import StringIO
+from io import BytesIO
 
 class ImagePicker(wx.Window):
     def __init__(self, parent, label, title="", mesg="", imageString=None):
@@ -33,7 +32,7 @@ class ImagePicker(wx.Window):
         self.SetValue(imageString)
         sizer = wx.BoxSizer(wx.HORIZONTAL)
         sizer.Add(self.button, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 5)
-        sizer.Add(self.imageBox, 1, wx.EXPAND | wx.ALIGN_CENTER_VERTICAL)
+        sizer.Add(self.imageBox, 1, wx.EXPAND)
         self.SetSizer(sizer)
         self.Bind(wx.EVT_BUTTON, self.OnButton)
         self.Bind(wx.EVT_SIZE, self.OnSize)
@@ -55,10 +54,10 @@ class ImagePicker(wx.Window):
         )
         if dialog.ShowModal() == wx.ID_OK:
             filePath = dialog.GetPath()
-            infile = open(filePath, "rb")
-            stream = infile.read()
-            infile.close()
-            self.SetValue(b64encode(stream))
+            with open(filePath, "rb") as infile:
+                stream = infile.read()
+            # keep the value a str, so it can be saved in the tree/config
+            self.SetValue(b64encode(stream).decode("ascii"))
             event.Skip()
 
     def OnSetFocus(self, dummyEvent):
@@ -71,18 +70,17 @@ class ImagePicker(wx.Window):
     def SetValue(self, imageString):
         self.imageString = imageString
         if imageString:
-            stream = StringIO(b64decode(imageString))
-            image = wx.ImageFromStream(stream)
-            stream.close()
+            with BytesIO(b64decode(imageString)) as stream:
+                image = wx.Image(stream)
             boxWidth, boxHeight = (10, 10)
             width, height = image.GetSize()
             if width > boxWidth:
-                height *= 1.0 * boxWidth / width
+                height = height * boxWidth // width
                 width = boxWidth
             if height > boxHeight:
-                width *= 1.0 * boxHeight / height
+                width = width * boxHeight // height
                 height = boxHeight
-            image.Rescale(width, height)
-            bmp = wx.BitmapFromImage(image)
+            image.Rescale(max(width, 1), max(height, 1))
+            bmp = wx.Bitmap(image)
             self.imageBox.SetBitmap(bmp)
             self.imageBox.SetSize((30, 30))

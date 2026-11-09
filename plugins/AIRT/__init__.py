@@ -1,4 +1,3 @@
-
 import eg
 
 eg.RegisterPlugin(
@@ -135,7 +134,13 @@ MEDION_REMOTE_TABLE = {
 
 
 def bin2hexstring(data):
-    return " ".join(["%02X" % ord(x) for x in data])
+    # accepts bytes (from the serial port), an int (single byte) or a str of
+    # latin-1 code units (the stored SendIR "data" parameter)
+    if isinstance(data, int):
+        data = (data,)
+    elif isinstance(data, str):
+        data = data.encode("latin-1")
+    return " ".join(["%02X" % x for x in data])
 
 
 def hexstring2bin(str):
@@ -176,7 +181,7 @@ class AIRT(eg.PluginClass):
         self.serialThread.Open(port, COMSPEED)
         self.serialThread.SetReadEventCallback(self.HandleReceive)
         self.serialThread.Start()
-        self.serialThread.Write("\x00\x00\x00")
+        self.serialThread.Write(b"\x00\x00\x00")
 
 
     def __stop__(self):
@@ -184,7 +189,10 @@ class AIRT(eg.PluginClass):
 
 
     def HandleReceive(self, serial):
-        byte = ord(serial.Read(1))
+        data = serial.Read(1)
+        if not data:
+            return
+        byte = data[0]
         if byte == 6:
             if self.lastActionEvent:
                 self.lastActionEvent.set()
@@ -198,7 +206,7 @@ class AIRT(eg.PluginClass):
             data = serial.Read(6, 0.2)
             if len(data) < 6:
                 return
-            x10Id = ord(data[4])
+            x10Id = data[4]
             remoteType = self.remotes[x10Id]
             if remoteType == 2:
                 table = ATI_REMOTE_TABLE
@@ -211,27 +219,27 @@ class AIRT(eg.PluginClass):
                 return
             eventString = str(x10Id + 1) + "."
             if (
-                (ord(data[5]) == 0x79 and ord(data[1]) == 1)
-                or (ord(data[5]) == 0x7D and ord(data[1]) == 1)
-                or (ord(data[1]) == 0)
+                (data[5] == 0x79 and data[1] == 1)
+                or (data[5] == 0x7D and data[1] == 1)
+                or (data[1] == 0)
             ):
                 self.EndLastEvent()
                 return
             else:
-                if table is not None and ord(data[5]) in table:
-                    eventString += table[ord(data[5])]
+                if table is not None and data[5] in table:
+                    eventString += table[data[5]]
                 else:
                     eventString += bin2hexstring(data[5])
                 self.TriggerEnduringEvent(eventString)
         elif byte > 127:
             # receive other IR code
             data = serial.Read(6, 0.2)
-            eventString = bin2hexstring(chr(byte) + data)
+            eventString = bin2hexstring(bytes((byte,)) + data)
             self.TriggerEnduringEvent(eventString)
         else:
             # received something unknown
             data = serial.Read()
-            self.TriggerEvent('Received', [bin2hexstring(byte + data)])
+            self.TriggerEvent('Received', [bin2hexstring(bytes((byte,)) + data)])
 
 
     def Configure(self, port=0, remotes=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]):
@@ -261,14 +269,15 @@ class SendIR(eg.ActionClass):
         if len(data) > 7:
             repeats = ord(data[7])
         event = threading.Event()
-        event.data = data[:7] + chr(repeats)
+        # "data" is stored as a str of latin-1 code units (Py2 byte string)
+        event.data = (data[:7] + chr(repeats)).encode("latin-1")
         sp = self.plugin.serialThread
         self.plugin.lastActionEvent = event
         sp.SuspendReadEvents()
         sp.Write(event.data)
         sp.ResumeReadEvents()
         if repeats == 0:
-            eg.event.AddUpFunc(sp.Write, '\xAB')
+            eg.event.AddUpFunc(sp.Write, b'\xAB')
         if block and repeats != 0:
             event.wait(2.0)
             #print "block done"

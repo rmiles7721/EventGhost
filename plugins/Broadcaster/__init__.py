@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -79,7 +78,7 @@ class Server(asyncore.dispatcher):
         self.bind((self.listenAddr, self.port))
 
     def handle_connect(self):
-        print "%s %s:%s. %s %s."  % (self.plugin.text.message_1, self.listenAddr, str(self.port), self.plugin.text.message_2, str(self.selfBroadcast))
+        print("%s %s:%s. %s %s."  % (self.plugin.text.message_1, self.listenAddr, str(self.port), self.plugin.text.message_2, str(self.selfBroadcast)))
         pass
 
     def handle_read(self):
@@ -89,7 +88,11 @@ class Server(asyncore.dispatcher):
         my_addr = addr[0] in self.addresses
 
         if (not my_addr) or self.selfBroadcast:
-            data = data.decode(eg.systemEncoding)
+            try:
+                data = data.decode("utf-8")
+            except UnicodeDecodeError:
+                # older (Python 2) EventGhost versions sent the ANSI codepage
+                data = data.decode("mbcs", "replace")
 
             bits = data.split(self.payDelim);
 
@@ -133,8 +136,8 @@ class BroadcastListener(eg.PluginBase):
 
         try:
             self.server = Server(self.port, self.listenAddr, self.selfBroadcast, self.payDelim, self)
-        except socket.error, exc:
-            raise self.Exception(exc[1].decode(eg.systemEncoding))
+        except OSError as exc:
+            raise self.Exception(exc.strerror or str(exc))
 
     def __stop__(self):
         if self.server:
@@ -193,7 +196,7 @@ class Broadcast(eg.ActionWithStringParameter):
         return res
 
     def bcastSend(self, eventString, payload="", port=0):
-        if (port==None):
+        if not port:
             sendToPort=self.plugin.port
         else:
             sendToPort=int(port)
@@ -201,15 +204,15 @@ class Broadcast(eg.ActionWithStringParameter):
         addr = (self.plugin.zone, sendToPort)
         UDPSock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) # Create socket
         UDPSock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        if (payload==None):
-            UDPSock.sendto(eg.ParseString(eventString).encode(eg.systemEncoding),addr)
+        if payload is None:
+            UDPSock.sendto(eg.ParseString(eventString).encode("utf-8"),addr)
         else:
             bits = payload.split(self.plugin.payDelim);
             bits = [eg.ParseString(bit) for bit in bits];
 
-            payload = self.plugin.payDelim.join(bits).encode(eg.systemEncoding);
+            payload = self.plugin.payDelim.join(bits).encode("utf-8")
 
-            UDPSock.sendto(eg.ParseString(eventString).encode(eg.systemEncoding) + self.plugin.payDelim.encode(eg.systemEncoding) + payload,addr)
+            UDPSock.sendto(eg.ParseString(eventString).encode("utf-8") + self.plugin.payDelim.encode("utf-8") + payload,addr)
         UDPSock.close()
 
     def Configure(self, command="", payload="", port=0):

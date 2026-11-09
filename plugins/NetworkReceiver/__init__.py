@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -64,6 +63,14 @@ else:
         pass
 
 
+def DecodeLine(data):
+    # Py3 senders use UTF-8; the old Py2 senders sent the ANSI codepage.
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("mbcs", "replace")
+
+
 class ServerHandler(asynchat.async_chat):
     """Telnet engine class. Implements command line user interface."""
 
@@ -75,17 +82,19 @@ class ServerHandler(asynchat.async_chat):
         asynchat.async_chat.__init__(self, sock)
 
         # Set up input line terminator
-        self.set_terminator('\n')
+        self.set_terminator(b'\n')
 
         # Initialize input data buffer
-        self.data = ''
+        self.data = b''
         self.state = self.state1
         self.ip = addr[0]
         self.payload = [self.ip]
         #self.cookie = hex(random.randrange(65536))
         #self.cookie = self.cookie[len(self.cookie) - 4:]
         self.cookie = format(random.randrange(65536), '04x')
-        self.hex_md5 = md5(self.cookie + ":" + password).hexdigest().upper()
+        self.hex_md5 = md5(
+            (self.cookie + ":" + password).encode("utf-8")
+        ).hexdigest().upper()
 
 
     def handle_close(self):
@@ -101,10 +110,12 @@ class ServerHandler(asynchat.async_chat):
         self.data = self.data + data
 
 
-    if DEBUG:
-        def push(self, data):
-            log(">>", repr(data))
-            asynchat.async_chat.push(self, data)
+    def push(self, data):
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        if DEBUG:
+            log(">>" + repr(data))
+        asynchat.async_chat.push(self, data)
 
 
     def found_terminator(self):
@@ -113,10 +124,10 @@ class ServerHandler(asynchat.async_chat):
         command terminator in the input stream
         """
         # Take the complete line
-        line = self.data
+        line = DecodeLine(self.data)
 
         # Reset input buffer
-        self.data = ''
+        self.data = b''
 
         #call state handler
         self.state(line)
@@ -156,7 +167,6 @@ class ServerHandler(asynchat.async_chat):
 
 
     def state3(self, line):
-        line = line.decode(eg.systemEncoding)
         if line == "close":
             self.initiate_close()
         elif line[:8] == "payload ":
@@ -226,8 +236,8 @@ class NetworkReceiver(eg.PluginBase):
         self.info.eventPrefix = prefix
         try:
             self.server = Server(self.port, self.password, self)
-        except socket.error, exc:
-            raise self.Exception(exc[1])
+        except OSError as exc:
+            raise self.Exception(exc.strerror or str(exc))
 
 
     def __stop__(self):

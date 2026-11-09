@@ -28,18 +28,17 @@ import math
 import sys
 import time
 from ctypes import WinDLL
-from ctypes.wintypes import ATOM,LPCSTR
+from ctypes.wintypes import ATOM, LPCWSTR
 from win32gui import FindWindow, SendMessageTimeout, GetWindowText
 from win32con import WM_APP, WM_USER, SMTO_BLOCK, SMTO_ABORTIFHUNG
-import new
 
 
 # Export GlobalAddAtom function
 _kernel32 = WinDLL("kernel32")
-GlobalAddAtomA = _kernel32.GlobalAddAtomA
-GlobalAddAtomA.restype = ATOM
-GlobalAddAtomA.argtypes = [LPCSTR]
-GlobalAddAtom = GlobalAddAtomA # alias
+GlobalAddAtomW = _kernel32.GlobalAddAtomW
+GlobalAddAtomW.restype = ATOM
+GlobalAddAtomW.argtypes = [LPCWSTR]
+GlobalAddAtom = GlobalAddAtomW # alias
 
 
 # Define commands
@@ -182,7 +181,7 @@ class MarantzSerial(eg.PluginClass):
                 if desc is None:
                     desc = title
                 clsAttributes = dict(name=title, description=desc, appcmd=app, serialcmd=serial)
-                cls = new.classobj(classname, (MarantzSerialAction,), clsAttributes)
+                cls = type(classname, (MarantzSerialAction,), clsAttributes)
                 group.AddAction(cls)
 
         group = self.AddGroup('Volume')
@@ -235,27 +234,28 @@ class MarantzSerial(eg.PluginClass):
 
         # Send command
         cmd += '\r'
-        self.serial.write(cmd)
+        self.serial.write(cmd.encode("ascii"))
 
         # Wait for response (if any)
-        self.response = ""
+        response = b""
         while True:
 
             # Wait for next char
             ch = self.serial.read(1)
 
             # Timeout occured?
-            if ch == '':
+            if not ch:
                 self.response = None
                 self.PrintError("No response")
                 return True
 
             # End-of-response?
-            elif ch == '\r':
+            elif ch == b'\r':
                 break
 
             # Add received char
-            self.response += ch
+            response += ch
+        self.response = response.decode("latin-1")
 
         # Seperator found?
         seppos = self.response.find(':')

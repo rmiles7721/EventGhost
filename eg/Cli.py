@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -27,10 +26,11 @@ import sys
 import threading
 from os.path import abspath, dirname, join
 
-import PythonPaths
-import LoopbackSocket
+from . import PythonPaths
+from . import LoopbackSocket
 
-ENCODING = locale.getdefaultlocale()[1]
+# kept for backwards compatibility (sys.argv is already str in Python 3)
+ENCODING = locale.getencoding()
 
 # Starting with Windows 10 build 1809 (I think) the behavior of setlocal has
 # changed. I believe they may have fixed a bug in setlocale that required the
@@ -43,8 +43,8 @@ except locale.Error:
     locale.setlocale(locale.LC_ALL, None)
 
 
-argvIter = (val.decode(ENCODING) for val in sys.argv)
-scriptPath = argvIter.next()
+argvIter = iter(sys.argv)
+scriptPath = next(argvIter)
 
 mainDir = PythonPaths.mainDir
 
@@ -69,7 +69,7 @@ class args:
 
 def restart():
     if send_message('eg.document.IsDirty') is True:
-        answer = ctypes.windll.user32.MessageBoxA(
+        answer = ctypes.windll.user32.MessageBoxW(
             0,
             'EventGhost cannot restart.             \n\n'
             'Configuration contains unsaved changes.\n'
@@ -90,7 +90,7 @@ def restart():
                 sys.exit(0)
 
     if send_message('shutdown') in (None, False):
-        ctypes.windll.user32.MessageBoxA(
+        ctypes.windll.user32.MessageBoxW(
             0,
             'EventGhost cannot restart.             \n\n'
             'Unknown Error.                         \n',
@@ -104,7 +104,7 @@ def restart():
 
 def send_message(msg, *msg_args):
 
-    res = LoopbackSocket.send_message('%s, %s' % (msg, str(msg_args)))
+    res = LoopbackSocket.send_message(f'{msg}, {str(msg_args)}')
 
     try:
         return eval(res)
@@ -117,7 +117,7 @@ if args.isMain:
         arg = arg.lower()
 
         if arg in ('-e', '-event'):
-            eventstring = str(argvIter.next())
+            eventstring = str(next(argvIter))
             payloads = list()
             for payload in argvIter:
                 if payload.startswith('-'):
@@ -145,7 +145,7 @@ if args.isMain:
             if len(arg) > 6:
                 args.debugLevel = int(arg[6:])
         elif arg in ("-n", "-netsend"):
-            from Classes.NetworkSend import Main
+            from .Classes.NetworkSend import Main
             Main(list(argvIter))
             sys.exit(0)
         elif arg in ('-h', '-hide'):
@@ -163,12 +163,12 @@ if args.isMain:
         elif arg in ('-m', '-multiload'):
             args.allowMultiLoad = True
         elif arg in ('-f', '-file'):
-            args.startupFile = abspath(argvIter.next())
+            args.startupFile = abspath(next(argvIter))
         elif arg in ('-p', '-plugin'):
-            args.pluginFile = abspath(argvIter.next())
+            args.pluginFile = abspath(next(argvIter))
             # args.isMain = False
         elif arg == '-configdir':
-            args.configDir = argvIter.next()
+            args.configDir = next(argvIter)
         elif arg == '-translate':
             args.translate = True
         elif arg == "-restart":
@@ -216,7 +216,9 @@ if args.isMain:
             else:
                 sys.exit(0)
 
-        appMutex = ctypes.windll.kernel32.CreateMutexA(
+        CreateMutexW = ctypes.windll.kernel32.CreateMutexW
+        CreateMutexW.restype = ctypes.c_void_p
+        appMutex = CreateMutexW(
             None,
             0,
             "Global\\EventGhost:7EB106DC-468D-4345-9CFE-B0021039114B"

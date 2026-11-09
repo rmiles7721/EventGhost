@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -20,7 +19,7 @@
 This script creates the EventGhost setup installer.
 """
 
-from os.path import dirname, exists, join, abspath
+from os.path import dirname, exists, join
 
 # Local imports
 import builder
@@ -34,73 +33,88 @@ class MyBuilder(builder.Builder):
     name = "EventGhost"
     description = "EventGhost Automation Tool"
     companyName = "EventGhost Project"
-    copyright = u"Copyright © 2005-2020 EventGhost Project"
+    copyright = "Copyright © 2005-2020 EventGhost Project"
     mainScript = "EventGhost.pyw"
 
+    # Packages that are frozen completely (with all their submodules), so
+    # that plugins can use them at runtime. The eg package and the plugins
+    # themselves are not frozen; they are installed as source files.
     includeModules = [
+        "agithub",
+        "asynchat",
+        "asyncore",
+        "certifi",
+        "charset_normalizer",
         "commonmark",
         "comtypes",
         "Crypto",
+        "curl",
         "docutils",
-        "isapi",
+        "greenlet",
+        "idna",
         "jinja2",
+        "markupsafe",
+        "packaging",
         "PIL",
-        "pkg_resources",
+        "pycurl",
         "pythoncom",
-        "pywin32",
-        "six",
+        "pywin32",  # all modules listed in pywin32.pth (win32, win32/lib)
+        "pywintypes",
+        "qrcode",
+        "requests",
+        "serial",
+        "tornado",
+        "urllib3",
+        "websocket",
         "win32com",
+        "win32comext",
         "wx",
     ]
 
     excludeModules = [
         "eg",
-        "_imagingtk",
+        # build-only packages (requirements-build.txt) that would otherwise
+        # be pulled in through optional imports
+        "alabaster",
+        "babel",
+        "bcrypt",
+        "cryptography",
+        "invoke",
+        "nacl",
+        "paramiko",
+        "sphinx",
         "_tkinter",
-        "cffi",  # bundled for no reason
         "comtypes.gen",
-        #"ctypes.macholib",  # seems to be for Apple
         "curses",
-        "distutils.command.bdist_packager",
-        "distutils.mwerkscompiler",
-        "FixTk",
-        "FixTk",
-        "gopherlib",
         "idlelib",
-        "ImageGL",
-        "ImageQt",
-        "ImageTk",  # py2exe seems to hang if not removed
-        "ipaddr",  # bundled for no reason
-        "ipaddress",  # bundled for no reason
         "lib2to3",
-        "PIL._imagingtk",
+        "numpy",  # only needed by wx.lib.floatcanvas/plot
+        "PIL.ImageQt",
         "PIL.ImageTk",
-        "pyasn1",  # bundles a broken version if not removed
-        "pycparser",  # bundled for no reason
+        "PIL._imagingtk",
+        "pip",
+        "PyInstaller",
+        "pythonwin",
         "pywin",
-        "simplejson",  # bundled for no reason
-        "tcl",
+        "setuptools",
         "test",
-        "Tix",
-        "Tkconstants",
-        "tkinter",  # from `future`
-        "Tkinter",
-        "turtle",  # another Tkinter module
-        "WalImageFile",  # odd syntax error in file
+        "tkinter",
+        "turtle",
+        "turtledemo",
         "win32com.axdebug",
         "win32com.axscript",
         "win32com.demos",
         "win32com.gen_py",
+        "win32comext.axdebug",
+        "win32comext.axscript",
         "wx.lib.floatcanvas",  # needs NumPy
-        "wx.lib.plot",  # needs NumPy
-        "wx.lib.vtk",
-        "wx.tools.Editra",
-        "wx.tools.XRCed",
-        "wx.lib.pdfwin_old",
-        "wx.lib.pdfviewer",
-        "wx.lib.pubsub"
         "wx.lib.iewin",
-        "wx.lib.iewin_old"
+        "wx.lib.pdfviewer",
+        "wx.lib.pdfwin",
+        "wx.lib.plot",  # needs NumPy
+        "wx.lib.pubsub",
+        "wx.lib.vtk",
+        "wx.lib.wxcairo",
     ]
 
     def BuildInstaller(self):
@@ -121,22 +135,25 @@ class MyBuilder(builder.Builder):
             inno.AddFile(join(self.outputDir, "CHANGELOG.md"))
         else:
             inno.AddFile(join(self.sourceDir, "CHANGELOG.md"))
-        inno.AddFile(
-            join(self.sourceDir, "py%s.exe" % self.pyVersionStr),
-            destName="py.exe"
-        )
-        inno.AddFile(
-            join(self.sourceDir, "pyw%s.exe" % self.pyVersionStr),
-            destName="pyw.exe"
-        )
+        # py.exe and pyw.exe are listed in "Root Includes.txt".
         inno.AddFile(
             join(self.tmpDir, "VersionInfo.py"),
             destDir="eg\\Classes"
         )
-        line = 'Source: "%s"; DestDir: "{tmp}"; Flags: deleteafterinstall' % (
-            abspath(join(self.dataDir, "vcredist_x86.exe"))
-        )
-        inno.Add("Files", line)
+        # The CHM help is optional (HTML Help Workshop is no longer
+        # distributed by Microsoft); only add a shortcut if it was built.
+        if exists(join(self.sourceDir, "EventGhost.chm")):
+            self.helpIconLine = (
+                'Name: "{group}\\EventGhost Help"; '
+                'Filename: "{app}\\EventGhost.chm"'
+            )
+        else:
+            print("WARNING: EventGhost.chm not found, help is not included.")
+            self.helpIconLine = ""
+        # No Visual C++ redistributable is installed anymore (the old
+        # vcredist_x86.exe was for the 32-bit VC 2008 runtime of Python 2.7).
+        # PyInstaller ships the x64 VC runtime DLLs of Python itself
+        # (vcruntime140.dll, vcruntime140_1.dll) in the lib folder.
 
         inno.ExecuteInnoSetup()
 
@@ -151,7 +168,9 @@ class MyBuilder(builder.Builder):
         Plugins with a "noinclude" file are also skipped.
         """
         files = set(ListDir(self.sourceDir, [], fullpath=False))
-        with open(join(self.pyVersionDir, "Root Includes.txt"), "r") as f:
+        with open(
+            join(self.pyVersionDir, "Root Includes.txt"), encoding="utf-8"
+        ) as f:
             rootIncludes = CaseInsensitiveList(*f.read().strip().split("\n"))
 
         noincludes = [".", "_"]

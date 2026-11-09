@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/CambridgeAudioSerial/__init__.py
 #
@@ -160,7 +159,7 @@ class CmdAction(eg.ActionClass):
 
     def __call__(self):
         self.plugin.serialThread.SuspendReadEvents()
-        self.plugin.serialThread.Write('#' + self.cmd + chr(13))
+        self.plugin.serialThread.Write(('#' + self.cmd + chr(13)).encode('latin-1'))
         self.plugin.serialThread.ResumeReadEvents()
 
 
@@ -170,7 +169,7 @@ class ValueAction(eg.ActionWithStringParameter):
 
     def __call__(self, data):
         self.plugin.serialThread.SuspendReadEvents()
-        self.plugin.serialThread.Write('#' + self.cmdLeft + str(data) + self.cmdRight + chr(13))
+        self.plugin.serialThread.Write(('#' + self.cmdLeft + str(data) + self.cmdRight + chr(13)).encode('latin-1'))
         self.plugin.serialThread.ResumeReadEvents()
 
 
@@ -180,7 +179,7 @@ class Raw(eg.ActionWithStringParameter):
 
     def __call__(self, data):
         self.plugin.serialThread.SuspendReadEvents()
-        self.plugin.serialThread.Write(str(data) + chr(13))
+        self.plugin.serialThread.Write((str(data) + chr(13)).encode('latin-1'))
         self.plugin.serialThread.ResumeReadEvents()
 
 
@@ -201,7 +200,7 @@ class VolumeAction(eg.ActionClass):
             vol += increment
             if (vol < 1) or (vol > 96): break
             self.plugin.serialThread.SuspendReadEvents()
-            self.plugin.serialThread.Write('#1,13,' + format(vol, '02d') + chr(13))
+            self.plugin.serialThread.Write(('#1,13,' + format(vol, '02d') + chr(13)).encode('latin-1'))
             self.plugin.serialThread.ResumeReadEvents()
             if firstLoop:
                 time.sleep(conf.FirstVolumeRepeatPause)
@@ -214,7 +213,7 @@ class VolumeAction(eg.ActionClass):
 class ToggleMuteAction(eg.ActionClass):
     def __call__(self):
         self.plugin.serialThread.SuspendReadEvents()
-        self.plugin.serialThread.Write('#1,12,' + str(int(not current.Mute)) + chr(13))
+        self.plugin.serialThread.Write(('#1,12,' + str(int(not current.Mute)) + chr(13)).encode('latin-1'))
         self.plugin.serialThread.ResumeReadEvents()
 
 
@@ -279,7 +278,7 @@ class CambridgeAudioSerial(eg.PluginClass):
 
     def __start__(self, port):
         self.port = port
-        self.serialThread.parmre = re.compile('#(\d),(\d\d),(([^,]+)?(,(.*))?)??$')
+        self.serialThread.parmre = re.compile(r'#(\d),(\d\d),(([^,]+)?(,(.*))?)??$')
         self.serialThread.SetReadEventCallback(self.OnReceive)
         self.serialThread.Open(port, 9600, '8N1')
         self.serialThread.SetRts(0)
@@ -302,7 +301,7 @@ class CambridgeAudioSerial(eg.PluginClass):
     def OnReceive(self, serial):
         buffer = ''
         while True:
-            ch = serial.Read(1, 0.1)
+            ch = serial.Read(1, 0.1).decode('latin-1')
             if (ch == ''): return		# nothing received inside timeout, possibly indicates erroneous data
 
             if (ch != '\r'):

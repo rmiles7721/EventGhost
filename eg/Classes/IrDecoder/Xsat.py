@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -36,7 +35,7 @@ class Xsat(IrProtocolBase):
         cmd = self.GetByte(data, 20)
         if data[37] < 10000:
             raise DecodeError("sequence too long")
-        return "XSAT.%0.2X%0.2X" % (addr, cmd)
+        return f"XSAT.{addr:0.2X}{cmd:0.2X}"
 
     def GetByte(self, data, pos):
         buf = 0

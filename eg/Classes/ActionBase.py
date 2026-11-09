@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -21,7 +20,7 @@ import wx
 # Local imports
 import eg
 
-class ActionBase(object):
+class ActionBase:
     """
     Base class of every action of a EventGhost plugin written in Python
 
@@ -117,7 +116,7 @@ class ActionBase(object):
         return CallWrapper
 
     def Configure(self, *args):
-        """
+        r"""
         This should be overridden in a subclass, if the plugin wants to have
         a configuration dialog.
 
@@ -153,7 +152,7 @@ class ActionBase(object):
         """
         label = self.name
         if args:
-            label += ': ' + unicode(args[0])
+            label += ': ' + str(args[0])
         return label
 
     @classmethod

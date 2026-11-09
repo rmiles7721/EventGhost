@@ -50,7 +50,7 @@ eg.RegisterPlugin(
     ),
 )
 
-import thread
+import _thread
 import time
 import re
 
@@ -118,8 +118,8 @@ class H79Serial(eg.PluginClass):
 
         def createWriter(cmd):
             def write(self):
-                self.plugin.serial.write(cmd)
-                self.plugin.serial.write(chr(13))
+                self.plugin.serial.write(cmd.encode("latin-1"))
+                self.plugin.serial.write(b"\r")
             return write
 
         for cmd_name, cmd_text, cmd_cmd, cmd_rangespec in cmdList:
@@ -136,7 +136,9 @@ class H79Serial(eg.PluginClass):
                     description = cmd_text
                     cmd = cmd_cmd
                     def __call__(self,data):
-                        self.plugin.serial.write(self.cmd+str(data)+chr(13))
+                        self.plugin.serial.write(
+                            (self.cmd + str(data) + "\r").encode("latin-1")
+                        )
                 ArgHandler.__name__ = cmd_name
                 group.AddAction(ArgHandler)
             else:
@@ -153,7 +155,7 @@ class H79Serial(eg.PluginClass):
     def reader(self):
         line=""
         while self.readerkiller is False:
-            ch=self.serial.read()
+            ch=self.serial.read().decode("latin-1")
             if ch=='\n':
                 continue;
             if ch=='\r':
@@ -174,7 +176,7 @@ class H79Serial(eg.PluginClass):
         self.serial.setDTR(1)
         self.serial.setRTS(1)
         self.readerkiller = False
-        thread.start_new_thread(self.reader,());
+        _thread.start_new_thread(self.reader,());
 
 
     def __stop__(self):

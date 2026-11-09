@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,13 +15,14 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
+import base64
 import os
 import time
 
 # Local imports
 import eg
-from ContainerItem import ContainerItem
-from TreeItem import HINT_MOVE_INSIDE
+from .ContainerItem import ContainerItem
+from .TreeItem import HINT_MOVE_INSIDE
 
 class RootItem(ContainerItem):
     xmlTag = "EventGhost"
@@ -41,10 +41,12 @@ class RootItem(ContainerItem):
         parent = None
         passwords = node.find("Passwords")
         if passwords is not None:
-            eg.Password.SetDatabaseContent(passwords.text.decode("base64"))
+            eg.Password.SetDatabaseContent(
+                base64.b64decode(passwords.text or "")
+            )
             node.remove(passwords)
         else:
-            eg.Password.SetDatabaseContent("")
+            eg.Password.SetDatabaseContent(b"")
         ContainerItem.__init__(self, parent, node)
         self.guid = node.attrib.get("guid", "0")
         self.time = node.attrib.get("time", "0")
@@ -82,7 +84,7 @@ class RootItem(ContainerItem):
         content = eg.Password.GetDatabaseContent()
         if content:
             streamWriter("    <Passwords>\r\n")
-            for line in content.encode("base64").splitlines():
+            for line in base64.encodebytes(content).decode("ascii").splitlines():
                 streamWriter("        %s\r\n" % line)
             streamWriter("    </Passwords>\r\n")
         for child in self.childs:

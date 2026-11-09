@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -23,7 +22,7 @@ import eg
 
 STANDARD_IDS = (wx.ID_OK, wx.ID_CANCEL, wx.ID_APPLY, wx.ID_HELP)
 
-class ButtonRow(object):
+class ButtonRow:
     def __init__(self, parent, buttonIds, resizeGrip=False, center=False):
         self.parent = parent
         self.numSpecialCtrls = 0
@@ -79,7 +78,7 @@ class ButtonRow(object):
             else:
                 sizer.Add(self.sizeGrip.GetSize(), 1, wx.EXPAND)
                 sizer.Add(buttonSizer, 0, wx.TOP | wx.BOTTOM, 6)
-            sizer.Add(self.sizeGrip, 0, wx.ALIGN_BOTTOM | wx.ALIGN_RIGHT)
+            sizer.Add(self.sizeGrip, 0, wx.ALIGN_BOTTOM)
         else:
             if center:
                 sizer.Add((3, 3), 1, wx.EXPAND)

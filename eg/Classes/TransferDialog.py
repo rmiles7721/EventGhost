@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,13 +17,12 @@
 
 import locale
 import os
-import urllib
-import urllib2
-import urlparse
+import urllib.parse
+import urllib.request
 import wx
 from os.path import basename, dirname
 from threading import Thread
-from time import clock
+from time import perf_counter as clock
 
 class TransferDialog(wx.Dialog):
     """
@@ -43,33 +41,39 @@ class TransferDialog(wx.Dialog):
         )
         style = wx.ALIGN_RIGHT | wx.ST_NO_AUTORESIZE
 
-        def SText(label, *args, **kwargs):
+        def SText(label, *args, parent=None, **kwargs):
             """
             Simpler creation of a wx.StaticText
             """
-            return wx.StaticText(self, -1, label, *args, **kwargs)
+            return wx.StaticText(parent or self, -1, label, *args, **kwargs)
+
+        # Controls inside a wx.StaticBoxSizer must be children of its box.
+        currentStaticBox = wx.StaticBox(self, label="Current File")
+        overallStaticBox = wx.StaticBox(self, label="Overall")
+        cur = currentStaticBox
+        ovr = overallStaticBox
 
         x = 70
-        self.remainingCtrl = SText("-", size=(x, -1), style=style)
-        self.elapsedCtrl = SText("-", size=(x, -1), style=style)
-        self.remainingSizeCtrl = SText("-", size=(x, -1), style=style)
-        self.speedCtrl = SText("-", size=(x, -1), style=style)
-        self.totalSizeCtrl = SText("-", style=style, size=(x, -1))
+        self.remainingCtrl = SText("-", size=(x, -1), style=style, parent=ovr)
+        self.elapsedCtrl = SText("-", size=(x, -1), style=style, parent=ovr)
+        self.remainingSizeCtrl = SText(
+            "-", size=(x, -1), style=style, parent=ovr
+        )
+        self.speedCtrl = SText("-", size=(x, -1), style=style, parent=cur)
+        self.totalSizeCtrl = SText("-", style=style, size=(x, -1), parent=ovr)
 
-        currentStaticBox = wx.StaticBox(self, label="Current File")
-        self.currentFileCtrl = SText("", style=wx.ST_NO_AUTORESIZE)
-        self.currentProgressCtrl = SText("      %", style=style)
+        self.currentFileCtrl = SText("", style=wx.ST_NO_AUTORESIZE, parent=cur)
+        self.currentProgressCtrl = SText("      %", style=style, parent=cur)
         self.gauge = wx.Gauge(
-            self,
+            cur,
             range=1000,
             style=wx.GA_HORIZONTAL | wx.GA_SMOOTH,
             size=(-1, 15)
         )
-        overallStaticBox = wx.StaticBox(self, label="Overall")
-        self.overallFileCtrl = SText("", style=wx.ST_NO_AUTORESIZE)
-        self.overallProgressCtrl = SText("      %", style=style)
+        self.overallFileCtrl = SText("", style=wx.ST_NO_AUTORESIZE, parent=ovr)
+        self.overallProgressCtrl = SText("      %", style=style, parent=ovr)
         self.allGauge = wx.Gauge(
-            self,
+            ovr,
             range=1000,
             style=wx.GA_HORIZONTAL | wx.GA_SMOOTH,
             size=(-1, 15)
@@ -80,12 +84,12 @@ class TransferDialog(wx.Dialog):
 
         sizer1 = wx.BoxSizer(wx.HORIZONTAL)
         sizer1.Add(self.currentFileCtrl, 1, wx.EXPAND)
-        sizer1.Add(self.currentProgressCtrl, 0, wx.ALIGN_RIGHT)
+        sizer1.Add(self.currentProgressCtrl, 0)
 
         sizer2 = wx.BoxSizer(wx.HORIZONTAL)
         sizer2.Add((0, 0), 1, wx.EXPAND)
-        sizer2.Add(SText("Transfer speed: "), 0, wx.ALIGN_RIGHT)
-        sizer2.Add(self.speedCtrl, 0, wx.EXPAND | wx.ALIGN_RIGHT)
+        sizer2.Add(SText("Transfer speed: ", parent=cur), 0)
+        sizer2.Add(self.speedCtrl, 0, wx.EXPAND)
 
         sizer3 = wx.StaticBoxSizer(currentStaticBox, wx.VERTICAL)
         sizer3.Add(sizer1, 0, wx.EXPAND)
@@ -96,18 +100,18 @@ class TransferDialog(wx.Dialog):
 
         sizer4 = wx.BoxSizer(wx.HORIZONTAL)
         sizer4.Add(self.overallFileCtrl, 1, wx.EXPAND)
-        sizer4.Add(self.overallProgressCtrl, 0, wx.ALIGN_RIGHT)
+        sizer4.Add(self.overallProgressCtrl, 0)
 
-        sizer5 = wx.FlexGridSizer(4, 5, 5, 5)
-        sizer5.Add(SText("Elapsed time:"), 0, wx.ALIGN_RIGHT)
+        sizer5 = wx.FlexGridSizer(rows=0, cols=5, vgap=5, hgap=5)
+        sizer5.Add(SText("Elapsed time:", parent=ovr), 0, wx.ALIGN_RIGHT)
         sizer5.Add(self.elapsedCtrl)
         sizer5.Add((10, 0), 1, wx.EXPAND)
-        sizer5.Add(SText("Total size:"), 0, wx.ALIGN_RIGHT)
+        sizer5.Add(SText("Total size:", parent=ovr), 0, wx.ALIGN_RIGHT)
         sizer5.Add(self.totalSizeCtrl)
-        sizer5.Add(SText("Remaining time:"), 0, wx.ALIGN_RIGHT)
+        sizer5.Add(SText("Remaining time:", parent=ovr), 0, wx.ALIGN_RIGHT)
         sizer5.Add(self.remainingCtrl)
         sizer5.Add((10, 0), 1, wx.EXPAND)
-        sizer5.Add(SText("Remaining size:"), 0, wx.ALIGN_RIGHT)
+        sizer5.Add(SText("Remaining size:", parent=ovr), 0, wx.ALIGN_RIGHT)
         sizer5.Add(self.remainingSizeCtrl)
         sizer5.AddGrowableCol(2, 1)
 
@@ -141,39 +145,38 @@ class TransferDialog(wx.Dialog):
         todo = []
         for src, dest in self.transfers:
             root = src.split(":", 1)[0].lower()
-            if root in "abcdefghijklmnopqrstuvwxyz":
+            if len(root) == 1 and root in "abcdefghijklmnopqrstuvwxyz":
                 # local file
                 size = self.LocalGetSize(src)
                 action = self.SftpUpload
             elif root == "http":
-                urlparts = urlparse.urlsplit(src)
-                urlparts = urlparts._replace(path=urllib.quote(urlparts.path))
-                src = urlparse.urlunsplit(urlparts)
+                urlparts = urllib.parse.urlsplit(src)
+                urlparts = urlparts._replace(path=urllib.parse.quote(urlparts.path))
+                src = urllib.parse.urlunsplit(urlparts)
                 size = self.HttpGetSize(src)
                 action = self.HttpDownload
-            todo.append(((action, src, dest, size, self.overallSize)))
+            todo.append((action, src, dest, size, self.overallSize))
             self.overallSize += size
         return todo
 
     def HttpDownload(self, src, dest, size):
-        testFile = urllib2.urlopen(src)
+        testFile = urllib.request.urlopen(src)
         infile = ProgressFile(testFile, size, self.SetProgress, self.speed)
         try:
             os.makedirs(dirname(dest))
         except:
             pass
-        outfile = open(dest, "wb")
-        while True:
-            data = infile.read(32768)
-            if len(data) == 0:
-                break
-            outfile.write(data)
+        with open(dest, "wb") as outfile:
+            while True:
+                data = infile.read(32768)
+                if len(data) == 0:
+                    break
+                outfile.write(data)
         infile.close()
-        outfile.close()
 
     def HttpGetSize(self, path):
-        testFile = urllib2.urlopen(path)
-        return int(testFile.info()["Content-Length"])
+        with urllib.request.urlopen(path) as testFile:
+            return int(testFile.info()["Content-Length"])
 
     def LocalGetSize(self, path):
         return os.stat(path).st_size
@@ -199,7 +202,9 @@ class TransferDialog(wx.Dialog):
             return False
 
     def SftpUpload(self, src, dest, size):
-        log = self.messageCtrl.SetLabel
+        def log(msg):
+            wx.CallAfter(self.messageCtrl.SetLabel, msg)
+
         import warnings
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", DeprecationWarning)
@@ -208,8 +213,8 @@ class TransferDialog(wx.Dialog):
         testFile = open(src, "rb")
         infile = ProgressFile(testFile, size, self.SetProgress)
 
-        urlParts = urlparse.urlparse(dest)
-        log("Connecting to sftp://%statInfo..." % urlParts.hostname)
+        urlParts = urllib.parse.urlparse(dest)
+        log(f"Connecting to sftp://{urlParts.hostname}...")
         sshClient = paramiko.SSHClient()
         sshClient.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         try:
@@ -221,7 +226,7 @@ class TransferDialog(wx.Dialog):
             )
         except paramiko.SSHException:
             exit("Error: Couldn't connect to server")
-        except paramiko.AuthenicationException:
+        except paramiko.AuthenticationException:
             exit("Error: Authentication Exception")
         except paramiko.BadHostKeyException:
             exit("Error: Bad Host Key Exception")
@@ -262,7 +267,7 @@ class TransferDialog(wx.Dialog):
             log("Upload canceled by user.")
         else:
             if rSize != size:
-                raise IOError('size mismatch in put! %d != %d' % (rSize, size))
+                raise OSError('size mismatch in put! %d != %d' % (rSize, size))
             if basename(destPath) in fileList:
                 client.remove(destPath)
             client.rename(tmpPath, destPath)
@@ -281,8 +286,11 @@ class TransferDialog(wx.Dialog):
             todo = self.CreateActions()
             for i, (action, src, dest, size, transferedSize) in enumerate(todo):
                 self.transferedSize = transferedSize
-                self.currentFileCtrl.SetLabel(basename(dest))
-                self.overallFileCtrl.SetLabel("File %d of %d" % (i + 1, len(todo)))
+                wx.CallAfter(self.currentFileCtrl.SetLabel, basename(dest))
+                wx.CallAfter(
+                    self.overallFileCtrl.SetLabel,
+                    f"File {i + 1} of {len(todo)}"
+                )
                 action(src, dest, size)
         finally:
             if self.stopEvent:
@@ -296,8 +304,11 @@ class TransferDialog(wx.Dialog):
             remainingTime = (self.overallSize - overallPos) / speed
         else:
             remainingTime = 1000
-        percent = int((pos * 100.0) / size)
-        allPercent = int(overallPos * 100.0 / self.overallSize)
+        percent = int(pos * 100 / size) if size else 100
+        allPercent = (
+            int(overallPos * 100 / self.overallSize)
+            if self.overallSize else 100
+        )
         self.gauge.SetValue(percent * 10)
         self.allGauge.SetValue(allPercent * 10)
         self.SetTitle("%d%% Transfer Progress" % allPercent)
@@ -309,7 +320,7 @@ class TransferDialog(wx.Dialog):
         self.totalSizeCtrl.SetLabel(FormatBytes(self.overallSize))
 
 
-class ProgressFile(object):
+class ProgressFile:
     """
     A proxy to a file, that also holds progress information.
     """
@@ -374,7 +385,7 @@ class ProgressFile(object):
         self.Add(numBytes)
         if self.progressCallback:
             if self.progressCallback(self.rate, self.pos, self.size) is False:
-                return ""
+                return b""
         return data
 
     def Reset(self):
@@ -389,7 +400,7 @@ def FormatBytes(numBytes):
     """
     Returns a formatted string of a byte count value.
     """
-    return locale.format("%d", numBytes, grouping=True)
+    return locale.format_string("%d", numBytes, grouping=True)
 
 def GetTimeStr(seconds):
     """

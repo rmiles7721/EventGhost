@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -52,4 +51,4 @@ class Sony(IrProtocolBase):
             mask <<= 1
             i += 2
 
-        return "SIRC%d.%0.4X" % (i / 2, buf)
+        return "SIRC%d.%0.4X" % (i // 2, buf)

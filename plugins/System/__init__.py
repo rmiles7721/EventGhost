@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -19,17 +18,17 @@
 import ctypes
 import os
 import socket
-import struct
-import thread
+import _thread
 import time
 import wx
-import _winreg
+import wx.adv
+import winreg
 import win32con
 import win32gui
 from base64 import b64decode, b64encode
 from PIL import Image
 from qrcode import QRCode, constants as QRconstants
-from StringIO import StringIO
+from io import BytesIO
 from threading import Timer, Thread
 
 # Local imports
@@ -60,12 +59,12 @@ from eg.WinApi.Dynamic import (
     TOKEN_ADJUST_PRIVILEGES, TOKEN_QUERY, WM_SYSCOMMAND,
 )
 from eg.WinApi.Utils import BringHwndToFront, GetMonitorDimensions
-import Registry
-from ChangeDisplaySettings import ChangeDisplaySettings
-from Command import Command
-from DeviceChangeNotifier import DeviceChangeNotifier
-from Execute import Execute
-from PowerBroadcastNotifier import PowerBroadcastNotifier
+from . import Registry
+from .ChangeDisplaySettings import ChangeDisplaySettings
+from .Command import Command
+from .DeviceChangeNotifier import DeviceChangeNotifier
+from .Execute import Execute
+from .PowerBroadcastNotifier import PowerBroadcastNotifier
 
 eg.RegisterPlugin(
     name = "System",
@@ -95,12 +94,6 @@ eg.RegisterPlugin(
 
 ACV = wx.ALIGN_CENTER_VERTICAL
 MOUSEEVENTF_MOVE = 0x0001
-
-oldGetDeviceId = SoundMixer.GetDeviceId
-def GetDeviceId_(*args, **kwargs):
-    id = oldGetDeviceId(*args, **kwargs)
-    return id.encode(eg.systemEncoding) if not isinstance(id, int) else id
-SoundMixer.GetDeviceId = GetDeviceId_
 
 EVENT_LIST = (
     ("Idle", None),
@@ -238,7 +231,7 @@ class System(eg.PluginBase):
 
         # start the session change notifications (only on Win XP and above)
         if eg.WindowsVersion >= 'XP':
-            from SessionChangeNotifier import SessionChangeNotifier
+            from .SessionChangeNotifier import SessionChangeNotifier
             self.sessionChangeNotifier = SessionChangeNotifier(self)
 
         self.StartHookCode()
@@ -398,6 +391,9 @@ class OpenDriveTray(eg.ActionBase):
                     0
                 )
             except Exception:
+                hDevice = None
+            # HANDLE restype: INVALID_HANDLE_VALUE (-1) comes back unsigned
+            if not hDevice or hDevice in (-1, ctypes.c_void_p(-1).value):
                 self.PrintError(
                     "Couldn't find drive %s:" % drive[:1].upper()
                 )
@@ -416,18 +412,18 @@ class OpenDriveTray(eg.ActionBase):
             CloseHandle(hDevice)
 
         def ToggleMedia():
-            start = time.clock()
+            start = time.perf_counter()
             SendCodeToDrive(2967560)
-            end = time.clock()
+            end = time.perf_counter()
             if end - start < 0.1:
                 SendCodeToDrive(2967564)
 
-        if action is 0:
-            thread.start_new_thread(ToggleMedia, ())
-        elif action is 1:
-            thread.start_new_thread(SendCodeToDrive, (2967560, ))
-        elif action is 2:
-            thread.start_new_thread(SendCodeToDrive, (2967564, ))
+        if action == 0:
+            _thread.start_new_thread(ToggleMedia, ())
+        elif action == 1:
+            _thread.start_new_thread(SendCodeToDrive, (2967560, ))
+        elif action == 2:
+            _thread.start_new_thread(SendCodeToDrive, (2967564, ))
 
     def Configure(self, drive=None, action=0):
         panel = eg.ConfigPanel()
@@ -576,15 +572,8 @@ class WakeOnLan(eg.ActionBase):
         else:
             raise ValueError('Incorrect MAC address format')
 
-        # Pad the synchronization stream.
-        data = ''.join(['FFFFFFFFFFFF', macAddress * 20])
-        send_data = ''
-
-        # Split up the hex values and pack.
-        for i in range(0, len(data), 2):
-            send_data = ''.join(
-                [send_data, struct.pack('B', int(data[i: i + 2], 16))]
-            )
+        # Pad the synchronization stream and convert the hex digits to bytes.
+        send_data = bytes.fromhex('FFFFFFFFFFFF' + macAddress * 20)
 
         # Broadcast it to the LAN.
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -683,9 +672,9 @@ class SetDisplayPreset(eg.ActionBase):
             result[0] = args
             listCtrl.DeleteAllItems()
             for i, argLine in enumerate(args):
-                listCtrl.InsertStringItem(i, "")
+                listCtrl.InsertItem(i, "")
                 for col, arg in enumerate(argLine):
-                    listCtrl.SetStringItem(i, col, str(arg))
+                    listCtrl.SetItem(i, col, str(arg))
         FillList(args)
 
         for i in range(1, len(fields)):
@@ -728,25 +717,25 @@ class SetWallpaper(eg.ActionWithStringParameter):
             )
             image.SaveFile(imageFileName, wx.BITMAP_TYPE_BMP)
         tile, wstyle = (("0", "0"), ("1", "0"), ("0", "2"))[style]
-        hKey = _winreg.CreateKey(
-            _winreg.HKEY_CURRENT_USER,
+        hKey = winreg.CreateKey(
+            winreg.HKEY_CURRENT_USER,
             "Control Panel\\Desktop"
         )
-        _winreg.SetValueEx(
+        winreg.SetValueEx(
             hKey,
             "TileWallpaper",
             0,
-            _winreg.REG_SZ,
+            winreg.REG_SZ,
             tile
         )
-        _winreg.SetValueEx(
+        winreg.SetValueEx(
             hKey,
             "WallpaperStyle",
             0,
-            _winreg.REG_SZ,
+            winreg.REG_SZ,
             wstyle
         )
-        _winreg.CloseKey(hKey)
+        winreg.CloseKey(hKey)
         res = SystemParametersInfo(
             SPI_SETDESKWALLPAPER,
             0,
@@ -825,13 +814,13 @@ class ShapedFrame(wx.Frame):
                 pil = Image.open(imageFile)
             except:
                 try:
-                    pil = Image.open(StringIO(b64decode(imageFile)))
+                    pil = Image.open(BytesIO(b64decode(imageFile)))
                 except:
                     eg.PrintError(error % imageFile[:256])
                     return
         else:
             try:
-                pil = Image.open(StringIO(b64decode(imageFile)))
+                pil = Image.open(BytesIO(b64decode(imageFile)))
             except:
                 eg.PrintError(error % data)
                 return
@@ -850,7 +839,7 @@ class ShapedFrame(wx.Frame):
             wx.BORDER_DOUBLE,
             wx.BORDER_SUNKEN,
             wx.BORDER_RAISED)[border] if sizeMode != 3 else wx.NO_BORDER
-        wx.Frame.__init__(self, None, -1, u"EG.System.DisplayImage.%s" % name, style = style)
+        wx.Frame.__init__(self, None, -1, "EG.System.DisplayImage.%s" % name, style = style)
         self.SetBackgroundColour(back)
 
         self.hasShape = False
@@ -867,7 +856,7 @@ class ShapedFrame(wx.Frame):
 
         if timeout:
             self.timer = wx.Timer(self)
-            self.timer.Start(1000 * timeout)
+            self.timer.Start(int(1000 * timeout))
         else:
             self.timer = None
 
@@ -909,23 +898,23 @@ class ShapedFrame(wx.Frame):
             elif fitMode == 2:  #width
                 wpercent = (width_ / float(w))
                 w = width_
-                h = int((float(h) * wpercent))
+                h = int(float(h) * wpercent)
             else:  #height
                 wpercent = (height_ / float(h))
                 h = height_
-                w = int((float(w) * wpercent))
+                w = int(float(w) * wpercent)
             if sizeMode == 1:
                 width_ = w
                 height_ = h
             meth = (
-                Image.ANTIALIAS,
+                Image.LANCZOS,  # formerly ANTIALIAS (removed in Pillow 10)
                 Image.BILINEAR,
                 Image.BICUBIC,
                 Image.NEAREST)[resample]
             pil = pil.resize((w, h), meth)
         if (w, h) != (width_, height_) and width_ >= w and height_ >= h:
             im = Image.new("RGBA", (width_, height_), tuple(back))
-            im.paste(pil, ((width_ - w) / 2, (height_ - h) / 2), pil.convert("RGBA"))
+            im.paste(pil, ((width_ - w) // 2, (height_ - h) // 2), pil.convert("RGBA"))
         else:
             im = pil
 
@@ -933,10 +922,10 @@ class ShapedFrame(wx.Frame):
 
         cliSize = (width_, height_)
         self.SetClientSize(cliSize)
-        self.bmp = wx.BitmapFromImage(im)
+        self.bmp = wx.Bitmap(im)
         if self.hasAlpha:
             im.ConvertAlphaToMask()  # Here we can set threshold of alpha channel
-            self.region = wx.RegionFromBitmap(wx.BitmapFromImage(im))
+            self.region = wx.Region(wx.Bitmap(im))
             if self.shaped:
                 self.SetWindowShape()
 
@@ -945,8 +934,8 @@ class ShapedFrame(wx.Frame):
 
         if center:
             w, h = self.GetSize()
-            x = (monDim[display][2] - w) / 2
-            y = (monDim[display][3] - h) / 2
+            x = (monDim[display][2] - w) // 2
+            y = (monDim[display][3] - h) // 2
 
         self.SetPosition((monDim[display][0] + x, monDim[display][1] + y))
         if name:
@@ -1024,7 +1013,7 @@ class ShowPictureFrame(wx.Frame):
         self.SetBackgroundColour(wx.Colour(0, 0, 0))
         self.Bind(wx.EVT_LEFT_DCLICK, self.LeftDblClick)
         self.Bind(wx.EVT_CLOSE, self.OnClose)
-        bitmap = wx.EmptyBitmap(1, 1)
+        bitmap = wx.Bitmap(1, 1)
         self.staticBitmap = wx.StaticBitmap(self, -1, bitmap)
         self.staticBitmap.Bind(wx.EVT_LEFT_DCLICK, self.LeftDblClick)
         self.staticBitmap.Bind(wx.EVT_MOTION, self.ShowCursor)
@@ -1033,7 +1022,7 @@ class ShowPictureFrame(wx.Frame):
     def HideCursor(self):
         wx.CallAfter(
             self.staticBitmap.SetCursor,
-            wx.StockCursor(wx.CURSOR_BLANK)
+            wx.Cursor(wx.CURSOR_BLANK)
         )
 
     def LeftDblClick(self, dummyEvent):
@@ -1047,7 +1036,7 @@ class ShowPictureFrame(wx.Frame):
         BringHwndToFront(self.GetHandle())
         self.Raise()
         self.Update()
-        self.staticBitmap.SetCursor(wx.StockCursor(wx.CURSOR_BLANK))
+        self.staticBitmap.SetCursor(wx.Cursor(wx.CURSOR_BLANK))
 
     def SetPicture(self, picturePath = None, display = 0):
         if not picturePath:
@@ -1060,13 +1049,13 @@ class ShowPictureFrame(wx.Frame):
         if pil.size != (w, h):
             pil = pil.resize((w, h), Image.NEAREST)
 
-        bitmap = wx.BitmapFromBuffer(
+        bitmap = wx.Bitmap.FromBuffer(
             w, h, pil.convert('RGB').tobytes()
         )
         self.staticBitmap.SetBitmap(bitmap)
-        x = GetMonitorDimensions()[display][0] + (width_ - w) / 2
-        y = GetMonitorDimensions()[display][1] + (height_ - h) / 2
-        self.SetDimensions(x, y, w, h)
+        x = GetMonitorDimensions()[display][0] + (width_ - w) // 2
+        y = GetMonitorDimensions()[display][1] + (height_ - h) // 2
+        self.SetSize(x, y, w, h)
 
     def ShowCursor(self, event):
         self.staticBitmap.SetCursor(wx.NullCursor)
@@ -1252,13 +1241,13 @@ class DisplayImage(eg.ActionBase):
             size=(340, -1),
             initialValue=imageFile,
             labelText="",
-            fileMask='%s|*.jpg;*.bmp;*.gif;*.png|%s (*.*)|*.*' % (
+            fileMask='{}|*.jpg;*.bmp;*.gif;*.png|{} (*.*)|*.*'.format(
                 text.allImageFiles,
                 text.allFiles
             ),
             buttonText=eg.text.General.browse,
         )
-        filepathCtrl.textControl.SetToolTipString(text.toolTipFile)
+        filepathCtrl.textControl.SetToolTip(text.toolTipFile)
         displayChoice = eg.DisplayChoice(panel, display)
         xCoordLbl = wx.StaticText(panel, -1, text.xCoord)
         yCoordLbl = wx.StaticText(panel, -1, text.yCoord)
@@ -1370,7 +1359,7 @@ class DisplayImage(eg.ActionBase):
         otherSizer = wx.StaticBoxSizer(box1, wx.VERTICAL)
         otherSizer.Add(borderSizer, 0, wx.TOP, 0)
         otherSizer.Add(timeoutSizer, 0, wx.TOP, 4)
-        posAndSizeSizer = wx.FlexGridSizer(6, 2, hgap=20, vgap=1)
+        posAndSizeSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=1, hgap=20)
         posAndSizeSizer.Add(displayLbl, 0, wx.TOP, 0)
         posAndSizeSizer.Add((1, 1), 0, wx.TOP, 0)
         posAndSizeSizer.Add(displayChoice, 0, wx.TOP, 0)
@@ -1510,7 +1499,7 @@ class ShowPicture(eg.ActionBase):
             size=(340, -1),
             initialValue=imageFile,
             labelText="",
-            fileMask='%s|*.jpg;*.bmp;*.gif;*.png|%s (*.*)|*.*' % (
+            fileMask='{}|*.jpg;*.bmp;*.gif;*.png|{} (*.*)|*.*'.format(
                 text.allImageFiles,
                 text.allFiles
             ),
@@ -1586,7 +1575,7 @@ class ShowQRcode(eg.ActionBase):
             qr.add_data(data)
             qr.make(fit = True)
             img = qr.make_image()
-            buff = StringIO()
+            buff = BytesIO()
             img.save(buff)
             b64 = b64encode(buff.getvalue())
             if title in self.plugin.images:
@@ -1654,21 +1643,21 @@ class ShowQRcode(eg.ActionBase):
             textWidth = 105
         )
         titleCtrl = wx.TextCtrl(panel, -1, title)
-        titleLbl.SetToolTipString(self.text.titleTool)
-        titleCtrl.SetToolTipString(self.text.titleTool)
+        titleLbl.SetToolTip(self.text.titleTool)
+        titleCtrl.SetToolTip(self.text.titleTool)
         sizeModeLbl = wx.StaticText(panel, -1, self.text.sizeMode)
         sizeModeCtrl = wx.CheckBox(panel, -1, "")
         sizeModeCtrl.SetValue(sizeMode)
         box0 = wx.StaticBox(panel, -1, text.main)
         box1 = wx.StaticBox(panel, -1, text.other)
-        inTopSizer = wx.FlexGridSizer(1, 2, 5, 5)
+        inTopSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         inTopSizer.Add(wx.StaticText(panel, -1, text.data), 0, ACV)
         inTopSizer.Add(dataCtrl, 0, wx.EXPAND)
         inTopSizer.AddGrowableCol(1)
         topSizer = wx.StaticBoxSizer(box0, wx.VERTICAL)
         topSizer.Add(inTopSizer, 0, wx.EXPAND)
 
-        inOtherSizer = wx.FlexGridSizer(5, 2, 5, 5)
+        inOtherSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         inOtherSizer.AddGrowableCol(1)
         inOtherSizer.Add(wx.StaticText(panel, -1, text.display), 0, ACV)
         inOtherSizer.Add(displayChoice)
@@ -1734,7 +1723,7 @@ class Hibernate(__ComputerPowerAction):
     iconFile = "icons/Hibernate"
 
     def __call__(self, bForceClose=False):
-        thread.start_new_thread(
+        _thread.start_new_thread(
             ctypes.windll.Powrprof.SetSuspendState,
             (True, bForceClose, False)
         )
@@ -1844,7 +1833,7 @@ class Standby(__ComputerPowerAction):
     iconFile = "icons/Standby"
 
     def __call__(self, bForceClose=False):
-        thread.start_new_thread(
+        _thread.start_new_thread(
             ctypes.windll.Powrprof.SetSuspendState,
             (False, bForceClose, False)
         )
@@ -1901,12 +1890,12 @@ class ChangeMasterVolumeBy(eg.ActionBase):
             if not primaryDevice:
                 return "%s #%i: %.2f %%" % (self.name, deviceId + 1, value)
             else:
-                return "%s: %.2f %%" % (self.name, value)
+                return f"{self.name}: {value:.2f} %"
         else:
             if not primaryDevice:
                 return "%s #%i: %s %%" % (self.name, deviceId + 1, value)
             else:
-                return "%s: %s %%" % (self.name, value)
+                return f"{self.name}: {value} %"
 
 
 class GetMute(eg.ActionBase):
@@ -2009,17 +1998,17 @@ class PlaySound(eg.ActionWithStringParameter):
             self.prefix = prefix
 
         def run(self):
-            self.sound.Play(wx.SOUND_SYNC)
+            self.sound.Play(wx.adv.SOUND_SYNC)
             eg.TriggerEvent(self.suffix, prefix = self.prefix)
 
-    def __call__(self, wavfile, flags=wx.SOUND_ASYNC, evt = False):
-        self.sound = wx.Sound(wavfile)
-        suffix = "%s.%s" % (
-            "%s.%s" % (self.name.replace(' ', ''), self.text.eventSuffix),
+    def __call__(self, wavfile, flags=wx.adv.SOUND_ASYNC, evt = False):
+        self.sound = wx.adv.Sound(wavfile)
+        suffix = "{}.{}".format(
+            "{}.{}".format(self.name.replace(' ', ''), self.text.eventSuffix),
             os.path.splitext(os.path.split(wavfile)[1])[0].replace('.', '_')
         )
         prefix = self.plugin.name.replace(' ', '')
-        if flags == wx.SOUND_SYNC:
+        if flags == wx.adv.SOUND_SYNC:
             self.sound.Play(flags)
             if evt:
                 eg.TriggerEvent(suffix, prefix = prefix)
@@ -2029,11 +2018,11 @@ class PlaySound(eg.ActionWithStringParameter):
         else:
             self.sound.Play(flags)
 
-    def Configure(self, wavfile='', flags=wx.SOUND_ASYNC, evt = False):
+    def Configure(self, wavfile='', flags=wx.adv.SOUND_ASYNC, evt = False):
         panel = eg.ConfigPanel()
         text = self.text
         filepathCtrl = panel.FileBrowseButton(wavfile, fileMask=text.fileMask)
-        waitCheckbox = panel.CheckBox(flags == wx.SOUND_SYNC, text.text2)
+        waitCheckbox = panel.CheckBox(flags == wx.adv.SOUND_SYNC, text.text2)
         eventCheckbox = panel.CheckBox(evt, text.text3)
 
         panel.sizer.Add(panel.StaticText(text.text1), 0, wx.EXPAND)
@@ -2043,9 +2032,9 @@ class PlaySound(eg.ActionWithStringParameter):
 
         while panel.Affirmed():
             if waitCheckbox.IsChecked():
-                flags = wx.SOUND_SYNC
+                flags = wx.adv.SOUND_SYNC
             else:
-                flags = wx.SOUND_ASYNC
+                flags = wx.adv.SOUND_ASYNC
             panel.SetResult(
                 filepathCtrl.GetValue(),
                 flags,
@@ -2086,7 +2075,7 @@ class SetMasterVolume(eg.ActionBase):
         )
         style1 = wx.LEFT | wx.RIGHT
         style2 = wx.TOP
-        if isinstance(valueCtrl.ctrl, wx._controls.TextCtrl):
+        if isinstance(valueCtrl.ctrl, wx.TextCtrl):
             style1 |= wx.EXPAND
             style2 |= wx.EXPAND
         sizer2 = eg.HBoxSizer(
@@ -2110,12 +2099,12 @@ class SetMasterVolume(eg.ActionBase):
             if not primaryDevice:
                 return "%s #%i: %.2f %%" % (self.name, deviceId + 1, value)
             else:
-                return "%s: %.2f %%" % (self.name, value)
+                return f"{self.name}: {value:.2f} %"
         else:
             if not primaryDevice:
                 return "%s #%i: %s %%" % (self.name, deviceId + 1, value)
             else:
-                return "%s: %s %%" % (self.name, value)
+                return f"{self.name}: {value} %"
 
 
 class ToggleMute(eg.ActionBase):
@@ -2183,7 +2172,7 @@ def piltoimage(pil, hasAlpha):
     """
     Convert PIL Image to wx.Image.
     """
-    image = wx.EmptyImage(*pil.size)
+    image = wx.Image(*pil.size)
     rgbPil = pil.convert('RGB')
     if hasAlpha:
         image.SetData(rgbPil.tobytes())

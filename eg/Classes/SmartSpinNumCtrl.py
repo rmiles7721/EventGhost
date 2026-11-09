@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -72,7 +71,7 @@ class SmartSpinNumCtrl(wx.Window):
                 **self.kwargs
             )
             ctrl.numCtrl.Bind(wx.EVT_RIGHT_UP, self.OnRclick)
-            ctrl.numCtrl.SetToolTipString(eg.text.General.smartSpinTooltip)
+            ctrl.numCtrl.SetToolTip(eg.text.General.smartSpinTooltip)
             if init:
                 ctrl.SetValue(self.value)
         else:
@@ -82,10 +81,10 @@ class SmartSpinNumCtrl(wx.Window):
                 str(self.value),
             )
             ctrl.Bind(wx.EVT_RIGHT_UP, self.OnRclick)
-            ctrl.SetToolTipString(eg.text.General.smartSpinTooltip)
+            ctrl.SetToolTip(eg.text.General.smartSpinTooltip)
             if not init:
                 ctrl.SetValue(("", "{eg.result}", "{eg.event.payload}", "")[ctrlType])
-        szr.Add(ctrl, 1, wx.ALIGN_CENTER_VERTICAL | wx.EXPAND)
+        szr.Add(ctrl, 1, wx.EXPAND)
         szr.Layout()
         self.UpdateWidth(ctrl)
         return ctrl
@@ -101,10 +100,14 @@ class SmartSpinNumCtrl(wx.Window):
 
     def OnRclick(self, evt):
         if not hasattr(self, "popupId0"):
-            self.popupId0 = wx.NewId()
-            self.popupId1 = wx.NewId()
-            self.popupId2 = wx.NewId()
-            self.popupId3 = wx.NewId()
+            # keep the WindowIDRef objects alive, so the ids stay reserved
+            self._popupIdRefs = [wx.NewIdRef() for _ in range(4)]
+            (
+                self.popupId0,
+                self.popupId1,
+                self.popupId2,
+                self.popupId3,
+            ) = (ref.GetId() for ref in self._popupIdRefs)
             self.popups = (
                 self.popupId0,
                 self.popupId1,
@@ -134,7 +137,7 @@ class SmartSpinNumCtrl(wx.Window):
 
     def SetValue(self, value):
         if isinstance(self.ctrl, eg.Classes.SpinNumCtrl.SpinNumCtrl):
-            if isinstance(value, (str, unicode)):
+            if isinstance(value, str):
                 value = float(value)
             minValue, maxValue = self.ctrl.numCtrl.GetBounds()
             if maxValue is not None and value > maxValue:

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -82,7 +81,9 @@ class ActionBase(eg.ActionClass):
             hWinamp = FindWindow('Winamp v1.x')
             data = SendMessageTimeout(hWinamp, idMessage, wParam, lParam)
             sendWAActive =False
-            return data
+            # Winamp is a 32-bit application; keep the 32-bit unsigned result
+            # semantics of the original (32-bit) plugin on 64-bit Python.
+            return data & 0xFFFFFFFF
         except:
             sendWAActive =False
             raise self.Exceptions.ProgramNotRunning
@@ -124,19 +125,28 @@ class ActionBase(eg.ActionClass):
 
 
     def SetRepeat(self, newVal = None):
-        newVal = int(newVal if (1 >= newVal >= 0) else not self.GetRepeat())
+        newVal = int(
+            newVal if (newVal is not None and 1 >= newVal >= 0)
+            else not self.GetRepeat()
+        )
         self.SendCommand(WM_WA_IPC, newVal, WA_SETREPEATSTATUS)
         return newVal
 
 
     def SetRepeatTrack(self, newVal = None):
-        newVal = int(newVal if (1 >= newVal >= 0) else not self.GetRepeatTrack())
+        newVal = int(
+            newVal if (newVal is not None and 1 >= newVal >= 0)
+            else not self.GetRepeatTrack()
+        )
         self.SendCommand(WM_WA_IPC, newVal, WA_SETREPTRACKSTATUS)
         return newVal
 
 
     def SetShuffle(self, newVal = None):
-        newVal = int(newVal if (1 >= newVal >= 0) else not self.GetShuffle())
+        newVal = int(
+            newVal if (newVal is not None and 1 >= newVal >= 0)
+            else not self.GetShuffle()
+        )
         self.SendCommand(WM_WA_IPC, newVal, WA_SETSHUFFLESTATUS)
         return newVal
 
@@ -246,9 +256,9 @@ class Winamp(eg.PluginClass):
 
 # Here we define a thread for listening to some changes of winamp and trigger events
     def __start__(self):
-        self.oldPlaylistLength=u""
-        self.oldPlaylistPosition=u""
-        self.oldPlayStatus=u""
+        self.oldPlaylistLength=""
+        self.oldPlaylistPosition=""
+        self.oldPlayStatus=""
         self.oldPlayerStatus=2
         self.stopThreadEvent = Event()
         thread = Thread(
@@ -261,14 +271,14 @@ class Winamp(eg.PluginClass):
         self.stopThreadEvent.set()
 
     def Receive(self, stopThreadEvent):
-        while not stopThreadEvent.isSet():
+        while not stopThreadEvent.is_set():
             try:
                 tempObject=GetLength()
-                newPlaylistLength=unicode(tempObject())
+                newPlaylistLength=str(tempObject())
                 tempObject=GetPosition()
-                newPlaylistPosition=unicode(tempObject())
+                newPlaylistPosition=str(tempObject())
                 tempObject=GetPlayingStatusNow()
-                newPlayStatus=unicode(tempObject())
+                newPlayStatus=str(tempObject())
                 if self.oldPlayerStatus!=1:
                   self.oldPlayerStatus=1
                   self.TriggerEvent("Status.Changed.On")
@@ -502,7 +512,6 @@ WA_SETEQDATA        = 128#SendMessage(hwnd_winamp,WM_WA_IPC,pos,IPC_GETEQDATA); 
 WA_ENQUEUEPLAYLIST  = 129#??
 WA_GETPLAYLISTTITLE = 212#?!
 
-WM_USER = 1024
 WM_WA_IPC = WM_USER
 
 
@@ -613,7 +622,7 @@ class GetVolume(ActionBase):
         volume = self.SendCommand(WM_WA_IPC, -666, WA_SETVOLUME)
         if volume is None:
             return
-        return math.floor(volume / 2.55)
+        return float(math.floor(volume / 2.55))
 
 
 class SetVolume(ActionBase):
@@ -653,7 +662,7 @@ class ChangeVolume(ActionBase):
         volume = self.SendCommand(WM_WA_IPC, -666, WA_SETVOLUME)
         if volume is None:
             return
-        volume = math.floor(volume / 2.55) + percentage
+        volume = float(math.floor(volume / 2.55)) + percentage
         if volume < 0.0:
             volume = 0.0
         elif volume > 100.0:
@@ -686,7 +695,7 @@ class GetBalance(ActionBase):
         else:
             if balance>128:
                 balance-=4294967296
-        return math.floor(balance / 1.27)
+        return float(math.floor(balance / 1.27))
 
 
 class SetBalance(ActionBase):
@@ -763,15 +772,6 @@ class JumpToTrackNr(ActionBase):
         panel.AddLine(self.text.text1, valueCtrl)
         while panel.Affirmed():
             panel.SetResult(int(valueCtrl.GetValue()))
-
-
-
-class GetShuffleStatus(ActionBase):
-    name = "Get Shuffle Status"
-    description = "Gets the shuffle status 1 = shuffle on,  0 = shuffle off."
-
-    def __call__(self):
-        return self.SendCommand(WM_WA_IPC, 0, WA_GETSHUFFLESTATUS)
 
 
 
@@ -884,7 +884,7 @@ class JumpToFile(ActionBase):
             # Skinned JTFE doesn't auto-focus itself, so let's do that manually
             hwnd = FindWindow("BaseWindow_RootWnd", "Jump to file")
             BringHwndToFront(hwnd)
-        except WindowsError:
+        except OSError:
             pass  # Window not found; user is probably using unskinned JTFE
 
 
@@ -927,7 +927,7 @@ class Command(ActionBase):
     def GetLabel(self, idMessage, wParam, lParam):
         return self.text.label+str(idMessage)+","+str(wParam)+","+str(lParam)
 
-    def Configure(self, idMessage=1024, wParam="0", lParam="0"):
+    def Configure(self, idMessage=1024, wParam=0, lParam=0):
         panel = eg.ConfigPanel()
         valueCtrl1 = panel.SpinIntCtrl(idMessage, min=0)
         valueCtrl2 = panel.SpinIntCtrl(wParam, min=0)

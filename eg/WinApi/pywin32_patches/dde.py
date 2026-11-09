@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -25,19 +24,19 @@ from ctypes import (
     POINTER,
     WINFUNCTYPE,
     c_char_p,
-    c_void_p,
     c_int,
-    c_ulong,
-    c_char_p
+    c_size_t,
+    c_ssize_t,
+    c_void_p,
+    create_unicode_buffer,
+    string_at,
 )
 from ctypes.wintypes import (
     BOOL,
     DWORD,
-    BYTE,
-    INT,
     LPCWSTR,
+    LPWSTR,
     UINT,
-    ULONG
 )
 import time
 
@@ -48,7 +47,13 @@ HSZ = c_void_p
 LPBYTE = c_char_p
 LPDWORD = POINTER(DWORD)
 LPSTR = c_char_p
-ULONG_PTR = c_ulong
+ULONG_PTR = c_size_t
+
+# Code pages for DdeCreateStringHandle / DdeQueryString
+CP_WINUNICODE = 1200
+
+# CF_TEXT data is in the ANSI code page
+DDE_TEXT_ENCODING = "mbcs"
 
 # See windows/ddeml.h for declaration of struct CONVCONTEXT
 PCONVCONTEXT = c_void_p
@@ -148,12 +153,12 @@ DDECALLBACK = WINFUNCTYPE(
 )
 
 
-class DDE(object):
+class DDE:
     """Object containing all the DDE functions"""
     AccessData = get_winfunc(
         "user32",
         "DdeAccessData",
-        LPBYTE,
+        c_void_p,
         (HDDEDATA, LPDWORD)
     )
     ClientTransaction = get_winfunc(
@@ -206,9 +211,9 @@ class DDE(object):
     )
     QueryString = get_winfunc(
         "user32",
-        "DdeQueryStringA",
+        "DdeQueryStringW",
         DWORD,
-        (DWORD, HSZ, LPSTR, DWORD, c_int)
+        (DWORD, HSZ, LPWSTR, DWORD, c_int)
     )
     UnaccessData = get_winfunc("user32", "DdeUnaccessData", BOOL, (HDDEDATA,))
     Uninitialize = get_winfunc("user32", "DdeUninitialize", BOOL, (DWORD,))
@@ -222,10 +227,27 @@ class DDEError(RuntimeError):
             RuntimeError.__init__(self, msg)
         else:
             RuntimeError.__init__(self,
-                "%s (err=%s)" % (msg, hex(DDE.GetLastError(idInst))))
+                f"{msg} (err={hex(DDE.GetLastError(idInst))})")
 
 
-class DDEClient(object):
+def _ToDdeText(value):
+    if isinstance(value, str):
+        return value.encode(DDE_TEXT_ENCODING)
+    return bytes(value)
+
+
+def _FromDdeData(pData, size):
+    """Copy CF_TEXT data from a DDE data handle and return it as str."""
+    if not pData:
+        return None
+    data = string_at(pData, size)
+    nul = data.find(b"\0")
+    if nul != -1:
+        data = data[:nul]
+    return data.decode(DDE_TEXT_ENCODING, "replace")
+
+
+class DDEClient:
     """The DDEClient class.
 
     Use this class to create and manage a connection to a service/topic.  To get
@@ -252,8 +274,10 @@ class DDEClient(object):
         pass
 
     def ConnectTo(self, service, topic):
-        hszService = DDE.CreateStringHandle(self._idInst, service, 1200)
-        hszTopic = DDE.CreateStringHandle(self._idInst, topic, 1200)
+        hszService = DDE.CreateStringHandle(
+            self._idInst, service, CP_WINUNICODE
+        )
+        hszTopic = DDE.CreateStringHandle(self._idInst, topic, CP_WINUNICODE)
         self._hConv = DDE.Connect(
             self._idInst,
             hszService,
@@ -283,7 +307,7 @@ class DDEClient(object):
         """Request updates when DDE data changes."""
         from ctypes import byref
 
-        hszItem = DDE.CreateStringHandle(self._idInst, item, 1200)
+        hszItem = DDE.CreateStringHandle(self._idInst, item, CP_WINUNICODE)
         hDdeData = DDE.ClientTransaction(LPBYTE(), 0, self._hConv, hszItem,
             CF_TEXT, XTYP_ADVSTOP if stop else XTYP_ADVSTART, TIMEOUT_ASYNC,
             LPDWORD())
@@ -297,6 +321,7 @@ class DDEClient(object):
 
     def Exec(self, command, timeout=5000):
         """Execute a DDE command."""
+        command = _ToDdeText(command)
         pData = c_char_p(command)
         cbData = DWORD(len(command) + 1)
         hDdeData = DDE.ClientTransaction(
@@ -317,7 +342,7 @@ class DDEClient(object):
         """Request data from DDE service."""
         from ctypes import byref
 
-        hszItem = DDE.CreateStringHandle(self._idInst, item, 1200)
+        hszItem = DDE.CreateStringHandle(self._idInst, item, CP_WINUNICODE)
         hDdeData = DDE.ClientTransaction(
             LPBYTE(),
             0,
@@ -336,18 +361,26 @@ class DDEClient(object):
         if timeout != TIMEOUT_ASYNC:
             pdwSize = DWORD(0)
             try:
-                pData = DDE.AccessData(hDdeData, byref(pdwSize))
-            except:
+                p = DDE.AccessData(hDdeData, byref(pdwSize))
+                if p:
+                    pData = _FromDdeData(p, pdwSize.value)
+                    DDE.UnaccessData(hDdeData)
+            except Exception:
                 pData = None
+            DDE.FreeDataHandle(hDdeData)
 
         if not pData:
             time.sleep(0.05)
             pData = self.request(item)
         return pData
 
+    # pywin32 dde compatible spellings
+    Request = request
+    Advise = advise
+
     def callback(self, value, item=None):
         """Calback function for advice."""
-        print "%s: %s" % (item, value)
+        print(f"{item}: {value}")
 
     def _callback(
         self,
@@ -361,25 +394,28 @@ class DDEClient(object):
         dwData2
     ):
         # if wType == XTYP_ADVDATA:
-        from ctypes import byref, create_string_buffer
+        from ctypes import byref
 
+        if not hDdeData:
+            return DDE_FACK
         dwSize = DWORD(0)
         pData = DDE.AccessData(hDdeData, byref(dwSize))
         if pData:
-            item = create_string_buffer('\000' * 128)
-            DDE.QueryString(self._idInst, hsz2, item, 128, 1004)
-            self.callback(pData, item.value)
+            value = _FromDdeData(pData, dwSize.value)
             DDE.UnaccessData(hDdeData)
+            item = create_unicode_buffer(128)
+            DDE.QueryString(self._idInst, hsz2, item, 128, CP_WINUNICODE)
+            self.callback(value, item.value)
         return DDE_FACK
 
 
 def WinMSGLoop():
     """Run the main windows message loop."""
-    from ctypes import POINTER, byref, c_ulong
-    from ctypes.wintypes import BOOL, HWND, MSG, UINT
+    from ctypes import byref
+    from ctypes.wintypes import HWND, MSG
 
     LPMSG = POINTER(MSG)
-    LRESULT = c_ulong
+    LRESULT = c_ssize_t
     GetMessage = get_winfunc(
         "user32",
         "GetMessageW",

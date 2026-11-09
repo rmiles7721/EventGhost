@@ -1,20 +1,22 @@
+#define PY_SSIZE_T_CLEAN
 #include "Python.h"
-#define _WIN32_WINNT 0x501
-#include "windows.h"
+#include <windows.h>
 #include "utils.h"
 #include "hooks.h"
+#include "mousehook.h"
 
-PyObject* gPyMouseCallback = NULL;
+static PyObject* gPyMouseCallback = NULL;
 HHOOK oldMouseHook = NULL;
 
 
 LRESULT CALLBACK MouseHookProc(int nCode, WPARAM wParam, LPARAM lParam) 
 {
-	PyObject *arglist, *pyRes;
+	PyObject *callback, *pyRes;
 	PyGILState_STATE gil;
+	BOOL block = FALSE;
 	PMSLLHOOKSTRUCT mhs;
 	static BOOL mouseState[5] = {FALSE, FALSE, FALSE, FALSE, FALSE};
-	char *mesg = NULL;
+	const char *mesg = NULL;
 	int buttonNum = 0;
 	int param = 0;
 	
@@ -106,29 +108,29 @@ LRESULT CALLBACK MouseHookProc(int nCode, WPARAM wParam, LPARAM lParam)
 			//default:
 			//	DBG("unknown mouse message");
 		}
-		if (mesg && gPyMouseCallback)
+		if (mesg && gPyMouseCallback && !Py_IsFinalizing())
 		{
 			gil = PyGILState_Ensure();
-			arglist = Py_BuildValue("(sii)", mesg, buttonNum, param);
-
-			pyRes = PyObject_CallObject(gPyMouseCallback, arglist);
-			if(pyRes == NULL)
+			// Re-read under the GIL; SetMouseCallback might have replaced it.
+			callback = gPyMouseCallback;
+			if (callback != NULL)
 			{
-				PyErr_Print();
-			}else{
-				if (Py_True == pyRes)
+				Py_INCREF(callback);
+				pyRes = PyObject_CallFunction(callback, "sii", mesg, buttonNum, param);
+				if (pyRes == NULL)
 				{
-					Py_XDECREF(pyRes);
-					Py_DECREF(arglist);
-					PyGILState_Release(gil);
-					//gkhd.blocked = TRUE;
-					return 42;
+					PyErr_Print();
 				}
-				Py_XDECREF(pyRes);
+				else
+				{
+					block = (pyRes == Py_True);
+					Py_DECREF(pyRes);
+				}
+				Py_DECREF(callback);
 			}
-
-			Py_DECREF(arglist);
 			PyGILState_Release(gil);
+			if (block)
+				return 42;
 		}
 		//print("%i: x:%i, y:%i", mhs->time, mhs->pt.x, mhs->pt.y);
 	}
@@ -138,31 +140,35 @@ LRESULT CALLBACK MouseHookProc(int nCode, WPARAM wParam, LPARAM lParam)
 
 PyObject *
 SetMouseCallback(PyObject *self, PyObject *args)
+// def SetMouseCallback(callback) => None
 {
 	PyObject* callback;
 
 	if (!PyArg_ParseTuple(args, "O", &callback))
-	{
-		PyErr_Print();
 		return NULL;
-	}
-	Py_XDECREF(gPyMouseCallback);
 	if (callback == Py_None)
 	{
-		callback = NULL;
+		Py_CLEAR(gPyMouseCallback);
 	}
-	Py_XINCREF(callback);
-	gPyMouseCallback = callback;
+	else
+	{
+		Py_INCREF(callback);
+		Py_XSETREF(gPyMouseCallback, callback);
+	}
 	Py_RETURN_NONE;
 }
 
 
 void SetMouseHook(HINSTANCE hMod)
 {
-	oldMouseHook = SetWindowsHookEx(WH_MOUSE_LL, MouseHookProc, (HINSTANCE) hMod, 0);
+	oldMouseHook = SetWindowsHookExW(WH_MOUSE_LL, MouseHookProc, (HINSTANCE) hMod, 0);
 }
 
 void UnsetMouseHook(void)
 {
-	UnhookWindowsHookEx(oldMouseHook);
+	if (oldMouseHook != NULL)
+	{
+		UnhookWindowsHookEx(oldMouseHook);
+		oldMouseHook = NULL;
+	}
 }

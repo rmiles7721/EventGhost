@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -20,24 +19,23 @@ import os
 import wx
 from tempfile import mkstemp
 from threading import Lock
-from types import ClassType
-from xml.etree import cElementTree as ElementTree
+
+from xml.etree import ElementTree as ElementTree
 
 # Local imports
 import eg
 
-class Document(object):
+class Document:
     def __init__(self):
         class ItemMixin:
             document = self
             root = None
         self.ItemMixin = ItemMixin
-        itemNamespace = {}
         self.XMLTag2ClassDict = {}
 
         def MakeCls(name):
             baseCls = getattr(eg, name)
-            cls = ClassType(name, (ItemMixin, baseCls), itemNamespace)
+            cls = type(name, (ItemMixin, baseCls), {})
             self.XMLTag2ClassDict[cls.xmlTag.lower()] = cls
             return cls
 
@@ -291,7 +289,7 @@ class Document(object):
             filename = "Example"
         else:
             filename = os.path.splitext(os.path.basename(self.filePath))[0]
-        return "EventGhost %s - %s" % (eg.Version.string, filename)
+        return f"EventGhost {eg.Version.string} - {filename}"
 
     @eg.LogItWithReturn
     def HideFrame(self):
@@ -388,7 +386,7 @@ class Document(object):
         if self.CheckFileNeedsSave() == wx.ID_CANCEL:
             return wx.ID_CANCEL
         if filePath is None:
-            filePath = self.AskFile(wx.OPEN)
+            filePath = self.AskFile(wx.FD_OPEN)
         if filePath is None:
             return wx.ID_CANCEL
         self.StartSession(filePath)
@@ -438,7 +436,7 @@ class Document(object):
         return wx.ID_YES
 
     def SaveAs(self):
-        filePath = self.AskFile(style=wx.SAVE | wx.OVERWRITE_PROMPT)
+        filePath = self.AskFile(style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
         if filePath is None:
             return wx.ID_CANCEL
         self.WriteFile(filePath)
@@ -522,10 +520,10 @@ class Document(object):
         tmpFile, tmpPath = mkstemp(".xml", "$", os.path.dirname(filePath))
         os.close(tmpFile)
         try:
-            tmpFile = file(tmpPath, "wb+")
-            tmpFile.write('<?xml version="1.0" encoding="UTF-8" ?>\r\n')
-            self.root.WriteXmlString(tmpFile.write)
-            tmpFile.close()
+            # newline="" because WriteXmlString() writes '\r\n' itself
+            with open(tmpPath, "w", encoding="utf-8", newline="") as tmpFile:
+                tmpFile.write('<?xml version="1.0" encoding="UTF-8" ?>\r\n')
+                self.root.WriteXmlString(tmpFile.write)
             try:
                 os.remove(filePath)
             except:
@@ -564,7 +562,10 @@ class SaveChangesDialog(wx.Dialog):
 
         sizer = wx.BoxSizer(wx.HORIZONTAL)
         sizer.Add(staticBitmap, 0, wx.ALL, 12)
-        sizer.Add(messageCtrl, 0, wx.ALIGN_CENTER | wx.LEFT | wx.TOP | wx.RIGHT, 6)
+        sizer.Add(
+            messageCtrl, 0,
+            wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.TOP | wx.RIGHT, 6
+        )
         buttonSizer = wx.BoxSizer(wx.HORIZONTAL)
         buttonSizer.Add(saveButton, 0, wx.LEFT | wx.RIGHT, 3)
         buttonSizer.Add(dontSaveButton, 0, wx.LEFT | wx.RIGHT, 3)

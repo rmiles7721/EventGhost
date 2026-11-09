@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,6 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import types
 import wx
 
 class BoxedGroup(wx.StaticBoxSizer):
@@ -26,7 +24,7 @@ class BoxedGroup(wx.StaticBoxSizer):
         self.items = []
         for item in items:
             lineSizer = wx.BoxSizer(wx.HORIZONTAL)
-            if isinstance(item, types.StringTypes):
+            if isinstance(item, str):
                 labelCtrl = wx.StaticText(parent, -1, item)
                 lineSizer.Add(
                     labelCtrl,
@@ -35,10 +33,10 @@ class BoxedGroup(wx.StaticBoxSizer):
                     5
                 )
                 self.items.append([labelCtrl])
-            elif isinstance(item, (types.ListType, types.TupleType)):
+            elif isinstance(item, (list, tuple)):
                 lineItems = []
                 for subitem in item:
-                    if isinstance(subitem, types.StringTypes):
+                    if isinstance(subitem, str):
                         subitem = wx.StaticText(parent, -1, subitem)
                         lineSizer.Add(
                             subitem,

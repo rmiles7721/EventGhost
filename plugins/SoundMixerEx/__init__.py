@@ -26,8 +26,6 @@ from eg.WinApi.Dynamic.Mmsystem import (
     MIXERCONTROL,
     MIXERLINECONTROLS,
     MIXERLINE,
-    MIXERCONTROL,
-    MIXERLINECONTROLS,
     MIXERCONTROLDETAILS,
     MIXERCONTROLDETAILS_UNSIGNED,
     mixerOpen,
@@ -50,7 +48,6 @@ from eg.WinApi.Dynamic.Mmsystem import (
 
     MIXERCONTROL_CT_CLASS_MASK,
     MIXERCONTROL_CT_CLASS_FADER,
-    MIXERCONTROL_CONTROLTYPE_VOLUME,
     MIXERCONTROL_CONTROLTYPE_BASS,
     MIXERCONTROL_CONTROLTYPE_TREBLE,
     MIXERCONTROL_CONTROLTYPE_EQUALIZER,
@@ -79,7 +76,6 @@ from eg.WinApi.Dynamic.Mmsystem import (
     MIXERCONTROL_CONTROLTYPE_BUTTON,
     MIXERCONTROL_CONTROLTYPE_LOUDNESS,
     MIXERCONTROL_CONTROLTYPE_MONO,
-    MIXERCONTROL_CONTROLTYPE_MUTE,
     MIXERCONTROL_CONTROLTYPE_ONOFF,
     MIXERCONTROL_CONTROLTYPE_STEREOENH,
     MIXERCONTROL_CT_CLASS_TIME,
@@ -167,7 +163,12 @@ MIXER_CONTROL_CLASSES = {
 
 
 
-class SoundMixerWin32():
+class SoundMixerException(Exception):
+    pass
+
+
+
+class SoundMixerWin32:
 
     #def __init__(self):
         # Nothing to do here yet
@@ -288,7 +289,7 @@ class SoundMixerWin32():
         result = []
 
         hmixer = self.GetMixer(deviceId)
-        if mixerGetDevCaps(hmixer, byref(mixercaps), sizeof(MIXERCAPS)):
+        if mixerGetDevCaps(hmixer.value or 0, byref(mixercaps), sizeof(MIXERCAPS)):
             raise SoundMixerException()
 
         for i in range(mixercaps.cDestinations):
@@ -421,18 +422,18 @@ class SoundMixerEx(eg.PluginClass):
                 if src != srcLast:
                     srcItem = treeCtrl.AppendItem(dstItem, src)
                     srcLast = src
-                item = treeCtrl.AppendItem(srcItem, "%s (%s)" % (name, type))
-                name = "%s - %s - %s" % (dst, src, name)
+                item = treeCtrl.AppendItem(srcItem, f"{name} ({type})")
+                name = f"{dst} - {src} - {name}"
             else:
-                item = treeCtrl.AppendItem(dstItem, "%s (%s)" % (name, type))
-                name = "%s - %s" % (dst, name)
+                item = treeCtrl.AppendItem(dstItem, f"{name} ({type})")
+                name = f"{dst} - {name}"
 
             if multipleMixers:
-                name = "'%s' on '%s'" % (name, mixer)
+                name = f"'{name}' on '{mixer}'"
             else:
                 name = "'%s'" % (name)
 
-            treeCtrl.SetPyData(item, (mixerid, controlid, name))
+            treeCtrl.SetItemData(item, (mixerid, controlid, name))
 
             if mixerid == mixerSelect and controlid == controlSelect:
                     treeCtrl.SelectItem(item)
@@ -449,7 +450,7 @@ class SetSoundSwitch(eg.ActionClass):
 
     def __call__(self, deviceId=-1, controlId=-1, name="", value=0):
         if deviceId == -1 or controlId == -1:
-            self.printError("No device/control selected")
+            self.PrintError("No device/control selected")
         else:
             if value == 0:
                 value = False
@@ -487,7 +488,7 @@ class SetSoundSwitch(eg.ActionClass):
         panel.sizer.Add(actionCtrl)
 
         while panel.Affirmed():
-            data = treeCtrl.GetPyData(treeCtrl.GetSelection())
+            data = treeCtrl.GetItemData(treeCtrl.GetSelection())
             if data is not None:
                 (deviceId, controlId, name) = data
                 value = actionCtrl.GetValue()
@@ -501,7 +502,7 @@ class SetSoundFader(eg.ActionClass):
 
     def __call__(self, deviceId=-1, controlId=-1, name="", value=0, relative=1):
         if deviceId == -1 or controlId == -1:
-            self.printError("No device/control selected")
+            self.PrintError("No device/control selected")
         else:
             if relative == 1:
                 value += self.plugin.mixer.GetFaderValue(deviceId, controlId)
@@ -541,7 +542,7 @@ class SetSoundFader(eg.ActionClass):
         panel.sizer.Add(valueCtrl)
 
         while panel.Affirmed():
-            data = treeCtrl.GetPyData(treeCtrl.GetSelection())
+            data = treeCtrl.GetItemData(treeCtrl.GetSelection())
             if data is not None:
                 (deviceId, controlId, name) = data
                 relative = actionCtrl.GetValue()

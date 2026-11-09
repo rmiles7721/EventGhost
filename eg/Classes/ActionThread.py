@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-from time import clock
+from time import perf_counter as clock
 
 # Local imports
 import eg
@@ -41,9 +40,9 @@ class ActionThread(eg.ThreadWorker):
     def HandleAction(self, action):
         try:
             action()
-        except eg.PluginBase.Exception, exc:
+        except eg.PluginBase.Exception as exc:
             pluginInfo = exc.obj.info
-            eg.PrintError(exc.message, source=pluginInfo.treeItem)
+            eg.PrintError(str(exc), source=pluginInfo.treeItem)
             pluginInfo.lastException = exc
             pluginInfo.treeItem.Refresh()
 
@@ -88,20 +87,20 @@ class ActionThread(eg.ThreadWorker):
         eg.PrintDebugNotice("XML loaded in %f seconds." % (clock() - start))
 
         missingHardwareIds = (
-            set(eg.WinUsb.ListDevices().iterkeys()) -
-            set(pluginInfo.info.hardwareId for pluginInfo in eg.pluginList)
+            set(eg.WinUsb.ListDevices().keys()) -
+            {pluginInfo.info.hardwareId for pluginInfo in eg.pluginList}
         )
         missingPlugins = [
-            pluginInfo for pluginInfo in eg.pluginManager.database.itervalues()  # NOQA
+            pluginInfo for pluginInfo in eg.pluginManager.database.values()  # NOQA
             if pluginInfo.hardwareId in missingHardwareIds
         ]
         if missingPlugins:
-            print "EventGhost has found devices on your system, that can be "
-            print "handled by the following plugins and are not loaded by your"
-            print "current configuration:"
+            print("EventGhost has found devices on your system, that can be ")
+            print("handled by the following plugins and are not loaded by your")
+            print("current configuration:")
             for pluginInfo in missingPlugins:
-                print "   -", pluginInfo.name
-            print "If you want to use them, please add the missing plugins."
+                print("   -", pluginInfo.name)
+            print("If you want to use them, please add the missing plugins.")
 
         payload = dict(
             IsLocalAdmin=User.IsLocalAdmin(),

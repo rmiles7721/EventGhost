@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -19,7 +18,7 @@
 import comtypes
 
 
-class GUIDBase(object):
+class GUIDBase:
 
     def __init__(self, target, guid=None):
         self.target = target
@@ -28,7 +27,7 @@ class GUIDBase(object):
         else:
             try:
                 guid = comtypes.GUID(guid)
-            except WindowsError:
+            except OSError:
                 guid = comtypes.GUID.create_new()
         self.guid = str(guid)
 
@@ -38,17 +37,18 @@ class GUIDBase(object):
     def __str__(self):
         return self.guid
 
-    def __unicode__(self):
-        return unicode(self.guid)
-
     def __getattr__(self, item):
+        # avoid infinite recursion if 'target' isn't set yet (e.g. while
+        # copying/unpickling) and don't forward special lookups
+        if item == "target" or item.startswith("__"):
+            raise AttributeError(item)
         if item in self.__dict__:
             return self.__dict__[item]
 
         if hasattr(self.target, item):
             return getattr(self.target, item)
 
-        raise AttributeError('%r does not have attribute %r' % (self, item))
+        raise AttributeError(f'{self!r} does not have attribute {item!r}')
 
     def __call__(self):
         return self.target
@@ -63,7 +63,7 @@ class GuidException(Exception):
         return 'No GUID %r exists' % self.guid
 
 
-class GUID(object):
+class GUID:
 
     GuidException = GuidException
 

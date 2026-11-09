@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,10 +15,9 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import codecs
 import hashlib
 import os
-import Queue
+import queue
 import string
 import threading
 import wx
@@ -27,6 +25,9 @@ from ctypes import (
     addressof,
     byref,
     c_ubyte,
+    c_uint,
+    c_void_p,
+    c_wchar_p,
     cast,
     create_string_buffer,
     create_unicode_buffer,
@@ -37,7 +38,7 @@ from ctypes import (
     WinError,
     wstring_at,
 )
-from ctypes.wintypes import DWORD
+from ctypes.wintypes import BOOL, DWORD, HWND
 from os.path import join, dirname
 
 # Local imports
@@ -79,6 +80,9 @@ from eg.WinApi.PipedProcess import ExecAs
 DI_FLAGSEX_INSTALLEDDRIVER = 0x04000000
 
 PUBYTE = POINTER(c_ubyte)
+
+# pointer-sized restypes come back unsigned, so -1 is 0xFFFF...FFFF on x64
+_INVALID_HANDLES = (None, INVALID_HANDLE_VALUE, c_void_p(-1).value)
 
 DRIVER_VERSION = "1.0.2.0"
 DRIVER_PROVIDER = "EventGhost"
@@ -210,8 +214,8 @@ class Text(eg.TranslatableStrings):
     )
 
 
-class WinUsb(object):
-    installQueue = Queue.Queue()
+class WinUsb:
+    installQueue = queue.Queue()
     installThreadLock = threading.Lock()
     installThread = None
 
@@ -266,7 +270,8 @@ class WinUsb(object):
                 hardwareIds.append(hardwareId)
                 names.append(name)
 
-        outfile = codecs.open(infPath, "w", 'mbcs')
+        # INF files without a BOM are read in the system ANSI code page
+        outfile = open(infPath, "w", encoding="mbcs")
         template = string.Template(HEADER)
         outfile.write(template.substitute(DRIVER_VERSION=DRIVER_VERSION))
         outfile.write("[Remotes.NTx86]\n")
@@ -313,7 +318,7 @@ class WinUsb(object):
             raise WinError()
         err = GetLastError()
         if err == ERROR_INSUFFICIENT_BUFFER:
-            hardwareId = create_unicode_buffer(buffersize.value / 2)
+            hardwareId = create_unicode_buffer(buffersize.value // 2)
         else:
             raise WinError(err)
         if not SetupDiGetDeviceRegistryProperty(
@@ -335,7 +340,7 @@ class WinUsb(object):
         hDevInfo = SetupDiGetClassDevs(
             classGuid, None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE
         )
-        if hDevInfo == INVALID_HANDLE_VALUE:
+        if hDevInfo in _INVALID_HANDLES:
             raise WinError()
 
         deviceInterfaceData = SP_DEVICE_INTERFACE_DATA()
@@ -425,9 +430,9 @@ class WinUsb(object):
                     "subprocess",
                     eg.WindowsVersion >= 'Vista' or not IsAdmin(),
                     "call",
-                    cmdLine.encode('mbcs'),
+                    cmdLine,
                 )
-            except WindowsError, exc:
+            except OSError as exc:
                 #only silence "User abort"
                 if exc.winerror != 1223:
                     raise
@@ -445,7 +450,7 @@ class WinUsb(object):
             0,
             DIGCF_PRESENT | DIGCF_ALLCLASSES
         )
-        if hDevInfo == INVALID_HANDLE_VALUE:
+        if hDevInfo in _INVALID_HANDLES:
             raise WinError()
         deviceInfoData = SP_DEVINFO_DATA()
         deviceInfoData.cbSize = sizeof(SP_DEVINFO_DATA)
@@ -569,7 +574,7 @@ class WinUsb(object):
     Close = Stop
 
 
-class DeviceInfo(object):
+class DeviceInfo:
     def __init__(self, name, version, hardwareId, provider):
         self.name = name
         self.version = version
@@ -577,12 +582,12 @@ class DeviceInfo(object):
         self.provider = provider
 
     def __repr__(self):
-        return "DeviceInfo(%r, %r, %r, %r)" % (
+        return "DeviceInfo({!r}, {!r}, {!r}, {!r})".format(
             self.name, self.version, self.hardwareId, self.provider
         )
 
 
-class UsbDevice(object):
+class UsbDevice:
     dll = None
 
     def __init__(self, winUsb, callback, dataSize, suppressRepeat):
@@ -617,9 +622,14 @@ class UsbDevice(object):
 
     def Start(self):
         if self.dll is None:
-            self.__class__.dll = WinDLL(
-                join(eg.sitePackagesDir, "WinUsbWrapper.dll").encode('mbcs')
-            )
+            dll = WinDLL(join(eg.sitePackagesDir, "WinUsbWrapper.dll"))
+            # PThreadParams Start(HWND, UINT, WCHAR*, UINT, BOOL)
+            dll.Start.restype = c_void_p
+            dll.Start.argtypes = [HWND, c_uint, c_wchar_p, c_uint, BOOL]
+            # void Stop(PThreadParams)
+            dll.Stop.restype = None
+            dll.Stop.argtypes = [c_void_p]
+            self.__class__.dll = dll
         msgId = eg.messageReceiver.AddWmUserHandler(self.MsgHandler)
         devicePath = self.FindDevicePath()
         self.threadId = self.dll.Start(

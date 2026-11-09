@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -20,20 +19,20 @@ import os
 import stat
 import warnings
 from os.path import join
-from urlparse import urlparse
+from urllib.parse import urlparse
 
 with warnings.catch_warnings():
     warnings.simplefilter("ignore", DeprecationWarning)
     import paramiko
 
-class SftpSync(object):
+class SftpSync:
     def __init__(self, url):
         self.url = url
         host = urlparse(url)
         self.remotePath = host.path
         self.sshClient = paramiko.SSHClient()
         self.sshClient.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        print "connecting:", host.hostname
+        print("connecting:", host.hostname)
         self.sshClient.connect(
             host.hostname,
             host.port,
@@ -44,13 +43,13 @@ class SftpSync(object):
 
     def ClearDirectory(self, remotePath, excludes=()):
         remotePath = FixRemotePath(remotePath)
-        print "clearing all files in %s" % remotePath
+        print("clearing all files in %s" % remotePath)
         remoteDir = RemoteDirectory(self.sftpClient, remotePath)
         for fileName in remoteDir.files:
             if fileName not in excludes:
                 self.sftpClient.remove(remotePath + fileName)
             else:
-                print (
+                print(
                     "    skipping file %s because of excludes parameter" %
                     fileName
                 )
@@ -62,7 +61,7 @@ class SftpSync(object):
     def CreateDirs(self, localDir, remoteDir, remotePath):
         for dirName in localDir.dirs:
             if dirName not in remoteDir.dirs:
-                print "creating directory:", remotePath + dirName
+                print("creating directory:", remotePath + dirName)
                 self.sftpClient.mkdir(remotePath + dirName)
                 remoteDir.dirs[dirName] = Directory()
             self.CreateDirs(
@@ -80,10 +79,10 @@ class SftpSync(object):
                     if remoteStat.st_mtime == int(localStat.st_mtime):
                         continue
             remoteFilePath = remotePath + fileName
-            print "uploading: %s --> %s" % (
+            print("uploading: {} --> {}".format(
                 join(localPath, fileName),
                 remoteFilePath
-            )
+            ))
             self.sftpClient.put(join(localPath, fileName), remoteFilePath)
             self.sftpClient.utime(
                 remoteFilePath,
@@ -109,13 +108,13 @@ class SftpSync(object):
                 remotePath + dirName + "/"
             )
             if dirName not in localDir.dirs:
-                print "removing directory:", remotePath + dirName + "/"
+                print("removing directory:", remotePath + dirName + "/")
                 self.sftpClient.rmdir(remotePath + dirName)
 
     def RemoveFiles(self, localDir, remoteDir, remotePath):
         for fileName in remoteDir.files:
             if fileName not in localDir.files:
-                print "deleting:", remotePath + fileName
+                print("deleting:", remotePath + fileName)
                 self.sftpClient.remove(remotePath + fileName)
         for dirName in remoteDir.dirs:
             if dirName not in localDir.dirs:
@@ -130,20 +129,20 @@ class SftpSync(object):
 
     def Sync(self, localPath, additionalFiles=None):
         print("Syncing: %s" % localPath)
-        for name in list((os.walk(localPath)))[0][1]:
+        for name in list(os.walk(localPath))[0][1]:
             localDir = join(localPath, name)
             print('checking localDir: %s' % localDir)
             self.SyncDirs(localDir, self.remotePath + name + "/")
 
         if additionalFiles:
             for local, remote in additionalFiles:
-                print local, self.remotePath + remote
+                print(local, self.remotePath + remote)
                 self.sftpClient.put(local, self.remotePath + remote)
 
     def SyncDirs(self, localPath, remotePath):
-        print "getting local directory tree:", localPath
+        print("getting local directory tree:", localPath)
         localDir = LocalDirectory(localPath)
-        print "getting remote directory tree:", remotePath
+        print("getting remote directory tree:", remotePath)
         remoteDir = RemoteDirectory(self.sftpClient, remotePath)
         self.CreateDirs(localDir, remoteDir, remotePath)
         self.CreateFiles(localDir, remoteDir, localPath, remotePath)
@@ -151,7 +150,7 @@ class SftpSync(object):
         self.RemoveDirs(localDir, remoteDir, remotePath)
 
 
-class Directory(object):
+class Directory:
     def __init__(self):
         self.dirs = {}
         self.files = {}

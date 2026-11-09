@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,14 +16,14 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import wx
-import xml.etree.cElementTree as ElementTree
-from cStringIO import StringIO
+import xml.etree.ElementTree as ElementTree
+from io import StringIO
 from xml.sax.saxutils import escape, quoteattr
 from comtypes import GUID
 
 # Local imports
 import eg
-from TreeLink import TreeLink
+from .TreeLink import TreeLink
 
 HINT_NO_DROP = 0               # item cannot be dropped on it
 HINT_MOVE_INSIDE = 1           # item would be dropped inside
@@ -33,7 +32,7 @@ HINT_MOVE_AFTER = 4            # item would move after
 HINT_MOVE_BEFORE_OR_AFTER = 6  # item can be inserted before or after
 HINT_MOVE_EVERYWHERE = 7       # item can be inserted before or after or dropped inside
 
-class TreeItem(object):
+class TreeItem:
     # name
     # parent
     # isEnabled
@@ -60,7 +59,7 @@ class TreeItem(object):
     def __init__(self, parent, node):
         self.parent = parent
         # convert all attribute names to lowercase
-        node.attrib = dict([(k.lower(), v) for k, v in node.attrib.items()])
+        node.attrib = {k.lower(): v for k, v in node.attrib.items()}
         get = node.attrib.get
         self.name = get("name", "")
         guid = get("xml_guid", None)
@@ -70,8 +69,6 @@ class TreeItem(object):
         else:
             self.guid = eg.GUID.AddId(self, guid)
 
-        if isinstance(self.name, str):
-            self.name = unicode(self.name, "utf8")
         self.isEnabled = not get('enabled') == "False"
         self.xmlId = TreeLink.NewXmlId(int(get('id', -1)), self)
 
@@ -122,7 +119,7 @@ class TreeItem(object):
             if not wx.TheClipboard.GetData(dataObj):
                 return False
             try:
-                data = dataObj.GetText().encode("utf-8")
+                data = dataObj.GetText()
                 tagToCls = self.document.XMLTag2ClassDict
                 try:
                     rootXmlNode = ElementTree.fromstring(data)
@@ -341,7 +338,7 @@ class TreeItem(object):
     def OnCmdCopy(self):
         data = self.GetXmlString()
         if data and wx.TheClipboard.Open():
-            wx.TheClipboard.SetData(wx.TextDataObject(data.decode("utf-8")))
+            wx.TheClipboard.SetData(wx.TextDataObject(data))
             wx.TheClipboard.Close()
 
     def OnCmdPython(self):
@@ -420,17 +417,17 @@ class TreeItem(object):
     def WriteXmlString(self, streamWriter, indent=""):
         attr, text = self.GetData()
         attribStrs = "".join(
-            ' %s=%s' % (k, quoteattr(unicode(v)).encode("UTF-8"))
+            f' {k}={quoteattr(str(v))}'
             for k, v in attr
         )
-        streamWriter("%s<%s%s" % (indent, self.xmlTag, attribStrs))
+        streamWriter(f"{indent}<{self.xmlTag}{attribStrs}")
         if not text and len(self.childs) == 0:
             streamWriter(" />\r\n")
         else:
             streamWriter(">\r\n")
             newIndent = indent + "    "
             if text is not None:
-                streamWriter(newIndent + escape(text).encode("UTF-8"))
+                streamWriter(newIndent + escape(text))
                 streamWriter("\r\n")
             self.WriteXmlChilds(streamWriter, newIndent)
             streamWriter(indent + "</%s>\r\n" % self.xmlTag)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -19,7 +18,7 @@
 # Local imports
 import eg
 
-class ExceptionsProvider(object):
+class ExceptionsProvider:
     def __init__(self, source):
         self.source = source
 

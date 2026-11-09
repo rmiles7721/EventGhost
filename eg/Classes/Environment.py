@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -29,7 +28,7 @@ class Environment:
     KEY_LIST = (
         (
             winreg.HKEY_LOCAL_MACHINE,
-            "System\CurrentControlSet\Control\Session Manager\Environment"
+            r"System\CurrentControlSet\Control\Session Manager\Environment"
         ),
         (
             winreg.HKEY_CURRENT_USER,
@@ -53,7 +52,7 @@ class Environment:
 
     @staticmethod
     def ClearSafe():
-        for var in os.environ.keys():
+        for var in list(os.environ.keys()):
             if var not in Environment.PROTECTED_VARS:
                 del os.environ[var]
 
@@ -80,7 +79,7 @@ class Environment:
                             else:
                                 result[var] = val
                         i += 1
-            except WindowsError:
+            except OSError:
                 pass
 
         return Environment.Sort(result)
@@ -89,7 +88,7 @@ class Environment:
     def Refresh():
         Environment.ClearSafe()
 
-        for var, val in Environment.GetLatest().iteritems():
+        for var, val in Environment.GetLatest().items():
             Environment.Set(var, val)
 
     @staticmethod
@@ -98,7 +97,7 @@ class Environment:
 
     @staticmethod
     def Sort(data):
-        return OrderedDict(sorted(data.items(), key=lambda i: i[0]))
+        return OrderedDict(sorted(list(data.items()), key=lambda i: i[0]))
 
 
 for var in set(os.environ).difference(Environment.GetLatest()).union(Environment.IGNORE_LIST):

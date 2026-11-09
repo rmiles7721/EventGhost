@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,15 +17,14 @@
 
 import logging
 import sys
-from os.path import join
 
 
-class StdHandler(object):
+class StdHandler:
     indent = 0
 
     def __init__(self, oldStream, logger, verbose=True):
         self.oldStream = oldStream
-        self.encoding = oldStream.encoding
+        self.encoding = getattr(oldStream, "encoding", None) or "utf-8"
         self.buf = ""
         self.logger = logger
         self.verbose = verbose
@@ -42,10 +40,9 @@ class StdHandler(object):
         return True
 
     def write(self, data):
-        try:
-            self.buf += data
-        except UnicodeError:
-            self.buf += data.decode('mbcs')
+        if isinstance(data, bytes):
+            data = data.decode(self.encoding or "utf-8", "replace")
+        self.buf += data
         lines = self.buf.split("\n")
         for line in self.buf.split("\n")[:-1]:
             line = (self.indent * 4 * " ") + line.rstrip()
@@ -55,6 +52,7 @@ class StdHandler(object):
                 self.oldStream.flush()
         self.buf = lines[-1]
         self.flush()
+        return len(data)
 
 
 class InfoFilter(logging.Filter):
@@ -66,8 +64,10 @@ class InfoFilter(logging.Filter):
 
 
 def LogToFile(file, verbose):
-    formatter = u'%(name)s:%(levelname)s: %(message)s'
-    logging.basicConfig(filename=file, level=logging.DEBUG, format=formatter)
+    formatter = '%(name)s:%(levelname)s: %(message)s'
+    logging.basicConfig(
+        filename=file, level=logging.DEBUG, format=formatter, encoding="utf-8"
+    )
     logging.getLogger().setLevel(20)
     logging.getLogger().addFilter(filter=InfoFilter())
     sys.stdout = StdHandler(sys.stdout, logging.info, verbose)

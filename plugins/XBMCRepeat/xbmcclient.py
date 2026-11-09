@@ -1,5 +1,4 @@
 #!/usr/bin/python
-# -*- coding: utf-8 -*-
 
 #   Copyright (C) 2008-2013 Team XBMC
 #
@@ -96,7 +95,9 @@ ACTION_BUTTON      = 0x02
 
 def format_string(msg):
     """ """
-    return msg + "\0"
+    if isinstance(msg, str):
+        msg = msg.encode("utf-8")
+    return bytes(msg) + b"\0"
 
 def format_uint32(num):
     """ """
@@ -139,15 +140,15 @@ class Packet:
          -----------------------------
     """
     def __init__(self):
-        self.sig = "XBMC"
+        self.sig = b"XBMC"
         self.minver = 0
         self.majver = 2
         self.seq = 1
         self.maxseq = 1
         self.payloadsize = 0
         self.uid = UNIQUE_IDENTIFICATION
-        self.reserved = "\0" * 10
-        self.payload = ""
+        self.reserved = b"\0" * 10
+        self.payload = b""
         return
 
 
@@ -168,7 +169,7 @@ class Packet:
         """
         self.payload = payload
         self.payloadsize = len(self.payload)
-        self.maxseq = int((self.payloadsize + (MAX_PAYLOAD_SIZE - 1)) / MAX_PAYLOAD_SIZE)
+        self.maxseq = (self.payloadsize + (MAX_PAYLOAD_SIZE - 1)) // MAX_PAYLOAD_SIZE
 
 
     def num_packets(self):
@@ -191,8 +192,8 @@ class Packet:
         if packettype < 0:
             packettype = self.packettype
         header = self.sig
-        header += chr(self.majver)
-        header += chr(self.minver)
+        header += bytes([self.majver])
+        header += bytes([self.minver])
         header += format_uint16(packettype)
         header += format_uint32(seq)
         header += format_uint32(maxseq)
@@ -225,8 +226,8 @@ class Packet:
                      (default 1)
         """
         if packetnum > self.num_packets() or packetnum < 1:
-            return ""
-        header = ""
+            return b""
+        header = b""
         if packetnum==1:
             header = self.get_header(self.packettype, packetnum, self.maxseq,
                                      self.get_payload_size(packetnum))
@@ -274,12 +275,13 @@ class PacketHELO (Packet):
         self.packettype = PT_HELO
         self.icontype = icon_type
         self.set_payload ( format_string(devicename)[0:128] )
-        self.append_payload( chr (icon_type) )
+        self.append_payload( bytes([icon_type]) )
         self.append_payload( format_uint16 (0) ) # port no
         self.append_payload( format_uint32 (0) ) # reserved1
         self.append_payload( format_uint32 (0) ) # reserved2
         if icon_type != ICON_NONE and icon_file:
-            self.append_payload( file(icon_file).read() )
+            with open(icon_file, "rb") as f:
+                self.append_payload(f.read())
 
 class PacketNOTIFICATION (Packet):
     """A NOTIFICATION packet
@@ -302,10 +304,11 @@ class PacketNOTIFICATION (Packet):
         self.message = message
         self.set_payload ( format_string(title) )
         self.append_payload( format_string(message) )
-        self.append_payload( chr (icon_type) )
+        self.append_payload( bytes([icon_type]) )
         self.append_payload( format_uint32 (0) ) # reserved
         if icon_type != ICON_NONE and icon_file:
-            self.append_payload( file(icon_file).read() )
+            with open(icon_file, "rb") as f:
+                self.append_payload(f.read())
 
 class PacketBUTTON (Packet):
     """A BUTTON packet
@@ -346,7 +349,7 @@ class PacketBUTTON (Packet):
         Packet.__init__(self)
         self.flags = 0
         self.packettype = PT_BUTTON
-        if type (code ) == str:
+        if isinstance(code, (str, bytes)):
             code = ord(code)
 
         # assign code only if we don't have a map and button name
@@ -355,7 +358,7 @@ class PacketBUTTON (Packet):
         else:
             self.flags |= BT_USE_NAME
             self.code = 0
-        if (amount != None):
+        if amount is not None:
             self.flags |= BT_USE_AMOUNT
             self.amount = int(amount)
         else:
@@ -396,7 +399,7 @@ class PacketMOUSE (Packet):
         Packet.__init__(self)
         self.packettype = PT_MOUSE
         self.flags = MS_ABSOLUTE
-        self.append_payload( chr (self.flags) )
+        self.append_payload( bytes([self.flags]) )
         self.append_payload( format_uint16(x) )
         self.append_payload( format_uint16(y) )
 
@@ -435,10 +438,10 @@ class PacketLOG (Packet):
         """
         Packet.__init__(self)
         self.packettype = PT_LOG
-        self.append_payload( chr (loglevel) )
+        self.append_payload( bytes([loglevel]) )
         self.append_payload( format_string(logmessage) )
         if (autoprint):
-          print logmessage
+          print(logmessage)
 
 class PacketACTION (Packet):
     """An ACTION packet
@@ -455,7 +458,7 @@ class PacketACTION (Packet):
         """
         Packet.__init__(self)
         self.packettype = PT_ACTION
-        self.append_payload( chr (actiontype) )
+        self.append_payload( bytes([actiontype]) )
         self.append_payload( format_string(actionmessage) )
 
 ######################################################################

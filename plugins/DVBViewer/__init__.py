@@ -1,5 +1,4 @@
 #!/usr/bin/env python
-# -*- coding: UTF-8 -*-
 
 PLUGIN_VERSION                       = "3.0.1"
 SUPPORTED_DVBVIEWER_VERSIONS         = '4.9.x (older versions might work but are untested)'
@@ -63,19 +62,17 @@ SUPPORTED_RECORDING_SERVICE_VERSIONS = '1.10.x (older versions might work but ar
 
 import eg
 from os.path import join, dirname, abspath, isfile
-import codecs
 
-HELPFILE = abspath(join(dirname(__file__.decode('mbcs')), "DVBViewer-Help.html"))
+HELPFILE = abspath(join(dirname(__file__), "DVBViewer-Help.html"))
 
 def GetHelp():
     try:
-        f = codecs.open(HELPFILE, mode="r", encoding="latin_1", buffering=-1)
-        hlp = f.read()
-        f.close()
+        with open(HELPFILE, encoding="latin_1") as f:
+            hlp = f.read()
         hlp = hlp % (PLUGIN_VERSION, SUPPORTED_DVBVIEWER_VERSIONS, SUPPORTED_RECORDING_SERVICE_VERSIONS)
         return hlp
-    except Exception, exc:
-        msg = "Error reading help file " + HELPFILE + ", error=" + unicode(exc)
+    except Exception as exc:
+        msg = "Error reading help file " + HELPFILE + ", error=" + str(exc)
         eg.PrintTraceback(msg)
         return msg
 
@@ -436,6 +433,7 @@ RS_ACTIONS = (
 
 
 import wx
+import wx.adv
 import sys
 import os
 import random
@@ -461,15 +459,14 @@ from eg.WinApi.Dynamic import (
     STARTUPINFO, PROCESS_INFORMATION,
     CREATE_NEW_CONSOLE, STARTF_USESHOWWINDOW
 )
-from urllib2 import ( HTTPPasswordMgrWithDefaultRealm, HTTPPasswordMgr, HTTPBasicAuthHandler,
-                      install_opener, urlopen, Request, build_opener
-                    )
-from urlparse import urlparse
+from urllib.request import urlopen, Request
+from urllib.parse import urlparse
 from re import search as reSearch
-from base64 import encodestring as encodestring64
-from xml.etree import cElementTree as ElementTree
+from base64 import b64encode
+
+from xml.etree import ElementTree as ElementTree
 from tempfile import NamedTemporaryFile
-from _winreg import OpenKey, QueryValue, CloseKey, HKEY_LOCAL_MACHINE, KEY_READ
+from winreg import OpenKey, QueryValue, CloseKey, HKEY_LOCAL_MACHINE, KEY_READ
 
 
 class Text:
@@ -684,6 +681,12 @@ class Text:
 
 
 def toDateTime( dateP, timeP ) :
+    # COM may deliver VT_DATE values as pywintypes datetime objects (no int()
+    # conversion in Python 3) or as plain numbers.
+    if hasattr( dateP, "timetuple" ) :
+        dateP = mktime( dateP.timetuple() )
+    if hasattr( timeP, "hour" ) :
+        timeP = ( timeP.hour * 3600 + timeP.minute * 60 + timeP.second ) / 86400.0
     temp = mktime( localtime(int(dateP)) ) + float( timeP ) * 60 * 60 * 24
     #print localtime( temp )
     return temp
@@ -693,15 +696,15 @@ def toTimerEntry(timerID, channelID, channelName, dateStr, startTimeStr, endTime
                  days, description, enabled, recording, action, fromRS):
         timerentry = {
             'timerID': str(timerID),
-            'channelID': long(channelID),
-            'channelName': unicode(channelName),
+            'channelID': int(channelID),
+            'channelName': str(channelName),
             'date': str(dateStr),
             'startTime': str(startTimeStr),
             'endTime': str(endTimeStr),
             'startDateTime': float(startDateTime),
             'endDateTime': float(endDateTime),
             'days': str(days),
-            'description': unicode(description),
+            'description': str(description),
             'enabled': bool(enabled),
             'recording': bool(recording),
             'action': int(action),
@@ -714,14 +717,14 @@ def toTimerEntry(timerID, channelID, channelName, dateStr, startTimeStr, endTime
 def toRecordingEntry(recID, channel, startDate, description, duration, filename, played, title, series, fromRS):
         recordingEntry = {
             RE_RECID:       int(recID),
-            RE_CHANNEL:     unicode(channel),
+            RE_CHANNEL:     str(channel),
             RE_STARTDATE:   startDate,
             #RE_DESCRIPTION: unicode(description),
             RE_DURATION:    duration,
-            RE_FILENAME:    unicode(filename),
+            RE_FILENAME:    str(filename),
             RE_PLAYED:      played,
-            RE_TITLE:       unicode(title),
-            RE_SERIES:      unicode(series),
+            RE_TITLE:       str(title),
+            RE_SERIES:      str(series),
             RE_FROMRS:      bool(fromRS)
         }
         #print "recordingEntry=", recordingEntry
@@ -730,8 +733,8 @@ def toRecordingEntry(recID, channel, startDate, description, duration, filename,
 
 @eg.LogItWithReturn
 def WaitForDVBViewerWindow( timeout=60.0 ) :
-    winmatcher = eg.WindowMatcher( u'dvbviewer.exe',
-                          winName=u'DVB Viewer{*}',
+    winmatcher = eg.WindowMatcher( 'dvbviewer.exe',
+                          winName='DVB Viewer{*}',
                           includeInvisible=True,
                           timeout=timeout )
     return winmatcher()
@@ -1142,8 +1145,8 @@ class DVBViewer(eg.PluginClass):
                 if completeTimerInfo != self.completeTimerInfo :
                     self.TriggerEvent( "TimerListUpdated" )
                     self.completeTimerInfo = completeTimerInfo
-        except Exception, exc:
-            msg = 'Unexpected error: ' + unicode(exc)
+        except Exception as exc:
+            msg = 'Unexpected error: ' + str(exc)
             eg.PrintTraceback(msg)
 
         return updatedTimers
@@ -1185,8 +1188,8 @@ class DVBViewer(eg.PluginClass):
             try:
                 WMI = None
                 WMI = GetObject('winmgmts:')
-            except Exception, exc:
-                msg = 'Error getting WMI object: ' + unicode(exc)
+            except Exception as exc:
+                msg = 'Error getting WMI object: ' + str(exc)
                 eg.PrintError(msg)
                 if eventOnException:
                     self.TriggerEvent('SevereError.WMI', msg)
@@ -1196,8 +1199,8 @@ class DVBViewer(eg.PluginClass):
         running = False
         try:
             running = len( WMI.ExecQuery(FIND_DVBVIEWER_PROCESS) ) > 0
-        except Exception, exc:
-            msg = 'Error getting WMI process list' + unicode(exc)
+        except Exception as exc:
+            msg = 'Error getting WMI process list' + str(exc)
             eg.PrintError(msg)
             if eventOnException:
                 self.TriggerEvent('SevereError.WMI', msg)
@@ -1213,7 +1216,7 @@ class DVBViewer(eg.PluginClass):
     def GetChannelLists( self, lock=True ) :
 
         def GetChannelList( rawlist, isTV, channelIDbyIDList, IDbychannelIDList, channelList ) :
-            for ix in xrange( len(rawlist) ) :
+            for ix in range( len(rawlist) ) :
                 nr = ( ix, isTV )
                 entry = rawlist[ix]
                 channelID = str( entry[0] ) + '|' + entry[1]
@@ -1251,14 +1254,14 @@ class DVBViewer(eg.PluginClass):
             else :
                 radioChannels.append( ( channelID, channel[CH_1_NAME] ) )
             if ( channel[ CH_3_FLAGS ] & 2 ) == 0 : # encrypted?
-                if not self.frequencies.has_key( channel[CH_5_FREQUENCY] ) :
+                if channel[CH_5_FREQUENCY] not in self.frequencies :
                     self.frequencies[ channel[CH_5_FREQUENCY] ] = ( channelNr, tv )
                 elif not self.frequencies[ channel[CH_5_FREQUENCY] ][1] and tv :
                     self.frequencies[ channel[CH_5_FREQUENCY] ] = ( channelNr, tv )
             channelNr += 1
 
-        radioChannels.sort( cmp=lambda x,y: cmp(x[CH_1_NAME].lower(), y[CH_1_NAME].lower()) )
-        tvChannels.sort( cmp=lambda x,y: cmp(x[CH_1_NAME].lower(), y[CH_1_NAME].lower()) )
+        radioChannels.sort( key=lambda x: x[CH_1_NAME].lower() )
+        tvChannels.sort( key=lambda x: x[CH_1_NAME].lower() )
 
         GetChannelList( tvChannels, True, self.channelIDbyIDList, self.IDbychannelIDList, self.tvChannels )
         GetChannelList( radioChannels, False, self.channelIDbyIDList, self.IDbychannelIDList, self.radioChannels )
@@ -1350,7 +1353,7 @@ class DVBViewer(eg.PluginClass):
                             startupInfo.wShowWindow = 1
                             processInformation = PROCESS_INFORMATION()
                             commandLine = create_unicode_buffer(
-                                '"%s" %s' % (self.pathDVBViewer, self.argumentsDVBViewer)
+                                f'"{self.pathDVBViewer}" {self.argumentsDVBViewer}'
                             )
                             res = CreateProcess(
                                     None,                   # lpApplicationName
@@ -1494,7 +1497,7 @@ class DVBViewer(eg.PluginClass):
         if pathDVBViewer is None:
             pathDVBViewer = ''
         else:
-            pathDVBViewer = unicode(pathDVBViewer).strip()
+            pathDVBViewer = str(pathDVBViewer).strip()
             if pathDVBViewer != '' and (not os.path.isfile(pathDVBViewer) \
                                         or pathDVBViewer.lower().find('dvbviewer.exe') < 0):
                 pathDVBViewer = ''
@@ -1503,7 +1506,7 @@ class DVBViewer(eg.PluginClass):
             try :
                 regHandle = OpenKey(
                            HKEY_LOCAL_MACHINE,
-                           'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths'
+                           r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths'
                         )
                 pathDVBViewer = QueryValue(regHandle, 'dvbviewer.exe')
                 CloseKey( regHandle )
@@ -1753,7 +1756,7 @@ class DVBViewer(eg.PluginClass):
         boxSizerI.Add(wx.Size(0,4))
         boxSizerI.Add( gridBagSizer )
 
-        boxSizerO.Add( boxSizerI, 1, wx.EXPAND | wx.ALIGN_RIGHT )
+        boxSizerO.Add( boxSizerI, 1, wx.EXPAND )
 
         panel.sizer.Add(boxSizerO, 0, wx.EXPAND)
 
@@ -1763,8 +1766,8 @@ class DVBViewer(eg.PluginClass):
         sBoxSizer = wx.StaticBoxSizer( sb, wx.HORIZONTAL )
 
         boxSizerI = wx.BoxSizer( wx.VERTICAL )
-        boxSizerI.Add( oldEventsCheckBoxCtrl, 1, flag = wx.EXPAND | wx.ALIGN_CENTER_VERTICAL )
-        boxSizerI.Add( newEventsCheckBoxCtrl, 1, flag = wx.EXPAND | wx.ALIGN_CENTER_VERTICAL )
+        boxSizerI.Add( oldEventsCheckBoxCtrl, 1, flag = wx.EXPAND )
+        boxSizerI.Add( newEventsCheckBoxCtrl, 1, flag = wx.EXPAND )
 
         sBoxSizer.Add( boxSizerI, 0, wx.EXPAND )
 
@@ -1776,8 +1779,8 @@ class DVBViewer(eg.PluginClass):
         boxSizer.Add(wx.Size(0,3))
 
         boxSizerI = wx.BoxSizer( wx.HORIZONTAL )
-        boxSizerI.Add(longPlayStateCheckBoxCtrl, 1, wx.EXPAND | wx.ALIGN_CENTER_VERTICAL)
-        boxSizerI.Add(shortPlayStateCheckBoxCtrl, 1, wx.EXPAND | wx.ALIGN_CENTER_VERTICAL)
+        boxSizerI.Add(longPlayStateCheckBoxCtrl, 1, wx.EXPAND)
+        boxSizerI.Add(shortPlayStateCheckBoxCtrl, 1, wx.EXPAND)
         boxSizer.Add(boxSizerI, 1, wx.EXPAND )
 
         boxSizerO.Add( boxSizer, 1, wx.EXPAND )
@@ -1787,8 +1790,8 @@ class DVBViewer(eg.PluginClass):
         boxSizer.Add(wx.Size(0,3))
 
         boxSizerI = wx.BoxSizer( wx.HORIZONTAL )
-        boxSizerI.Add( longDisplayCheckBoxCtrl, 1, wx.EXPAND | wx.ALIGN_CENTER_VERTICAL)
-        boxSizerI.Add(shortDisplayCheckBoxCtrl, 1, wx.EXPAND | wx.ALIGN_CENTER_VERTICAL)
+        boxSizerI.Add( longDisplayCheckBoxCtrl, 1, wx.EXPAND)
+        boxSizerI.Add(shortDisplayCheckBoxCtrl, 1, wx.EXPAND)
         boxSizer.Add(boxSizerI, 1, wx.EXPAND )
 
         boxSizerO.Add( boxSizer, 1, wx.EXPAND )
@@ -1810,7 +1813,7 @@ class DVBViewer(eg.PluginClass):
         sizer.Add( useCommandCheckBoxCtrl,                            (0,0), flag=wx.ALIGN_CENTER_VERTICAL | wx.ALIGN_RIGHT )
 
         boxSizerI = wx.BoxSizer( wx.HORIZONTAL )
-        boxSizerI.Add( wx.StaticText(panel, -1, text.waitTimeBeforeConnect), 0, wx.ALIGN_CENTER_VERTICAL| wx.ALIGN_RIGHT)
+        boxSizerI.Add( wx.StaticText(panel, -1, text.waitTimeBeforeConnect), 0, wx.ALIGN_CENTER_VERTICAL)
         boxSizerI.Add( waitTimeBeforeConnectCtrl, 1, wx.ALIGN_LEFT)
 
         sizer.Add( boxSizerI,                                         (0,1), flag=wx.ALIGN_CENTER_VERTICAL | wx.ALIGN_RIGHT )
@@ -1833,20 +1836,20 @@ class DVBViewer(eg.PluginClass):
         sb = wx.StaticBox( panel, -1, text.serviceHeader )
         boxSizer = wx.StaticBoxSizer( sb, wx.HORIZONTAL )
 
-        boxSizer.Add( serviceCheckBoxCtrl, 0, flag = wx.EXPAND | wx.ALIGN_CENTER_VERTICAL )
+        boxSizer.Add( serviceCheckBoxCtrl, 0, flag = wx.EXPAND )
 
         boxSizerI = wx.BoxSizer( wx.VERTICAL )
-        boxSizerI.Add( wx.StaticText(panel, -1, text.serviceAddress), 0, flag = wx.EXPAND | wx.ALIGN_BOTTOM )
+        boxSizerI.Add( wx.StaticText(panel, -1, text.serviceAddress), 0, flag = wx.EXPAND )
         boxSizerI.Add( wx.Size(0,4) )
-        boxSizerI.Add( serviceAddressCtrl                           , 1, flag = wx.EXPAND | wx.ALIGN_CENTER_VERTICAL )
+        boxSizerI.Add( serviceAddressCtrl                           , 1, flag = wx.EXPAND )
 
         boxSizer.Add( boxSizerI, 1 )
         boxSizer.Add( wx.Size(10,0) )
 
         boxSizerI = wx.BoxSizer( wx.VERTICAL )
-        boxSizerI.Add( wx.StaticText(panel, -1, text.serviceEvent)  , 0, flag = wx.EXPAND | wx.ALIGN_BOTTOM )
+        boxSizerI.Add( wx.StaticText(panel, -1, text.serviceEvent)  , 0, flag = wx.EXPAND )
         boxSizerI.Add( wx.Size(0,4) )
-        boxSizerI.Add( serviceEventCtrl                             , 1, flag = wx.EXPAND | wx.ALIGN_CENTER_VERTICAL )
+        boxSizerI.Add( serviceEventCtrl                             , 1, flag = wx.EXPAND )
 
         boxSizer.Add( boxSizerI, 0 )
 
@@ -1991,14 +1994,18 @@ class DVBViewer(eg.PluginClass):
                 for account in tree.findall("Account") :
                     accountName = account.get("Name","" )
                     passwordCrypted    = account.get("Password","" )
-                    coded = "".join( [ chr(int(passwordCrypted[i:i+2],16)) for i in range(0,len(passwordCrypted),2) ] )
+                    coded = bytes.fromhex(passwordCrypted)
                     password = crypt( coded, key, False )
+                    try:
+                        password = password.decode("utf-8")
+                    except UnicodeDecodeError:
+                        password = password.decode("latin-1")
                     previousAccounts.append( ( accountName, password ) )
 
             return ( previousAccounts )
 
         key = ''
-        for i in xrange(16):
+        for i in range(16):
             r = random.randint(0,255)
             key += '%02x'%r
 
@@ -2013,31 +2020,33 @@ class DVBViewer(eg.PluginClass):
             password = account[1]
             attributes = {}
             attributes['Name' ] = name
-            attributes['Password' ] = "".join( ['%02x'%ord(c) for c in crypt( password, key, True ) ] )
+            attributes['Password' ] = crypt( password.encode("utf-8"), key, True ).hex()
             subElement = ElementTree.Element( 'Account', attributes )
             root.append( subElement )
 
         tree = ElementTree.ElementTree( root )
-        tree.write(passwordFileName, sys.getdefaultencoding() )
+        tree.write(passwordFileName, "utf-8" )
 
         return True
 
 
 
     def Crypt( self, string, key, gen=True ) :
+        # string: bytes to en-/decrypt, key: hex str; returns bytes
         m=hashlib.md5()
-        m.update('37c710146322502a230dd8781ec3f5a')
-        m.update(key)
+        m.update(b'37c710146322502a230dd8781ec3f5a')
+        m.update(key.encode("ascii"))
         digest = m.digest()
-        result = ''
-        for index in xrange( len(string) ) :
-            char = chr(ord(digest[index%16]) ^ ord(string[index]))
+        result = bytearray()
+        for index in range( len(string) ) :
+            char = digest[index%16] ^ string[index]
             modifier = char
             if gen :
                 modifier = string[index]
-            result += char
-            m.update(modifier)
+            result.append(char)
+            m.update(bytes((modifier,)))
             digest = m.digest()
+        result = bytes(result)
 
         #print result
         return result
@@ -2189,9 +2198,9 @@ class ComEventHandler:
         plugin = self.plugin
         plugin.eventHandlingIsAlive = True
         if plugin.oldInterface :
-            self.TriggerEvent("RDS:" + unicode(RDS))
+            self.TriggerEvent("RDS:" + str(RDS))
         if plugin.newInterface :
-            self.TriggerEvent("RDS", unicode(RDS))
+            self.TriggerEvent("RDS", str(RDS))
         return True
 
 
@@ -2321,13 +2330,13 @@ class DVBViewerWorkerThread(eg.ThreadWorker):
             #self.dvbviewer = GetObject(Class="DVBViewerServer.DVBViewer")
 
             # try if we can get an attribute from the COM instance
-            self.dvbviewer.CurrentChannelNr
+            _ = self.dvbviewer.CurrentChannelNr
             com_IDVBViewerEvents = self.dvbviewer.Events
             self.comObj_IDVBViewerEvents = DispatchWithEvents(com_IDVBViewerEvents, self.plugin.EventHandler)
             plugin.TriggerEvent( "DVBViewerIsConnected" )
             plugin.InitAfterDVBViewerConnected()
-        except Exception, exc:
-            msg = 'Failed to initialize COM interface: ' + unicode(exc)
+        except Exception as exc:
+            msg = 'Failed to initialize COM interface: ' + str(exc)
             eg.PrintError(msg)
             eg.PrintDebugNotice(msg)
             plugin.TriggerEvent('SevereError.COM', msg)
@@ -2385,10 +2394,10 @@ class DVBViewerWorkerThread(eg.ThreadWorker):
 
         if channelID != None:
             try:
-                channelID = unicode(channelID).split('|')[0]
+                channelID = str(channelID).split('|')[0]
                 result = { channelID: cpy(self.plugin.channelDetailsList[channelID]) }
             except:
-                eg.PrintError("No details for channel with ID '" + unicode(channelID) + "' found.")
+                eg.PrintError("No details for channel with ID '" + str(channelID) + "' found.")
                 result = None
 
         return result
@@ -2566,9 +2575,11 @@ class DVBViewerWorkerThread(eg.ThreadWorker):
                               # Playlist = 5, Slumbermode: = 6
         days="-------"
     ) :
-        pDate  = PyTime( strptime( date, "%d.%m.%Y" ) )
-        pStart = PyTime( strptime( startTime, "%H:%M" ) ) #- PyTime( strptime( "00:00", "%H:%M" ) )
-        pEnd   = PyTime( strptime( endTime,   "%H:%M" ) ) #- PyTime( strptime( "00:00", "%H:%M" ) )
+        # datetime instead of struct_time: pywintypes.Time(struct_time) uses
+        # mktime(), which fails for the year-1900 dates of time-only values
+        pDate  = PyTime( dt.strptime( date, "%d.%m.%Y" ) )
+        pStart = PyTime( dt.strptime( startTime, "%H:%M" ) )
+        pEnd   = PyTime( dt.strptime( endTime,   "%H:%M" ) )
         #count = self.dvbviewer.TimerManager.Count
         try :
             self.dvbviewer.TimerManager.AddItem( channelID, pDate, pStart, pEnd,
@@ -2638,11 +2649,11 @@ class DVBViewerWorkerThread(eg.ThreadWorker):
             dataMgr = self.dvbviewer.DataManager
             if dataMgr is not None:
                 dataStr = dataMgr.GetAll()
-                dataDict = dict(
-                    (k.strip(), v.strip()) for k,v in (item.split('=') for item in dataStr.split(';'))
-                )
-        except Exception, exc:
-            eg.PrintError('Failed dvbviewer.DataManager.DataManagerGetAllValues():', unicode(exc))
+                dataDict = {
+                    k.strip(): v.strip() for k,v in (item.split('=') for item in dataStr.split(';'))
+                }
+        except Exception as exc:
+            eg.PrintError('Failed dvbviewer.DataManager.DataManagerGetAllValues():', str(exc))
         return dataDict
 
 
@@ -2824,8 +2835,8 @@ class DVBViewerWatchDogThread( Thread ) :
                     finally:
                         plugin.executionStatusChangeLock.release()
 
-                except Exception, exc:
-                    eg.PrintDebugNotice('Unexpected error: ', unicode(exc))
+                except Exception as exc:
+                    eg.PrintDebugNotice('Unexpected error: ', str(exc))
 
         finally:
             del eventSource
@@ -3040,8 +3051,8 @@ class LockWithTimeout :
                 eg.PrintError( "Error: unlock lock '" + self.name + "' released" )
                 ret = False
             #print "Released"
-        except Exception, exc:
-            eg.PrintError('Error releasing lock ' + self.name + ':', unicode(exc))
+        except Exception as exc:
+            eg.PrintError('Error releasing lock ' + self.name + ':', str(exc))
         return ret
 
 
@@ -3071,7 +3082,7 @@ class IsDVBViewerProcessRunning(eg.ActionClass):
 
 class WaitUntilPluginIdle(eg.ActionClass):
     name = "Prepare for Standby"
-    description = u"""Prepares for Standby or Hibernate and waits until the plugin is idle. This action should be called before
+    description = """Prepares for Standby or Hibernate and waits until the plugin is idle. This action should be called before
 suspending the system (i.e. before calling Standby or Hibernate). See Description page for more info.
 
 This action waits until the plugin is idle and pauses background execution of the WatchDogThread.
@@ -3196,7 +3207,7 @@ class GetRecordingsIDs( eg.ActionClass ) :
             finally:
                 plugin.executionStatusChangeLock.release()
 
-            for k, v in timerIDs.iteritems() :
+            for k, v in timerIDs.items() :
                 if v[0] or not active :
                     idList.append( v[2] )
 
@@ -3442,7 +3453,7 @@ class UpdateEPG( eg.ActionClass ) :
 
             CoInitialize()
 
-            for frequency, channel in plugin.frequencies.iteritems() :
+            for frequency, channel in plugin.frequencies.items() :
                 changed = False
                 while not changed and not abort:
                     if plugin.numberOfActiveTimers == 0 :
@@ -3450,7 +3461,7 @@ class UpdateEPG( eg.ActionClass ) :
                         changed =  plugin.TuneChannelIfNotRecording( channel[0], "Updating EPG", self.timeBetweenChannelChange )
                     self.event.wait( self.timeBetweenChannelChange )
                     plugin.disableAV = saveDisableAV
-                    abort = self.event.isSet()
+                    abort = self.event.is_set()
                 if abort :
                     break
 
@@ -3555,7 +3566,7 @@ class AddRecording( eg.ActionClass ) :
             plugin.Connect( WAIT_CHECK_START_CONNECT, lock = True )
 
         ix = 0
-        if plugin.IDbychannelIDList.has_key( channelID ) :
+        if channelID in plugin.IDbychannelIDList :
 
             key = plugin.IDbychannelIDList[ channelID ]
             self.tv = key[1]
@@ -3611,7 +3622,7 @@ class AddRecording( eg.ActionClass ) :
         wSize = channelChoiceCtrl.GetSize()
         channelChoiceCtrl.Clear()
         channelChoiceCtrl.SetItems( self.choices )
-        channelChoiceCtrl.SetSizeHintsSz( wSize )
+        channelChoiceCtrl.SetSizeHints( wSize )
         channelChoiceCtrl.SetSelection( ix )
 
         wxDate = wx.DateTime()
@@ -3619,7 +3630,7 @@ class AddRecording( eg.ActionClass ) :
             wxDate = wx.DateTime.Now()
         else :
             wxDate.ParseFormat( date, "%d.%m.%Y" )
-        dateCtrl = wx.DatePickerCtrl( panel, dt = wxDate, style=wx.DP_DEFAULT|wx.DP_DROPDOWN )#|wx.DP_ALLOWNONE )
+        dateCtrl = wx.adv.DatePickerCtrl( panel, dt = wxDate, style=wx.adv.DP_DEFAULT|wx.adv.DP_DROPDOWN )#|wx.adv.DP_ALLOWNONE )
 
         wxStartTime = wx.DateTime()
         if startTime == "" :
@@ -3650,7 +3661,7 @@ class AddRecording( eg.ActionClass ) :
         sb = wx.StaticBox( panel, -1, text.source )
         sBoxSizer = wx.StaticBoxSizer( sb, wx.HORIZONTAL )
 
-        sizer = wx.GridSizer(2,2,5,5)
+        sizer = wx.GridSizer(rows=0, cols=2, vgap=5, hgap=5)
         sizer.Add( tvCtrl,    0, flag = wx.EXPAND | wx.ALIGN_CENTER_VERTICAL)
         sizer.Add( wx.StaticText(panel, -1, text.station), 0, flag = wx.ALIGN_BOTTOM)
         sizer.Add( radioCtrl, 0, flag = wx.EXPAND | wx.ALIGN_CENTER_VERTICAL)
@@ -3666,7 +3677,7 @@ class AddRecording( eg.ActionClass ) :
         sBoxSizer = wx.StaticBoxSizer( sb, wx.VERTICAL )
         sBoxSizer.Add(wx.Size(0,3))
 
-        sizer = wx.GridSizer(2,3,5,5)
+        sizer = wx.GridSizer(rows=0, cols=3, vgap=5, hgap=5)
         sizer.Add( wx.StaticText(panel, -1, text.date), 0, flag = wx.ALIGN_BOTTOM)
         sizer.Add( wx.StaticText(panel, -1, text.start), 0, flag = wx.ALIGN_RIGHT | wx.ALIGN_CENTER_VERTICAL )
         sizer.Add(startTimeCtrl, 0, flag = wx.ALIGN_CENTER_VERTICAL)
@@ -3707,7 +3718,7 @@ class AddRecording( eg.ActionClass ) :
 
         sBoxSizer.Add(wx.Size(0,10))
 
-        sizer = wx.GridSizer(2,3,5,5)
+        sizer = wx.GridSizer(rows=0, cols=3, vgap=5, hgap=5)
 
         sizer.Add(disableAVCheckBoxCtrl, 0 )
         sizer.Add( wx.StaticText(panel, -1, text.mode), 0, flag = wx.ALIGN_RIGHT | wx.ALIGN_CENTER_VERTICAL )
@@ -3935,7 +3946,7 @@ class GetTimerDetails( eg.ActionClass ) :
 
                 resultList.append(timerentry)
 
-            resultList.sort(cmp=lambda x, y: cmp(x['startDateTime'], y['startDateTime']))
+            resultList.sort(key=lambda x: x['startDateTime'])
             return resultList
 
 
@@ -4039,7 +4050,7 @@ The result is provided as a data dictionary in 'eg.result'."""
             resultList = {}
             if rsList is not None and len(rsList) > 0 and dvbvList is not None and len(dvbvList) > 0:
                 # copy the 'played' attribute from DVBViewer into the list from RS
-                for rsKey, rsVal in rsList.items():
+                for rsKey, rsVal in list(rsList.items()):
                     retVal = cpy(rsVal) # deep copy
                     dvbvVal = dvbvList.get(rsKey, None)
                     if dvbvVal is not None:
@@ -4049,12 +4060,12 @@ The result is provided as a data dictionary in 'eg.result'."""
                         ):
                             retVal[RE_PLAYED] = dvbvVal[RE_PLAYED]
                         else:
-                            eg.PrintError("Unexpected: rsVal is not equal to dvbvVal! rsVal=%s dvbvVal=%s" % (rsVal, dvbvVal))
+                            eg.PrintError(f"Unexpected: rsVal is not equal to dvbvVal! rsVal={rsVal} dvbvVal={dvbvVal}")
 
                     resultList[rsKey] = retVal
 
                 # copy missing DVBViewer recordings (direct recordings) into the list from RS
-                for dvbvKey, dvbvVal in dvbvList.items():
+                for dvbvKey, dvbvVal in list(dvbvList.items()):
                     if not dvbvKey in resultList:
                         resultList[dvbvKey] = cpy(dvbvVal)
 
@@ -4110,7 +4121,7 @@ The result is provided as a data dictionary in 'eg.result'."""
 
 class DeleteRecordings( eg.ActionClass ) :
     name = "Delete Recordings"
-    description = u'''Delete Recordings according to search criteria and filters.
+    description = '''Delete Recordings according to search criteria and filters.
 May be used to implement an automated housekeeping, especially for recorded TV series.
 IT'S POWERFUL, USE IT WITH CARE !
 
@@ -4335,8 +4346,8 @@ from the Recording Service. This is done transparently, you don't have to care f
 
         numRecsBefore = len(recordings)
 
-        dellist = recordings.values()
-        dellist.sort(cmp=lambda x, y: cmp(y[RE_STARTDATE], x[RE_STARTDATE])) # sort by age in reverse order
+        dellist = list(recordings.values())
+        dellist.sort(key=lambda x: x[RE_STARTDATE], reverse=True) # sort by age in reverse order
 
         if q.deleteByName and q.titleName is not None:
             dellist = [ v for v in dellist if v[RE_TITLE].lower().find(q.titleName.lower()) >= 0 ]
@@ -4387,7 +4398,7 @@ from the Recording Service. This is done transparently, you don't have to care f
     ) :
         def printRecord(rec, prefix=''):
             delim  = ' | '
-            print prefix + str(rec[RE_STARTDATE])  + delim + rec[RE_TITLE] + delim + rec[RE_CHANNEL] + delim + rec[RE_SERIES] + delim + rec[RE_FILENAME] + delim + str(rec[RE_PLAYED]) + delim + ('From RS' if rec[RE_FROMRS] else 'From DVBViewer')
+            print(prefix + str(rec[RE_STARTDATE])  + delim + rec[RE_TITLE] + delim + rec[RE_CHANNEL] + delim + rec[RE_SERIES] + delim + rec[RE_FILENAME] + delim + str(rec[RE_PLAYED]) + delim + ('From RS' if rec[RE_FROMRS] else 'From DVBViewer'))
 
         plugin = self.plugin
         text = self.Text
@@ -4397,13 +4408,13 @@ from the Recording Service. This is done transparently, you don't have to care f
         dellist = self.ComputeQueryResult(recordings, q, False)[1]
 
         if q.dryMode:
-            print text.deletePreview1
+            print(text.deletePreview1)
             if len(dellist) > 0:
-                print text.deletePreview2 % len(dellist)
+                print(text.deletePreview2 % len(dellist))
                 for v in dellist:
                     printRecord(v, text.dryPrefix)
             else:
-                print text.deletePreview3
+                print(text.deletePreview3)
             return False
 
         elif len(dellist) > 0:
@@ -4545,9 +4556,9 @@ from the Recording Service. This is done transparently, you don't have to care f
         deleteByNameCB = wx.CheckBox(panel, -1, text.deleteByName)
         deleteByNameCB.SetValue(q.deleteByName)
         deleteByNameCB.Bind(wx.EVT_CHECKBOX, onDeleteByNameCB)
-        titleNames = [v[RE_TITLE] for v in recordings.values()]
+        titleNames = [v[RE_TITLE] for v in list(recordings.values())]
         titleNames = list(set(titleNames)) # remove duplicates
-        titleNames.sort(lambda a,b: cmp(a.lower(), b.lower()))
+        titleNames.sort(key=str.lower)
         titleNameComboCtrl = wx.ComboBox( panel, -1,
             value=q.titleName,
             choices=titleNames,
@@ -4561,9 +4572,9 @@ from the Recording Service. This is done transparently, you don't have to care f
         deleteBySeriesCB = wx.CheckBox(panel, -1, text.deleteBySeries)
         deleteBySeriesCB.SetValue(q.deleteBySeries)
         deleteBySeriesCB.Bind(wx.EVT_CHECKBOX, onDeleteBySeriesCB)
-        seriesNames = [v[RE_SERIES] for v in recordings.values()]
+        seriesNames = [v[RE_SERIES] for v in list(recordings.values())]
         seriesNames = list(set(seriesNames))
-        seriesNames.sort(lambda a,b: cmp(a.lower(), b.lower()))
+        seriesNames.sort(key=str.lower)
         seriesNameComboCtrl = wx.ComboBox( panel, -1,
             value=q.seriesName,
             choices=seriesNames,
@@ -4577,9 +4588,9 @@ from the Recording Service. This is done transparently, you don't have to care f
         deleteByChannelCB = wx.CheckBox(panel, -1, text.deleteByChannel)
         deleteByChannelCB.SetValue(q.deleteByChannel)
         deleteByChannelCB.Bind(wx.EVT_CHECKBOX, onDeleteByChannelCB)
-        channelNames = [v[RE_CHANNEL] for v in recordings.values()]
+        channelNames = [v[RE_CHANNEL] for v in list(recordings.values())]
         channelNames = list(set(channelNames))
-        channelNames.sort(lambda a,b: cmp(a.lower(), b.lower()))
+        channelNames.sort(key=str.lower)
         channelNameComboCtrl = wx.ComboBox( panel, -1,
             value=q.channelName,
             choices=channelNames,
@@ -4660,7 +4671,7 @@ from the Recording Service. This is done transparently, you don't have to care f
 
         filterGBSizer.Add(deleteByPlaystatusCB, (filterGBrow, 0), span=(1, 4), flag=wx.ALIGN_CENTER_VERTICAL)
         filterGBrow += 1
-        innerFGSizer = wx.FlexGridSizer(rows=2, cols=2, hgap=5, vgap=5)
+        innerFGSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=5)
         innerFGSizer.Add(wx.Size(leftindent, 0))
         innerFGSizer.Add(onlyPlayedCtrl, flag = wx.ALIGN_CENTER_VERTICAL)
         innerFGSizer.Add(wx.Size(leftindent, 0))
@@ -4855,7 +4866,7 @@ class TuneChannel( eg.ActionClass ) :
         text = self.text
 
         ix = -1
-        if plugin.IDbychannelIDList.has_key( channelID ) :
+        if channelID in plugin.IDbychannelIDList :
             key = plugin.IDbychannelIDList[ channelID ]
             ix = key[0]
             self.tv = key[1]
@@ -4871,7 +4882,7 @@ class TuneChannel( eg.ActionClass ) :
         wSize = channelChoiceCtrl.GetSize()
         channelChoiceCtrl.Clear()
         channelChoiceCtrl.SetItems( self.choices )
-        channelChoiceCtrl.SetSizeHintsSz( wSize )
+        channelChoiceCtrl.SetSizeHints( wSize )
         channelChoiceCtrl.SetSelection( ix )
         channelChoiceCtrl.Bind(wx.EVT_CHOICE, OnChannelChoice)
 
@@ -5037,7 +5048,7 @@ class GetChannelDetails( eg.ActionClass ) :
         text = self.text
 
         ix = -1
-        if plugin.IDbychannelIDList.has_key( channelID ) :
+        if channelID in plugin.IDbychannelIDList :
             key = plugin.IDbychannelIDList[ channelID ]
             ix = key[0]
             self.tv = key[1]
@@ -5053,7 +5064,7 @@ class GetChannelDetails( eg.ActionClass ) :
         wSize = channelChoiceCtrl.GetSize()
         channelChoiceCtrl.Clear()
         channelChoiceCtrl.SetItems( self.choices )
-        channelChoiceCtrl.SetSizeHintsSz( wSize )
+        channelChoiceCtrl.SetSizeHints( wSize )
         channelChoiceCtrl.SetSelection( ix )
         channelChoiceCtrl.Bind(wx.EVT_CHOICE, OnChannelChoice)
 
@@ -5337,8 +5348,8 @@ class TaskScheduler( eg.ActionClass ) :
                 persistFile = workItem.QueryInterface( IID_IPersistFile )
                 #print "Save"
                 persistFile.Save( None, True )
-            except Exception, exc:
-                eg.PrintError( 'Error on adding a task scheduler entry:', unicode(exc) )
+            except Exception as exc:
+                eg.PrintError( 'Error on adding a task scheduler entry:', str(exc) )
                 try :
                     ts.Delete( taskName )
                 except :
@@ -5496,17 +5507,17 @@ class DVBViewerService() :
                     self.TriggerEvent( "ServiceNotAlive" )
                     return None
                 else :
-                    print "DVBViewer Service errno: ", e.errno, ", http code: ", e.code,
-                    raise
+                    print("DVBViewer Service errno: ", e.errno, ", http code: ", getattr(e, 'code', None), end=' ')
+                    raise e
             else :
-                raise
+                raise e
             return
 
         theurl = 'http://' + self.serviceAddress + '/api/' + interface.lower() + '.html'
 
         if params is not None:
             first = True
-            for k, v in params.iteritems():
+            for k, v in params.items():
                 theurl += '?' if first else '&'
                 first = False
                 theurl += str(k) + '=' + str(v)
@@ -5515,13 +5526,15 @@ class DVBViewerService() :
         req = Request(theurl)
 
         if self.account[0] != "" :
-                authheader = "Basic " + encodestring64( self.account[0] + ':' + self.account[1])[:-1]
+                authheader = "Basic " + b64encode(
+                    (self.account[0] + ':' + self.account[1]).encode("utf-8")
+                ).decode("ascii")
                 req.add_header("Authorization", authheader)
 
         try :
             pageHandle = urlopen(req)
             self.failing = False
-        except IOError, e :
+        except OSError as e :
             ErrorProcessing( e )
             return None
 
@@ -5579,7 +5592,7 @@ class DVBViewerService() :
             xmlData = self.GetData( 'timerlist' )
 
             if xmlData is None :
-                xmlData = '<?xml version="1.0" encoding="iso-8859-1"?><Timers/>'
+                xmlData = b'<?xml version="1.0" encoding="iso-8859-1"?><Timers/>'
 
             self.timerDates = []
             self.activeTimerDates = []
@@ -5678,7 +5691,7 @@ class DVBViewerService() :
 
             if self.timerIDs != IDs :
 
-                for k, v in self.timerIDs.iteritems() :
+                for k, v in self.timerIDs.items() :
                     g = IDs.get( k )
                     if v[0] and ( g is None or not g[0] ) :    # last query time recording but not now
                         numberOfTimers -= 1
@@ -5687,7 +5700,7 @@ class DVBViewerService() :
                         if plugin.newInterface :
                             self.TriggerEvent( "EndRecord", ( v[2], numberOfTimers ) )
 
-                for k, v in IDs.iteritems() :
+                for k, v in IDs.items() :
                     g = self.timerIDs.get( k )
 
                     if v[0] and ( g is None or not g[0] ) :    # last query time not recording but now
@@ -5726,7 +5739,7 @@ class DVBViewerService() :
             #</status>
 
             if xmlData is None :
-                xmlData = '<?xml version="1.0" encoding="utf-8" ?><clientcount>0</clientcount>'
+                xmlData = b'<?xml version="1.0" encoding="utf-8" ?><clientcount>0</clientcount>'
 
             tree = ElementTree.fromstring( xmlData )
             element = tree.find( 'clientcount' )
@@ -5754,7 +5767,7 @@ class DVBViewerService() :
             xmlData = self.GetData( 'recordings' )
 
             if xmlData is None :
-                xmlData = '<?xml version="1.0" encoding="iso-8859-1"?><recordings/>'
+                xmlData = b'<?xml version="1.0" encoding="iso-8859-1"?><recordings/>'
 
             newRecordingList = {}
 
@@ -5767,7 +5780,7 @@ class DVBViewerService() :
             <recordings Ver="1">
                 <recording id="2218" idfile="" charset="1" content="32" minimumage="0" startStr="20120524210000" durStr="005000" runtime="000000" epgid="36948">
                     <channel>SF 1 HD (deu)</channel>
-                    <file>d:\benutzer\videos\dvbviewer recording service\2012_05-24_20-55-01_sf 1 hd (deu)_einstein.ts</file>
+                    <file>d:\benutzer\videos\\dvbviewer recording service\2012_05-24_20-55-01_sf 1 hd (deu)_einstein.ts</file>
                     <title>Einstein</title>
                     <desc>Moderation: Nicole Ulrich
                         [16:9] [H.264] [HD]
@@ -5857,7 +5870,7 @@ class DVBViewerService() :
 
 
     def IsRecording( self, update=True ) :
-        return GetNumberOfActiveRecordings( update ) != 0
+        return self.GetNumberOfActiveRecordings( update ) != 0
 
 
     def IsEPGUpdating( self, update=True ) :

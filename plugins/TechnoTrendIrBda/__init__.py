@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/TechnoTrendIrBda/__init__.py
 #
@@ -117,7 +116,7 @@ class TTIRBDA(eg.PluginBase):
                 dll.bdaapiOpen.restype = POINTER(c_int)
                 dll.bdaapiClose.restype = None
                 break
-            except WindowsError:
+            except OSError:
                 dll = None
 
         if dll is None:
@@ -157,10 +156,10 @@ class TTIRBDA(eg.PluginBase):
         self.timer.Stop()
 
     def OnComputerSuspend(self, dummySuspendType):
-        __stop__(self)
+        self.__stop__()
 
     def OnComputerResume(self, dummySuspendType):
-        __start__(self)
+        self.__start__()
 
     def IrCallback(self, context, buffer):
         keystr = None

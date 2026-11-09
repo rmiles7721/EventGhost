@@ -46,22 +46,22 @@ As an example look at this (quite useless) code::
         def __init__(self):
             self.AddAction(Message1)
             self.AddAction(Message2)
-            print self.text.text1
+            print(self.text.text1)
     
         def __close__(self):
-            print self.text.text2
+            print(self.text.text2)
     
     
     class Message1(eg.ActionBase):
     
         def __call__(self):
-            print self.text.message
+            print(self.text.message)
     
     
     class Message2(eg.ActionBase):
     
         def __call__(self):
-            print self.text.message
+            print(self.text.message)
 
 As you can see, inside your eg.PluginBase methods you can now access the 
 strings through 'self.text'. Your action-classes will have a 'self.text' 
@@ -85,10 +85,10 @@ the same as the above::
         def __init__(self):
             self.AddAction(Message1)
             self.AddAction(Message2)
-            print self.text.text1
+            print(self.text.text1)
     
         def __close__(self):
-            print self.text.text2
+            print(self.text.text2)
     
     # defining a 'text' class for the 'Message1' action.
     class Message1Text:
@@ -103,7 +103,7 @@ the same as the above::
         text = Message1Text # <- setting the 'text' attribute for the action
         
         def __call__(self):
-            print self.text.message
+            print(self.text.message)
     
     
     class Message2(eg.ActionBase):
@@ -121,7 +121,7 @@ the same as the above::
             message = "This is another message"
     
         def __call__(self):
-            print self.text.message
+            print(self.text.message)
 
 It is also important to note that your plugin should be able to get imported 
 and the __init__() method should be able to be called under all circumstances. 

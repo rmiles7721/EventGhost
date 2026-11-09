@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-from __future__ import with_statement
+
 
 import eg
 
@@ -86,11 +85,11 @@ ACTIONS = (
 )
 
 import wx
-from time import sleep, clock
+
 
 STX = 0x02
-ACK = chr(0x06)
-NAK = chr(0x15)
+ACK = bytes([0x06])
+NAK = bytes([0x15])
 BAUDRATES = [110, 150, 300, 600, 1200, 2400, 4800, 9600]
 ALL_BYTE_VALUES = frozenset(range(256))
 
@@ -110,7 +109,9 @@ class ActionBase(eg.ActionBase):
         data.append(checksum)
 
         if block is not None:
-            data2 = [ord(x) for x in block]
+            if isinstance(block, str):
+                block = block.encode("latin-1")
+            data2 = list(block)
             checksum2 = sum(data2) % 256
             data += data2
             data.append(checksum2)
@@ -123,9 +124,9 @@ class ActionBase(eg.ActionBase):
             offset = (STX - offset) % 256
 
         data = [STX, offset] + [(x + offset) % 256 for x in data]
-        s = "".join([chr(x) for x in data])
+        s = bytes(data)
         if eg.debugLevel:
-            print " ".join(["%02X" % x for x in data])
+            print(" ".join(["%02X" % x for x in data]))
         serial.Write(s)
         res = serial.Read(1, 0.5)
         if res != ACK:
@@ -137,8 +138,8 @@ class ActionBase(eg.ActionBase):
         if len(answer) < 7:
             raise self.Exceptions.DeviceNotFound("Not enough bytes received!")
         if eg.debugLevel:
-            print " ".join(["%02X" % ord(x) for x in answer])
-        answer = [ord(c) for c in answer]
+            print(" ".join(["%02X" % x for x in answer]))
+        answer = list(answer)
         adr, cmd, dat1, dat2, dat3, dat4, chks = answer
         if adr != self.plugin.address:
             raise self.Exceptions.DeviceNotFound("Wrong address received!")
@@ -194,7 +195,8 @@ class SendCustom(ActionBase):
 class SetText(ActionBase, eg.ActionWithStringParameter):
 
     def __call__(self, s):
-        s = s + (chr(0) * (208 - len(s)))
+        s = s.encode("latin-1", "replace")[:208]
+        s = s.ljust(208, bytes(1))
         with self.plugin.serialThread as serial:
             self.SendCommand(serial, 0x70, 0x01, 0x01, 0x01, 0x0c, s)
 
@@ -207,7 +209,7 @@ class ReadTime(ActionBase):
             self.SendCommand(serial, 0x60)
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x60)
             result = dat1 * 256 + dat2
-            print "Hours:", result
+            print("Hours:", result)
             return result
 
 
@@ -218,26 +220,26 @@ class ReadStatus(ActionBase):
         with self.plugin.serialThread as serial:
             self.SendCommand(serial, 0x4b)
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x4b)
-            print "Fast/Slow:", bool(dat1 & (1 << 7))
-            print "Green Convergence:", bool(dat1 & (1 << 6))
-            print "Cursor Position:", dat2
-            print "PC mode:", bool(dat3 & (1 << 3))
-            print "Text mode:", bool(dat3 & (1 << 2))
-            print "Pause:", bool(dat3 & (1 << 1))
-            print "Standby:", bool(dat3 & (1 << 0))
+            print("Fast/Slow:", bool(dat1 & (1 << 7)))
+            print("Green Convergence:", bool(dat1 & (1 << 6)))
+            print("Cursor Position:", dat2)
+            print("PC mode:", bool(dat3 & (1 << 3)))
+            print("Text mode:", bool(dat3 & (1 << 2)))
+            print("Pause:", bool(dat3 & (1 << 1)))
+            print("Standby:", bool(dat3 & (1 << 0)))
             extraInfo = bool(dat3 & (1 << 7))
             if extraInfo:
-                print "Magnetic focus:", bool(dat3 & (1 << 6))
-                print "Convergence is stripped:", bool(dat3 & (1 << 7))
-                print "Orbiting installed:", bool(dat4 & (1 << 0))
-                print "Soft edge installed:", bool(dat4 & (1 << 1))
-                print "Contrast modulation installed:", bool(dat4 & (1 << 2))
-                print "NS is mounted on the convergence:", bool(
+                print("Magnetic focus:", bool(dat3 & (1 << 6)))
+                print("Convergence is stripped:", bool(dat3 & (1 << 7)))
+                print("Orbiting installed:", bool(dat4 & (1 << 0)))
+                print("Soft edge installed:", bool(dat4 & (1 << 1)))
+                print("Contrast modulation installed:", bool(dat4 & (1 << 2)))
+                print("NS is mounted on the convergence:", bool(
                     dat4 & (1 << 3)
-                )
-                print "Controller with ASIC:", bool(dat4 & (1 << 4))
-                print "IRIS is installed:", bool(dat4 & (1 << 5))
-                print "Dynamic stigmators:", bool(dat4 & (1 << 6))
+                ))
+                print("Controller with ASIC:", bool(dat4 & (1 << 4)))
+                print("IRIS is installed:", bool(dat4 & (1 << 5)))
+                print("Dynamic stigmators:", bool(dat4 & (1 << 6)))
 
 
 
@@ -248,11 +250,11 @@ class ReadVersion(ActionBase):
         with self.plugin.serialThread as serial:
             self.SendCommand(serial, 0x4c)
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x4c)
-            print "Identifier:", chr(dat1)
-            print "Version: %d%d.%d%d" % (
-                dat2 / 16, dat2 & 0x0f, dat3 / 16, dat3 & 0x0f
-            )
-            print "Model:", dat4
+            print("Identifier:", chr(dat1))
+            print("Version: %d%d.%d%d" % (
+                dat2 // 16, dat2 & 0x0f, dat3 // 16, dat3 & 0x0f
+            ))
+            print("Model:", dat4)
 
 
 
@@ -265,15 +267,15 @@ class ReadSerialNumber(ActionBase):
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x4d)
             digits = (
                 chr(48 + (dat1 & 0x0f)),
-                chr(48 + (dat2 / 16)),
+                chr(48 + (dat2 // 16)),
                 chr(48 + (dat2 & 0x0f)),
-                chr(48 + (dat3 / 16)),
+                chr(48 + (dat3 // 16)),
                 chr(48 + (dat3 & 0x0f)),
-                chr(48 + (dat4 / 16)),
+                chr(48 + (dat4 // 16)),
                 chr(48 + (dat4 & 0x0f))
             )
             s = "".join(digits)
-            print "Serial Number:", s
+            print("Serial Number:", s)
             return
 
 
@@ -284,58 +286,58 @@ class GetInfo(ActionBase):
         with self.plugin.serialThread as serial:
             self.SendCommand(serial, 0x4b)
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x4b)
-            print "Fast/Slow:", bool(dat1 & (1 << 7))
-            print "Green Convergence:", bool(dat1 & (1 << 6))
-            print "Cursor Position:", dat2
-            print "PC mode:", bool(dat3 & (1 << 3))
-            print "Text mode:", bool(dat3 & (1 << 2))
-            print "Pause:", bool(dat3 & (1 << 1))
-            print "Standby:", bool(dat3 & (1 << 0))
+            print("Fast/Slow:", bool(dat1 & (1 << 7)))
+            print("Green Convergence:", bool(dat1 & (1 << 6)))
+            print("Cursor Position:", dat2)
+            print("PC mode:", bool(dat3 & (1 << 3)))
+            print("Text mode:", bool(dat3 & (1 << 2)))
+            print("Pause:", bool(dat3 & (1 << 1)))
+            print("Standby:", bool(dat3 & (1 << 0)))
             extraInfo = bool(dat3 & (1 << 7))
             if extraInfo:
-                print "Magnetic focus:", bool(dat3 & (1 << 6))
-                print "Convergence is stripped:", bool(dat3 & (1 << 7))
-                print "Orbiting installed:", bool(dat4 & (1 << 0))
-                print "Soft edge installed:", bool(dat4 & (1 << 1))
-                print "Contrast modulation installed:", bool(dat4 & (1 << 2))
-                print "NS is mounted on the convergence:", bool(
+                print("Magnetic focus:", bool(dat3 & (1 << 6)))
+                print("Convergence is stripped:", bool(dat3 & (1 << 7)))
+                print("Orbiting installed:", bool(dat4 & (1 << 0)))
+                print("Soft edge installed:", bool(dat4 & (1 << 1)))
+                print("Contrast modulation installed:", bool(dat4 & (1 << 2)))
+                print("NS is mounted on the convergence:", bool(
                     dat4 & (1 << 3)
-                )
-                print "Controller with ASIC:", bool(dat4 & (1 << 4))
-                print "IRIS is installed:", bool(dat4 & (1 << 5))
-                print "Dynamic stigmators:", bool(dat4 & (1 << 6))
+                ))
+                print("Controller with ASIC:", bool(dat4 & (1 << 4)))
+                print("IRIS is installed:", bool(dat4 & (1 << 5)))
+                print("Dynamic stigmators:", bool(dat4 & (1 << 6)))
             self.SendCommand(serial, 0x4d)
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x4d)
             digits = (
                 chr(48 + (dat1 & 0x0f)),
-                chr(48 + (dat2 / 16)),
+                chr(48 + (dat2 // 16)),
                 chr(48 + (dat2 & 0x0f)),
-                chr(48 + (dat3 / 16)),
+                chr(48 + (dat3 // 16)),
                 chr(48 + (dat3 & 0x0f)),
-                chr(48 + (dat4 / 16)),
+                chr(48 + (dat4 // 16)),
                 chr(48 + (dat4 & 0x0f))
             )
             s = "".join(digits)
-            print "Serial Number:", s
+            print("Serial Number:", s)
             self.SendCommand(serial, 0x60)
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x60)
             result = dat1 * 256 + dat2
-            print "Hours:", result
+            print("Hours:", result)
             self.SendCommand(serial, 0x4c)
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x4c)
-            print "Identifier:", chr(dat1)
-            print "Version: %d%d.%d%d" % (
-                dat2 / 16, dat2 & 0x0f, dat3 / 16, dat3 & 0x0f
-            )
-            print "Model:", dat4
+            print("Identifier:", chr(dat1))
+            print("Version: %d%d.%d%d" % (
+                dat2 // 16, dat2 & 0x0f, dat3 // 16, dat3 & 0x0f
+            ))
+            print("Model:", dat4)
             self.SendCommand(serial, 0x4a)
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x4a)
-            print "Horizontal period: %dns" % (dat1 * 250)
-            print "Vertical frequency: %d Hz" % dat4
+            print("Horizontal period: %dns" % (dat1 * 250))
+            print("Vertical frequency: %d Hz" % dat4)
             if dat2 & 0x80:
-                print "Source block number: %d not closed" % (dat2 & 0x7f)
+                print("Source block number: %d not closed" % (dat2 & 0x7f))
             else:
-                print "Source block number: %d" % (dat2 & 0x7f)
+                print("Source block number: %d" % (dat2 & 0x7f))
             SOURCES = {
                 0: "Video",
                 1: "SVHS",
@@ -349,15 +351,15 @@ class GetInfo(ActionBase):
                 0xB: "Forced RGsB",
                 0xC: "Forced RGBS",
             }
-            print "Source: " + SOURCES.get(dat3 / 16, "Unknown")
+            print("Source: " + SOURCES.get(dat3 // 16, "Unknown"))
             INSTALLATIONS = [
                 "Rear/ Ceiling",
                 "Front / Table",
                 "Front/ Ceiling",
                 "Rear / Table"
             ]
-            print "Installation: " + INSTALLATIONS[dat3 & 0x03]
-            print "HDTV:", dat3 & 0x04
+            print("Installation: " + INSTALLATIONS[dat3 & 0x03])
+            print("HDTV:", dat3 & 0x04)
 
 
 
@@ -447,7 +449,7 @@ class ReadPotentiometer(ActionBase):
         with self.plugin.serialThread as serial:
             self.SendCommand(serial, 0x7a, kind, y * 16 + x)
             dat1, dat2, dat3, dat4 = self.GetResponse(serial, 0x7a)
-            print "Value:", dat1, dat2, dat3, dat4
+            print("Value:", dat1, dat2, dat3, dat4)
             return dat3
 
 
@@ -471,7 +473,7 @@ class ReadPotentiometer(ActionBase):
 class WritePotentiometer(ActionBase):
 
     def __call__(self, kind, x=0, y=0, value=128, flags=3):
-        print kind, x, y, value, flags
+        print(kind, x, y, value, flags)
         with self.plugin.serialThread as serial:
             self.SendCommand(serial, 0x79, kind, y * 16 + x, value, flags)
 
@@ -536,7 +538,7 @@ class Barco(eg.PluginBase):
 
     def OnReceive(self, serial):
         data = serial.Read(512)
-        print "Barco: " + " ".join(["%02X" % ord(c) for c in data])
+        print("Barco: " + " ".join(["%02X" % c for c in data]))
 
 
     def Configure(self, port=0, address=0, baudrate=9600):

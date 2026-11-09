@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,7 +16,7 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import wx
-import xml.etree.cElementTree as ElementTree
+import xml.etree.ElementTree as ElementTree
 
 # Local imports
 import eg
@@ -56,20 +55,22 @@ class Paste(UndoHandlerBase):
 
     def PasteEvent(self, selection, dataObj):
         if selection.DropTest(eg.EventItem):
-            label = dataObj.GetData()
+            label = bytes(dataObj.GetData()).decode("utf-8")
             parent = selection.parent
             #pos = parent.childs.index(selection)
             eg.UndoHandler.NewEvent(self.document).Do(parent, label=label)
 
     def PasteXml(self, selection, clipboardData):
-        xmlTree = ElementTree.fromstring(clipboardData.encode("utf-8"))
+        if isinstance(clipboardData, str):
+            clipboardData = clipboardData.encode("utf-8")
+        xmlTree = ElementTree.fromstring(clipboardData)
         for childXmlNode in xmlTree:
             childCls = self.document.XMLTag2ClassDict[childXmlNode.tag.lower()]
             before = None
             insertionHint = selection.DropTest(childCls)
             if insertionHint & HINT_MOVE_INSIDE:
                 # item will move inside
-                for i in xrange(len(selection.childs) - 1, -1, -1):
+                for i in range(len(selection.childs) - 1, -1, -1):
                     next = selection.childs[i]
                     insertionHint = next.DropTest(childCls)
                     if insertionHint & HINT_MOVE_AFTER:
@@ -80,7 +81,7 @@ class Paste(UndoHandlerBase):
                 before = selection
                 parent = selection.parent
                 pos = parent.GetChildIndex(selection)
-                for i in xrange(pos - 1, -1, -1):
+                for i in range(pos - 1, -1, -1):
                     next = parent.childs[i]
                     insertionHint = next.DropTest(childCls)
                     if insertionHint != HINT_MOVE_BEFORE:
@@ -91,7 +92,7 @@ class Paste(UndoHandlerBase):
                 # item will move after selection
                 parent = selection.parent
                 pos = parent.GetChildIndex(selection)
-                for i in xrange(pos + 1, len(parent.childs)):
+                for i in range(pos + 1, len(parent.childs)):
                     next = parent.childs[i]
                     insertionHint = next.DropTest(childCls)
                     if insertionHint != HINT_MOVE_AFTER:

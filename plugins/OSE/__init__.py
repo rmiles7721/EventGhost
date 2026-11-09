@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/OSE/__init__.py
 # Copyright (C)  2010 Pako  (lubos.ruckl@quick.cz)
@@ -65,7 +64,7 @@ eg.RegisterPlugin(
     version = "0.2.14",
     kind = "other",
     guid = "{D3D2DDD1-9BEB-4A26-969B-C82FA8EAB280}",
-    description = u"""<rst>
+    description = """<rst>
 Allows you to create custom On Screen Explorer.
 
 Plugin OSE has built-in a function **"Stop processing this event"**,
@@ -107,7 +106,7 @@ as possible in the configuration tree.""",
 import os
 import wx.grid
 import pythoncom
-import _winreg
+import winreg
 from threading import Timer
 from eg.WinApi.Utils import GetMonitorDimensions
 from eg.WinApi.Dynamic import CreateEvent, SetEvent
@@ -128,8 +127,8 @@ FILE_ATTRIBUTE_SYSTEM = 4
 SYS_VSCROLL_X = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X)
 
 #global variables:
-folder_ID   = u">> "
-shortcut_ID = u"|•"
+folder_ID   = ">> "
+shortcut_ID = "|•"
 #===============================================================================
 
 class Text:
@@ -172,7 +171,7 @@ class MenuGrid(wx.grid.Grid):
         attr.SetAlignment(wx.ALIGN_LEFT, wx.ALIGN_CENTRE)
         self.SetColAttr(0,attr)
         self.CreateGrid(lngth, 1)
-        self.SetSelectionMode(wx.grid.Grid.wxGridSelectRows)
+        self.SetSelectionMode(wx.grid.Grid.GridSelectRows)
 
         self.Bind(wx.grid.EVT_GRID_CMD_SELECT_CELL, self.onGridSelectCell, self)
 
@@ -249,7 +248,7 @@ def GetFolderItems(folder, patterns, hide):
                 attr = GetFileAttributesW(os.path.join(folder, f))
                 if attr & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM):
                     continue
-            ds.append(("%s%s" % (folder_ID,f),""))
+            ds.append((f"{folder_ID}{f}",""))
         for f in [f for f in items if os.path.isfile(os.path.join(folder, f))]:
             if os.path.splitext(f)[1].lower() == ".lnk":
                 shortcut_path = os.path.join(folder,f)
@@ -261,8 +260,8 @@ def GetFolderItems(folder, patterns, hide):
                     if attr & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM):
                         continue
                 if os.path.isdir(path):
-                    if not "%s%s" % (folder_ID,f) in ds:
-                        ds.append(("%s%s%s " % (shortcut_ID,folder_ID,f),path))
+                    if not f"{folder_ID}{f}" in ds:
+                        ds.append((f"{shortcut_ID}{folder_ID}{f} ",path))
                         continue
                 elif os.path.isfile(path):
                     for p in patterns:
@@ -296,7 +295,7 @@ def GetFolderItems(folder, patterns, hide):
                 if os.path.isdir(drv):
                     try:
                         name = GetVolumeInformation(drv)[0]
-                        drives.append(("%s%s (%s)" % (
+                        drives.append(("{}{} ({})".format(
                             folder_ID,
                             name,
                             drv[:2]),
@@ -398,7 +397,7 @@ For example, *.mp3, *.ogg, *.flac or e*.ppt, g*.ppt and the like.'''
         backSel,
         focus,
     ):
-        return "%s: %s, [%s]" % (self.name,start,patterns)
+        return f"{self.name}: {start}, [{patterns}]"
 
 
     def Configure(
@@ -442,7 +441,7 @@ For example, *.mp3, *.ogg, *.flac or e*.ppt, g*.ppt and the like.'''
         #Font button
         fontLbl=wx.StaticText(panel, -1, self.text.menuFont)
         fontButton = eg.FontSelectButton(panel, value = fontInfo)
-        font = wx.FontFromNativeInfoString(fontInfo)
+        font = wx.Font(fontInfo)
         for n in range(10,20):
             font.SetPointSize(n)
             fontButton.SetFont(font)
@@ -547,7 +546,7 @@ For example, *.mp3, *.ogg, *.flac or e*.ppt, g*.ppt and the like.'''
 
         def OnFontBtn(evt):
             value = evt.GetValue()
-            font = wx.FontFromNativeInfoString(value)
+            font = wx.Font(value)
             for n in range(10,20):
                 font.SetPointSize(n)
                 fontButton.SetFont(font)
@@ -724,7 +723,7 @@ class GetValue(eg.ActionBase):
 
 
     def GetLabel(self,val):
-        return "%s: %s %s" % (self.name, self.text.labelGet, self.text.boxLbls[val])
+        return f"{self.name}: {self.text.labelGet} {self.text.boxLbls[val]}"
 
 
     def Configure(self, val = 1):
@@ -777,7 +776,7 @@ class Execute(eg.ActionBase):
                 if val&2: #open in associated
                     try:
                         os.startfile(filePath)
-                    except WindowsError, e:
+                    except OSError as e:
                         if e.winerror == ERROR_NO_ASSOCIATION:
                             eg.PrintError(self.plugin.text.noAssoc % os.path.splitext(filePath)[1])
                         else:
@@ -789,7 +788,7 @@ class Execute(eg.ActionBase):
                         try:
                             shell.SHFileOperation((0, FO_DELETE, filePath, None,
                             FOF_ALLOWUNDO|FOF_NOCONFIRMATION))
-                        except WindowsError, e:
+                        except OSError as e:
                             if e.winerror == ERROR_ACCESS_DENIED:
                                 eg.PrintError(self.plugin.text.accDeni % filePath)
                             else:
@@ -810,7 +809,7 @@ class Execute(eg.ActionBase):
                     items = self.plugin.menuDlg.GetItemsFolder(filePath)
                     fpList = []
                     for sel in range(len(items)):
-                        fp = unicode(items[sel][1].decode(eg.systemEncoding))
+                        fp = items[sel][1]
                         if not fp:
                             fp = items[sel][0]
 
@@ -836,7 +835,7 @@ class Execute(eg.ActionBase):
                         try:
                             shell.SHFileOperation((0, FO_DELETE, filePath, None,
                             FOF_ALLOWUNDO|FOF_NOCONFIRMATION))
-                        except WindowsError, e:
+                        except OSError as e:
                             if e.winerror == ERROR_ACCESS_DENIED:
                                 eg.PrintError(self.plugin.text.accDeni % filePath)
                             else:
@@ -871,26 +870,26 @@ class Execute(eg.ActionBase):
     def Configure(self, val = 22, fileSuff = "", folderSuff = ""):
         panel = eg.ConfigPanel(self)
         triggFileCheck = wx.CheckBox(panel, -1, self.text.fileSuffix)
-        triggFileCheck.SetValue(val&1)
+        triggFileCheck.SetValue(bool(val&1))
         openFileCheck = wx.CheckBox(panel, -1, self.text.openFile)
-        openFileCheck.SetValue(val&2)
+        openFileCheck.SetValue(bool(val&2))
         deleteFileCheck = wx.CheckBox(panel, -1, self.text.deleteFile)
-        deleteFileCheck.SetValue(val&256)
+        deleteFileCheck.SetValue(bool(val&256))
         deleteFolderCheck = wx.CheckBox(panel, -1, self.text.deleteFolder)
-        deleteFolderCheck.SetValue(val&512)
+        deleteFolderCheck.SetValue(bool(val&512))
         retFileCheck = wx.CheckBox(panel, -1, self.text.returnFile)
-        retFileCheck.SetValue(val&4)
+        retFileCheck.SetValue(bool(val&4))
         folderSuffLabel = wx.StaticText(panel, -1, self.text.folderSuffix)
         triggFolderCheck = wx.CheckBox(panel, -1, self.text.triggerEvent)
-        triggFolderCheck.SetValue(val&8)
+        triggFolderCheck.SetValue(bool(val&8))
         goFolderCheck = wx.CheckBox(panel, -1, self.text.goIntoFolder)
-        goFolderCheck.SetValue(val&16)
+        goFolderCheck.SetValue(bool(val&16))
         retFolderCheck = wx.CheckBox(panel, -1, self.text.returnFolder)
-        retFolderCheck.SetValue(val&32)
+        retFolderCheck.SetValue(bool(val&32))
         triggFolderCheck2 = wx.CheckBox(panel, -1, self.text.triggerEvent2)
-        triggFolderCheck2.SetValue(val&64)
+        triggFolderCheck2.SetValue(bool(val&64))
         retFolderCheck2 = wx.CheckBox(panel, -1, self.text.retContents)
-        retFolderCheck2.SetValue(val&128)
+        retFolderCheck2.SetValue(bool(val&128))
         suffixFile = wx.TextCtrl(panel,-1,fileSuff,size=wx.Size(80,-1))
         suffixFolder = wx.TextCtrl(panel,-1,folderSuff,size=wx.Size(80,-1))
         #Sizers
@@ -1042,18 +1041,18 @@ class OSE(eg.PluginBase):
     def MyComputer(self):
         mc_reg = None
         try:
-            mc_reg = _winreg.OpenKey(
-                _winreg.HKEY_CLASSES_ROOT,
+            mc_reg = winreg.OpenKey(
+                winreg.HKEY_CLASSES_ROOT,
                 "CLSID\\{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
             )
-            value, type = _winreg.QueryValueEx(mc_reg, "LocalizedString")
+            value, type = winreg.QueryValueEx(mc_reg, "LocalizedString")
             dll = os.path.split(value.split(",")[0][1:])[1]
             index = -1*int(value.split(",")[1])
             myComputer = LoadString(LoadLibrary(dll), index)
         except:
             myComputer = self.text.myComp
         if mc_reg:
-            _winreg.CloseKey(mc_reg)
+            winreg.CloseKey(mc_reg)
         return myComputer
 
 
@@ -1067,7 +1066,7 @@ class OSE(eg.PluginBase):
         ConfigData.lastFolder = self.lastFolder
 
 
-    def __start__(self, fid = u">> ", sid = u"|•"):
+    def __start__(self, fid = ">> ", sid = "|•"):
         global shortcut_ID, folder_ID
         shortcut_ID = sid
         folder_ID = fid
@@ -1075,7 +1074,7 @@ class OSE(eg.PluginBase):
             self.lastFolder = ConfigData.lastFolder
 
 
-    def Configure(self, fid = u">> ", sid = u"|•"):
+    def Configure(self, fid = ">> ", sid = "|•"):
         self.text = Text
         panel = eg.ConfigPanel(self)
         folderLabel = wx.StaticText(panel, -1, self.text.folder)
@@ -1089,7 +1088,7 @@ class OSE(eg.PluginBase):
         Sizer.Add(shortcutCtrl,0,wx.TOP,2)
         while panel.Affirmed():
             panel.SetResult(
-                folderCtrl.GetValue() or u">> ",
+                folderCtrl.GetValue() or ">> ",
                 shortcutCtrl.GetValue(),
                 )
 #===============================================================================
@@ -1180,7 +1179,7 @@ class Menu(wx.Frame):
             self.Bind(wx.EVT_CLOSE, self.onClose)
             self.Bind(wx.grid.EVT_GRID_CMD_CELL_LEFT_DCLICK, self.onDoubleClick, self.eventChoiceCtrl)
             self.Bind(wx.EVT_CHAR_HOOK, self.onFrameCharHook)
-            font = wx.FontFromNativeInfoString(self.fontInfo)
+            font = wx.Font(self.fontInfo)
             self.eventChoiceCtrl.SetFont(font)
             self.SetFont(font)
             self.SetBackgroundColour((0, 0, 0))
@@ -1202,7 +1201,7 @@ class Menu(wx.Frame):
             self.eventChoiceCtrl.SetRowSize(i,h)
 
         height0 = len(self.choices)*h
-        height1 = h*((hs-20)/h)
+        height1 = h*((hs-20)//h)
         height = min(height0, height1)+4
         # menu width calculation:
         width_lst=[]
@@ -1213,10 +1212,10 @@ class Menu(wx.Frame):
         if height1 < height0:
             width += SYS_VSCROLL_X
         width = min((width,ws-50))+4
-        x_pos = x+(ws-width)/2
-        y_pos = y + (hs-height)/2
-        self.SetDimensions(x_pos,y_pos,width,height)
-        self.eventChoiceCtrl.SetDimensions(2,2,width-4,height-4,wx.SIZE_AUTO)
+        x_pos = x+(ws-width)//2
+        y_pos = y + (hs-height)//2
+        self.SetSize(x_pos,y_pos,width,height)
+        self.eventChoiceCtrl.SetSize(2,2,width-4,height-4,wx.SIZE_AUTO)
 
         head, tail = os.path.split(self.oldStart)
         if start != MY_COMPUTER:
@@ -1244,7 +1243,7 @@ class Menu(wx.Frame):
 
     def GetInfo(self):
         sel = self.GetSizer().GetChildren()[0].GetWindow().GetSelectedRows()[0]
-        fp = unicode(self.shortcuts[sel].decode(eg.systemEncoding))
+        fp = self.shortcuts[sel]
         if not fp:
             fp = os.path.join(self.start,self.choices[sel])
         return fp, self.prefix, self.suffix
@@ -1292,7 +1291,7 @@ class Menu(wx.Frame):
 
     def GetFilePath(self):
         sel = self.eventChoiceCtrl.GetSelectedRows()[0]
-        filePath = unicode(self.shortcuts[sel].decode(eg.systemEncoding))
+        filePath = self.shortcuts[sel]
         if not filePath:
             filePath = os.path.join(self.start,self.choices[sel])
             filePath = filePath.replace(folder_ID,"")
@@ -1319,7 +1318,7 @@ class Menu(wx.Frame):
             self.plugin.menuDlg = None
             try:
                 os.startfile(filePath)
-            except WindowsError, e:
+            except OSError as e:
                 if e.winerror == ERROR_NO_ASSOCIATION:
                     eg.PrintError(self.plugin.text.noAssoc % os.path.splitext(filePath)[1])
                 else:

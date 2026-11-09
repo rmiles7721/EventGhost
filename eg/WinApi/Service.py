@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,7 +16,7 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 # Local imports
-from Dynamic import (
+from .Dynamic import (
     byref,
     cast,
     ChangeServiceConfig2,
@@ -52,7 +51,7 @@ from Dynamic import (
     WinError,
 )
 
-class Service(object):
+class Service:
     schService = None
     schSCManager = None
 
@@ -166,7 +165,7 @@ class Service(object):
             # Do not wait longer than the wait hint. A good interval is
             # one-tenth of the wait hint but not less than 1 second
             # and not more than 10 seconds.
-            Sleep(min(max(1000, ssStatus.dwWaitHint / 10), 10000))
+            Sleep(min(max(1000, ssStatus.dwWaitHint // 10), 10000))
 
             # Check the status until the service is no longer stop pending.
             ssStatus = self.GetStatus()
@@ -195,7 +194,7 @@ class Service(object):
             # Do not wait longer than the wait hint. A good interval is
             # one-tenth the wait hint, but no less than 1 second and no
             # more than 10 seconds.
-            Sleep(min(max(1000, ssStatus.dwWaitHint / 10), 10000))
+            Sleep(min(max(1000, ssStatus.dwWaitHint // 10), 10000))
 
             # Check the status again.
             ssStatus = self.GetStatus()
@@ -213,11 +212,11 @@ class Service(object):
         if ssStatus.dwCurrentState == SERVICE_RUNNING:
             return True
         else:
-            print "Service not started."
-            print "  Current State:", ssStatus.dwCurrentState
-            print "  Exit Code:", ssStatus.dwWin32ExitCode
-            print "  Check Point:", ssStatus.dwCheckPoint
-            print "  Wait Hint:", ssStatus.dwWaitHint
+            print("Service not started.")
+            print("  Current State:", ssStatus.dwCurrentState)
+            print("  Exit Code:", ssStatus.dwWin32ExitCode)
+            print("  Check Point:", ssStatus.dwCheckPoint)
+            print("  Wait Hint:", ssStatus.dwWaitHint)
             raise Exception("Service not started.")
 
     def Stop(self):
@@ -236,7 +235,7 @@ class Service(object):
             # Do not wait longer than the wait hint. A good interval is
             # one-tenth of the wait hint but not less than 1 second
             # and not more than 10 seconds.
-            Sleep(min(max(1000, ssStatus.dwWaitHint / 10), 10000))
+            Sleep(min(max(1000, ssStatus.dwWaitHint // 10), 10000))
 
             ssStatus = self.GetStatus()
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -96,7 +95,7 @@ class IgorPlugUSB(eg.IrDecoderPlugin):
         dll.DoSetOutDataPort(self.ledIrOffFlags)
         decode = self.irDecoder.Decode
         dll.DoGetInfraCode(timeCodeDiagram, 0, byref(diagramLength))
-        while not stopEvent.isSet():
+        while not stopEvent.is_set():
             dll.DoGetInfraCode(timeCodeDiagram, 0, byref(diagramLength))
             if diagramLength.value:
                 dll.DoSetOutDataPort(ledIrOnFlags)

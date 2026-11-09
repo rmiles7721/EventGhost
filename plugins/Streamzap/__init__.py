@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -184,7 +183,7 @@ class Streamzap(eg.PluginBase):
         # This is the code executing in the new thread.
         try:
             dll = cdll.LoadLibrary(DLL_PATH)
-        except WindowsError:
+        except OSError:
             self.lastException = self.Exceptions.DriverNotFound
             startupEvent.set()
             return

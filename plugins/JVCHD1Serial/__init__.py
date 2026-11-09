@@ -14,7 +14,7 @@
 # The replies from each command are returned as events.
 #
 
-from __future__ import with_statement
+
 
 eg.RegisterPlugin(
     name = "JVC HD-1 Projector",
@@ -46,13 +46,13 @@ eg.RegisterPlugin(
 )
 
 
-ACK = chr(0x06)
-OP = chr(0x21)
-REF = chr(0x3f)
-UNITID1 = chr(0x89)
-UNITID2 = chr(0x01)
-END = chr(0x0a)
-RESP = chr(0x40)
+ACK = b"\x06"
+OP = b"\x21"
+REF = b"\x3f"
+UNITID1 = b"\x89"
+UNITID2 = b"\x01"
+END = b"\x0a"
+RESP = b"\x40"
 
 ACTIONS = (
     ("GetPower", "Get Power Status", REF, (0x50, 0x57)),
@@ -93,7 +93,7 @@ class ActionBase(eg.ActionClass):
         serial.Write(cmd)
         serial.Write(UNITID1)
         serial.Write(UNITID2)
-        serial.Write("".join([chr(x) for x in data]))
+        serial.Write(bytes(data))
         serial.Write(END)
         res = serial.Read(1, 1.0)
         if res != ACK:
@@ -147,34 +147,34 @@ class JVCHD1Serial(eg.PluginClass):
         c2 = serial.Read(1, 1.0)
         state = serial.Read(1, 1.0)
         serial.Read(1, 1.0) # Skip 0x0a
-        if c1 == chr(0x50) and c2 == chr(0x57):
-            if state == chr(0x30):
+        if c1 == b"\x50" and c2 == b"\x57":
+            if state == b"\x30":
                 sid =" Standby"
-            elif state == chr(0x31):
+            elif state == b"\x31":
                 sid = "PowerOn"
-            elif state == chr(0x32):
+            elif state == b"\x32":
                 sid = "CoolingDown"
-            elif state == chr(0x34):
+            elif state == b"\x34":
                 sid = "Warning"
             else:
-                sid = "UNKNOWN%02X" % ord(state)
+                sid = "UNKNOWN" + state.hex().upper()
             self.TriggerEvent("PowerState." + sid)
-        elif c1 == chr(0x49) and c2 == chr(0x50):
-            if state == chr(0x30):
+        elif c1 == b"\x49" and c2 == b"\x50":
+            if state == b"\x30":
                 sid = "SVideo"
-            elif state == chr(0x31):
+            elif state == b"\x31":
                 sid = "Video"
-            elif state == chr(0x32):
+            elif state == b"\x32":
                 sid = "Composite"
-            elif state == chr(0x36):
+            elif state == b"\x36":
                 sid = "HDMI1"
-            elif state == chr(0x37):
+            elif state == b"\x37":
                 sid = "HDMI2"
             else:
-                sid = "UNKNOWN%02X" % ord(state)
+                sid = "UNKNOWN" + state.hex().upper()
             self.TriggerEvent("Input." + sid)
         else:
-            raise self.Exceptions.DeviceNotReady("Unexpected response %02X%02X" %(ord(c1), ord(c2)))
+            raise self.Exceptions.DeviceNotReady("Unexpected response " + (c1 + c2).hex().upper())
 
 
 

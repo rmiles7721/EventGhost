@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -24,11 +23,11 @@ from eg.WinApi.Dynamic import (
     AttachThreadInput, byref, c_ubyte, CloseHandle, DWORD, GetCurrentThreadId,
     GetFocus, GetForegroundWindow, GetGUIThreadInfo, GetKeyboardState,
     GetMessage, GetWindowThreadProcessId, GUITHREADINFO, INPUT, INPUT_KEYBOARD,
-    KEYEVENTF_KEYUP, MapVirtualKey, MSG, OpenProcess, pointer, PostMessage,
+    KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MapVirtualKey, MSG, OpenProcess, pointer, PostMessage,
     PROCESS_QUERY_INFORMATION, SendInput, SetKeyboardState, SetTimer, sizeof,
     VK_CONTROL, VK_LCONTROL, VK_LSHIFT, VK_MENU, VK_SHIFT, VkKeyScanW,
-    WaitForInputIdle, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
-    WM_TIMER,
+    WaitForInputIdle, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WM_TIMER,
 )
 
 VK_CODES = (
@@ -297,11 +296,12 @@ VK_CODES = (
     ('Return', 13),
 )
 
-del GetKeyboardState.argtypes
-del SetKeyboardState.argtypes
-del SetTimer.argtypes
-
 PBYTE256 = c_ubyte * 256
+
+# Marker bit for characters that have no virtual key on the current keyboard
+# layout. Such entries carry a UTF-16 code unit in the low 16 bits and are
+# sent with KEYEVENTF_UNICODE (SendInput) or WM_CHAR (PostMessage).
+UNICODE_CHAR_FLAG = 0x100000
 
 VK_KEYS = {
     'BACK': 0x08,
@@ -371,7 +371,7 @@ class SendKeysParser:
             #self.WaitForInputProcessed()
 
             oldKeyboardState = PBYTE256()
-            GetKeyboardState(byref(oldKeyboardState))
+            GetKeyboardState(oldKeyboardState)
 
             keyData = ParseText(keystrokeString)
             if sendToFront and not useAlternateMethod:
@@ -379,7 +379,7 @@ class SendKeysParser:
             else:
                 self.SendRawCodes2(keyData, hwnd, mode)
 
-            SetKeyboardState(byref(oldKeyboardState))
+            SetKeyboardState(oldKeyboardState)
             self.WaitForInputProcessed()
             if threadID != ourThreadID:
                 AttachThreadInput(threadID, ourThreadID, False)
@@ -397,17 +397,28 @@ class SendKeysParser:
         keyboardStruct = sendInputStruct.ki
         for block in keyData:
             if mode == 1 or mode == 2:
-                keyboardStruct.dwFlags = 0
                 for virtualKey in block:
-                    keyboardStruct.wVk = virtualKey & 0xFF
+                    self._SetKeybdInput(keyboardStruct, virtualKey, 0)
                     SendInput(1, sendInputStructPointer, sendInputStructSize)
                     self.WaitForInputProcessed()
             if mode == 0 or mode == 2:
-                keyboardStruct.dwFlags = KEYEVENTF_KEYUP
                 for virtualKey in reversed(block):
-                    keyboardStruct.wVk = virtualKey & 0xFF
+                    self._SetKeybdInput(
+                        keyboardStruct, virtualKey, KEYEVENTF_KEYUP
+                    )
                     SendInput(1, sendInputStructPointer, sendInputStructSize)
                     self.WaitForInputProcessed()
+
+    @staticmethod
+    def _SetKeybdInput(keyboardStruct, virtualKey, flags):
+        if virtualKey & UNICODE_CHAR_FLAG:
+            keyboardStruct.wVk = 0
+            keyboardStruct.wScan = virtualKey & 0xFFFF
+            keyboardStruct.dwFlags = flags | KEYEVENTF_UNICODE
+        else:
+            keyboardStruct.wVk = virtualKey & 0xFF
+            keyboardStruct.wScan = 0
+            keyboardStruct.dwFlags = flags
 
     def SendRawCodes2(self, keyData, hwnd, mode):
         """
@@ -418,6 +429,10 @@ class SendKeysParser:
         for block in keyData:
             if mode == 1 or mode == 2:
                 for virtualKey in block:
+                    if virtualKey & UNICODE_CHAR_FLAG:
+                        PostMessage(hwnd, WM_CHAR, virtualKey & 0xFFFF, 1)
+                        self.WaitForInputProcessed()
+                        continue
                     keyCode = virtualKey & 0xFF
                     highBits = virtualKey & 0xFF00
                     lparam = ((MapVirtualKey(keyCode, 0) | highBits) << 16) | 1
@@ -437,12 +452,14 @@ class SendKeysParser:
                     else:
                         mesg = WM_KEYDOWN
 
-                    SetKeyboardState(byref(keyboardStateBuffer))
+                    SetKeyboardState(keyboardStateBuffer)
                     PostMessage(hwnd, mesg, keyCode, lparam)
                     self.WaitForInputProcessed()
 
             if mode == 0 or mode == 2:
                 for virtualKey in reversed(block):
+                    if virtualKey & UNICODE_CHAR_FLAG:
+                        continue
                     keyCode = virtualKey & 0xFF
                     highBits = virtualKey & 0xFF00
                     lparam = (
@@ -464,7 +481,7 @@ class SendKeysParser:
                     else:
                         mesg = WM_KEYUP
 
-                    SetKeyboardState(byref(keyboardStateBuffer))
+                    SetKeyboardState(keyboardStateBuffer)
                     PostMessage(hwnd, mesg, keyCode, lparam)
                     self.WaitForInputProcessed()
 
@@ -483,13 +500,20 @@ class SendKeysParser:
 def ParseSingleChar(char):
     """
     Translates a single character to the needed key sequence.
+
+    Characters that can't be typed with the current keyboard layout are
+    returned as UTF-16 code units flagged with UNICODE_CHAR_FLAG.
     """
-    vkCode = VkKeyScanW(char) & 0xFFFF
+    if ord(char) > 0xFFFF:
+        vkCode = 0xFFFF  # not representable as a single WCHAR
+    else:
+        vkCode = VkKeyScanW(char) & 0xFFFF
     if vkCode == 0xFFFF:
-        eg.PrintError(
-            "SendKeys: Can't translate character '%s' to key sequence!" % char
-        )
-        return
+        units = char.encode("utf-16-le")
+        return [
+            UNICODE_CHAR_FLAG | int.from_bytes(units[j:j + 2], "little")
+            for j in range(0, len(units), 2)
+        ]
     data = []
     if vkCode & 0x200:
         data.append(VK_CONTROL)
@@ -528,7 +552,7 @@ def ParseText(text):
                 for word in words:
                     if word not in VK_KEYS:
                         try:
-                            res = unicode(eval(key, {}, eg.globals.__dict__))
+                            res = str(eval(key, {}, eg.globals.__dict__))
                         except:
                             res = key
                         data.extend(ParseText(res))

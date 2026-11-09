@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,6 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
+import importlib
 import os
 from collections import deque
 from glob import glob
@@ -24,14 +24,14 @@ from glob import glob
 import eg
 from eg.Classes.IrDecoder.Universal import IrProtocolBase, Universal
 
-DECODERS_DIR = os.path.dirname(__file__.decode('mbcs'))
+DECODERS_DIR = os.path.dirname(os.path.abspath(__file__))
 DEBUG = eg.debugLevel
 
 # Exceptions
 class DecodeError(Exception):  # Raised if code doesn't match expectation.
     pass
 
-class IrDecoder(object):
+class IrDecoder:
     def __init__(self, plugin, sampleTime):
         self.plugin = plugin
         self.sampleTime = sampleTime
@@ -58,6 +58,7 @@ class IrDecoder(object):
         if isinstance(data, str):
             data = [int(ord(x) * self.sampleTime) for x in data[:length]]
         else:
+            # sequences of numbers, including bytes/bytearray (ints in Py3)
             data = [int(x * self.sampleTime) for x in data[:length]]
         #data.append(10000)
 
@@ -74,12 +75,12 @@ class IrDecoder(object):
         for i, decoder in enumerate(decoders):
             try:
                 code = decoder.Decode(data)
-            except (IndexError, DecodeError), exc:
+            except (IndexError, DecodeError) as exc:
                 if DEBUG:
-                    print decoder.__class__.__name__ + ": " + str(exc)
+                    print(decoder.__class__.__name__ + ": " + str(exc))
                 continue
-            except Exception, exc:
-                print decoder
+            except Exception as exc:
+                print(decoder)
                 raise exc
 
             if code is None:
@@ -156,7 +157,7 @@ class ManchesterBase(IrProtocolBase):
             if self.pos >= len(self.data):
                 raise DecodeError("not enough timings")
             self.bufferLen = (
-                (self.data[self.pos] + 2 * self.halfBitTime / 3) / self.halfBitTime
+                (self.data[self.pos] + 2 * self.halfBitTime // 3) // self.halfBitTime
             )
             if self.bufferLen == 0:
                 raise DecodeError("duration too short")
@@ -223,7 +224,7 @@ def GetDecoders():
         moduleName = os.path.splitext(name)[0]
         if moduleName.startswith("_"):
             continue
-        module = __import__(moduleName, globals())
+        module = importlib.import_module("." + moduleName, __name__)
         decoders.append(getattr(module, moduleName))
     return decoders
 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/SamsungTV/__init__.py
 #
@@ -158,22 +157,22 @@ cmdList = (
 
 
 def generatechecksum(value):
-    print value
-    data = value.decode("hex")
+    print(value)
+    data = bytes.fromhex(value)
     sum = 0
     for byte in data:
-        sum += ord(byte)
+        sum += byte
     # data += chr((sum & 0xFF) ^ 0xFF)
 
     # Here's how to get the one's complement of the low byte of the sum
     # print "Sum:", sum, "=", hex(sum)
     # print "Low byte:", hex(sum & 0xFF)
-    print "Two's complement:", hex((~sum + 1) & 0xFF)
+    print("Two's complement:", hex((~sum + 1) & 0xFF))
     data = hex((~sum + 1) & 0xFF)
     data = str(data)[2:]
     if ( len(data) < 2 ):
        data = '0' + data
-    print "checksum " + data
+    print("checksum " + data)
     return data
 
 class CmdAction(eg.ActionClass):
@@ -267,10 +266,10 @@ class SamsungSerial(eg.PluginClass):
         buffer = ""
         while True:
             b = serial.Read(1, 0.1)
-            b = binascii.hexlify(b)
+            b = binascii.hexlify(b).decode("ascii")
             if b == '':
                return
-            print b
+            print(b)
 
 # fail 030cff
 # success 030cf1

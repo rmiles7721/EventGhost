@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -28,7 +27,6 @@ SINGLETONS = (
 )
 
 HEADER = '''\
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -59,7 +57,7 @@ a lazy import pattern.
 FOOTER = """
 del _tmp
 
-from Classes.IrDecoder import IrDecoder
+from eg.Classes.IrDecoder import IrDecoder
 
 def RegisterPlugin(**dummyKwArgs):
     pass
@@ -79,18 +77,18 @@ class BuildStaticImports(builder.Task):
 
     def DoTask(self):
         outDir = join(self.buildSetup.sourceDir, "eg")
-        outfile = open(self.outFileName, "w")
+        outfile = open(self.outFileName, "w", encoding="utf-8")
         outfile.write(HEADER)
         outfile.write("# py" + "lint: disable-msg=W0611,W0614,C0103\n")
         outfile.write("import eg\n")
-        outfile.write("from Utils import * #py" + "lint: disable-msg=W0401\n")
+        outfile.write("from eg.Utils import *  # NOQA\n")
         ScanDir(outDir, outfile, "Classes")
         ScanDir(outDir, outfile, "Classes.MainFrame")
         ScanDir(outDir, outfile, "Classes.UndoHandler")
         outfile.write("\n")
         for name in SINGLETONS:
             clsName = name[0].upper() + name[1:]
-            outfile.write("%s = %s()\n" % (name, clsName))
+            outfile.write(f"{name} = {clsName}()\n")
         outfile.write(FOOTER)
         outfile.close()
 
@@ -99,16 +97,16 @@ def ScanDir(srcDir, outfile, modName):
     parts = modName.split(".")
     scanDir = join(srcDir, *parts)
     if len(parts) > 1:
-        outfile.write("from %s import %s\n" % (modName, parts[-1]))
+        outfile.write(f"from eg.{modName} import {parts[-1]}\n")
     files = glob(join(scanDir, "*.py"))
     for filename in files:
         name = os.path.splitext(os.path.basename(filename))[0]
         if not name.startswith("__"):
             if len(parts) > 1:
                 outfile.write(
-                    "from %s.%s import %s as _tmp\n" % (modName, name, name)
+                    f"from eg.{modName}.{name} import {name} as _tmp\n"
                 )
-                outfile.write("%s.%s = _tmp\n" % (parts[-1], name))
+                outfile.write(f"{parts[-1]}.{name} = _tmp\n")
             else:
-                outfile.write("from %s.%s import %s\n" % (modName, name, name))
-                outfile.write("eg.%s = %s\n" % (name, name))
+                outfile.write(f"from eg.{modName}.{name} import {name}\n")
+                outfile.write(f"eg.{name} = {name}\n")

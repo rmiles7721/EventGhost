@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is a plugin for EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -39,7 +38,7 @@ class Test(eg.PluginBase):
 
 
     def __start__(self, password=""):
-        print "__start__", password
+        print("__start__", password)
 
 
     def Configure(self, password=""):
@@ -54,7 +53,7 @@ class Test(eg.PluginBase):
 class TestAction(eg.ActionBase):
 
     def __call__(self, password):
-        print repr(unicode(password))
+        print(repr(str(password)))
 
 
     def Configure(self, password=""):

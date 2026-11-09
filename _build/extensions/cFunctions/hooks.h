@@ -1,7 +1,5 @@
-#include "Python.h"
-#define _WIN32_WINNT 0x501
-#include "windows.h"
-
+#ifndef CFUNCTIONS_HOOKS_H
+#define CFUNCTIONS_HOOKS_H
 
 extern void AwakeWaitThread(void);
 
@@ -18,3 +16,5 @@ extern PyObject *
 StopHooks(PyObject *self, PyObject *args);
 
 extern DWORD gWaitThreadId;
+
+#endif

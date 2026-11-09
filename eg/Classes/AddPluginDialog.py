@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -113,7 +112,7 @@ class AddPluginDialog(eg.TaskletDialog):
         imageList = wx.ImageList(16, 16)
         imageList.Add(eg.Icons.PLUGIN_ICON.GetBitmap())
         imageList.Add(eg.Icons.FOLDER_ICON.GetBitmap())
-        treeCtrl.SetImageList(imageList)
+        treeCtrl.AssignImageList(imageList)
 
         root = treeCtrl.AddRoot("")
         typeIds = {
@@ -146,11 +145,11 @@ class AddPluginDialog(eg.TaskletDialog):
             treeId = treeCtrl.AppendItem(typeIds[info.kind], info.name, idx)
             if not info.valid:
                 treeCtrl.SetItemTextColour(treeId, eg.colour.pluginError)
-            treeCtrl.SetPyData(treeId, info)
+            treeCtrl.SetItemData(treeId, info)
             if info.path == Config.lastSelection:
                 itemToSelect = treeId
 
-        for kind, treeId in typeIds.iteritems():
+        for kind, treeId in typeIds.items():
             if kind in Config.collapsed:
                 treeCtrl.Collapse(treeId)
             else:
@@ -159,11 +158,11 @@ class AddPluginDialog(eg.TaskletDialog):
         treeCtrl.ScrollTo(itemToSelect)
 
         def OnCmdExport(dummyEvent=None):
-            info = self.treeCtrl.GetPyData(self.treeCtrl.GetSelection())
+            info = self.treeCtrl.GetItemData(self.treeCtrl.GetSelection())
             if info:
                 eg.PluginInstall.Export(info)
         menu = wx.Menu()
-        menuId = wx.NewId()
+        menuId = wx.NewIdRef()
         menu.Append(menuId, eg.text.MainFrame.Menu.Export)
         self.Bind(wx.EVT_MENU, OnCmdExport, id=menuId)
         self.contextMenu = menu
@@ -174,10 +173,12 @@ class AddPluginDialog(eg.TaskletDialog):
         rightPanel.SetSizer(rightSizer)
 
         self.nameText = nameText = wx.StaticText(rightPanel)
-        nameText.SetFont(wx.Font(14, wx.SWISS, wx.NORMAL, wx.FONTWEIGHT_BOLD))
+        nameText.SetFont(wx.Font(
+            14, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD
+        ))
         rightSizer.Add(nameText, 0, wx.EXPAND | wx.LEFT | wx.BOTTOM, 5)
 
-        subSizer = wx.FlexGridSizer(2, 2)
+        subSizer = wx.FlexGridSizer(rows=0, cols=2, vgap=0, hgap=0)
         self.authorLabel = wx.StaticText(rightPanel, label=Text.author)
         subSizer.Add(self.authorLabel)
         self.authorText = wx.StaticText(rightPanel)
@@ -192,7 +193,7 @@ class AddPluginDialog(eg.TaskletDialog):
             wx.StaticBox(rightPanel, label=Text.descriptionBox)
         )
 
-        self.descrBox = eg.HtmlWindow(rightPanel)
+        self.descrBox = eg.HtmlWindow(staticBoxSizer.GetStaticBox())
         staticBoxSizer.Add(self.descrBox, 1, wx.EXPAND)
 
         rightSizer.Add(staticBoxSizer, 1, wx.EXPAND | wx.LEFT, 5)
@@ -288,18 +289,18 @@ class AddPluginDialog(eg.TaskletDialog):
         while self.Affirmed():
             if self.CheckMultiload():
                 self.SetResult(self.resultData)
-        Config.size = self.GetSizeTuple()
-        Config.position = self.GetPositionTuple()
+        Config.size = tuple(self.GetSize())
+        Config.position = tuple(self.GetPosition())
         Config.splitPosition = splitterWindow.GetSashPosition()
-        Config.collapsed = set(
-            kind for kind, treeId in typeIds.iteritems()
+        Config.collapsed = {
+            kind for kind, treeId in typeIds.items()
             if not treeCtrl.IsExpanded(treeId)
-        )
+        }
         self.__class__.instance = None
 
     def OnItemActivated(self, event):
         item = self.treeCtrl.GetSelection()
-        info = self.treeCtrl.GetPyData(item)
+        info = self.treeCtrl.GetItemData(item)
         if info is not None:
             #self.SetResult("huhu")
             self.OnOK(wx.CommandEvent())
@@ -312,7 +313,7 @@ class AddPluginDialog(eg.TaskletDialog):
         """
         item = event.GetItem()
         self.treeCtrl.SelectItem(item)
-        info = self.treeCtrl.GetPyData(item)
+        info = self.treeCtrl.GetItemData(item)
         if info:
             self.PopupMenu(self.contextMenu)
 
@@ -321,7 +322,10 @@ class AddPluginDialog(eg.TaskletDialog):
         Handle the wx.EVT_TREE_SEL_CHANGED events.
         """
         item = event.GetItem()
-        self.resultData = info = self.treeCtrl.GetPyData(item)
+        if not self.treeCtrl or not item.IsOk():
+            # happens while the dialog is being destroyed
+            return
+        self.resultData = info = self.treeCtrl.GetItemData(item)
         if info is None:
             name = self.treeCtrl.GetItemText(item)
             description = Text.noInfo

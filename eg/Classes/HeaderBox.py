@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -23,10 +22,10 @@ import wx.html
 # Local imports
 import eg
 
-REPLACE_BR_TAG = re.compile('<br[ \/]*>')
+REPLACE_BR_TAG = re.compile(r'<br[ \/]*>')
 REMOVE_HTML_PATTERN = re.compile('<([^!>]([^>]|\n)*)>')
 
-class HeaderBox(wx.PyWindow):
+class HeaderBox(wx.Window):
     """
     The top description box of every tree item configuration dialog.
     """
@@ -36,16 +35,18 @@ class HeaderBox(wx.PyWindow):
         if text == name:
             text = ""
         self.parent = parent
-        wx.PyWindow.__init__(self, parent, -1)
+        wx.Window.__init__(self, parent, -1)
         self.SetBackgroundColour(
             wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOW)
         )
 
         nameBox = wx.StaticText(self, -1, name)
-        font = wx.Font(8, wx.SWISS, wx.NORMAL, wx.FONTWEIGHT_BOLD)
+        font = wx.Font(
+            8, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD
+        )
         nameBox.SetFont(font)
 
-        self.text = '<html><body bgcolor="%s" text="%s">%s</body></html>' % (
+        self.text = '<html><body bgcolor="{}" text="{}">{}</body></html>'.format(
             self.GetBackgroundColour().GetAsString(wx.C2S_HTML_SYNTAX),
             self.GetForegroundColour().GetAsString(wx.C2S_HTML_SYNTAX),
             text
@@ -68,7 +69,7 @@ class HeaderBox(wx.PyWindow):
             (eg.VBoxSizer(
                 ((4, 4)),
                 (eg.HBoxSizer(
-                    (nameBox, 1, wx.EXPAND | wx.ALIGN_BOTTOM),
+                    (nameBox, 1, wx.EXPAND),
                 ), 0, wx.EXPAND | wx.TOP, 2),
                 (descBox, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 8),
             ), 1, wx.EXPAND),

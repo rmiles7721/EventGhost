@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/Ping/__init__.py
 #
@@ -32,7 +31,6 @@ eg.RegisterPlugin(
   description = "This plugin generates events when an host become available or unavailable on your LAN. It uses the ping commands of windows. Please, have a look at the readme file !"
 )
 
-import os
 import subprocess
 from threading import Event, Thread, Lock
 prefix="Ping"
@@ -47,27 +45,27 @@ class PingPlugin(eg.PluginBase):
 
     def __start__(self, pingString):
         self.pingString=str(pingString)
-        print "Ping is started with parameter: " + pingString
+        print("Ping is started with parameter: " + pingString)
         for host in self.hosts:
-            print "Starting thread " + self.hosts[host].name
+            print("Starting thread " + self.hosts[host].name)
             self.hosts[host].StartThread()
 
 
     def __stop__(self):
-        print "Ping is stopped."
+        print("Ping is stopped.")
         for host in self.hosts:
-            print "Stopping thread " + self.hosts[host].name
+            print("Stopping thread " + self.hosts[host].name)
             self.hosts[host].StopThread()
         for host in self.hosts:
-            print "Joining thread " + self.hosts[host].name
+            print("Joining thread " + self.hosts[host].name)
             self.hosts[host].pingThread.join()
 
 
     def __close__(self):
-        print "Ping is closed."
+        print("Ping is closed.")
         while len(self.hosts)>0:
             for host in self.hosts:
-                print "Removing " + self.hosts[host].name
+                print("Removing " + self.hosts[host].name)
                 self.RemoveHost(host)
                 break
 
@@ -100,21 +98,21 @@ class PingPlugin(eg.PluginBase):
             elif hostToDel.GetThreadState()=="Thread is finishing his job":
                 hostToDel.pingThread.join()
             elif hostToDel.GetThreadState()=="Problem !":
-                print "Oups !"
+                print("Oups !")
             else:
-                print "--- " + hostToDel.GetThreadState()
+                print("--- " + hostToDel.GetThreadState())
             del self.hosts[host]
             del hostToDel
         else:
-            print "Ping Plugin : /!\\ " + host + " isn't in my list !"
+            print("Ping Plugin : /!\\ " + host + " isn't in my list !")
         if len(self.hosts)==0:
-            print "Ping Plugin : the list of watched hosts is now empty !"
+            print("Ping Plugin : the list of watched hosts is now empty !")
 
     def AddHost(self, host):
-        print "Ping Plugin : Adding host " + host.name + " to the list of managed hosts."
+        print("Ping Plugin : Adding host " + host.name + " to the list of managed hosts.")
         hostToDel=self.hosts.get(host.name,None)
         if hostToDel:
-            print "Ping Plugin : /!\\ Host already exists, it will be replaced"
+            print("Ping Plugin : /!\\ Host already exists, it will be replaced")
             self.RemoveHost(host.name)
         self.hosts[host.name]=host
         self.hosts[host.name].StartThread()
@@ -125,8 +123,16 @@ class OnePing(eg.ActionBase):
 
     def __call__(self, hostName,hostFriendlyName,pingDelay,sendEvent,eventAlive,eventDead):
         global prefix
-        pingCmd = os.popen("ping " + hostName + " -w " + str(pingDelay) + " -n 1","r")
-        if pingCmd.read().find(self.plugin.pingString)>-1:
+        # ping.exe writes its output in the console (OEM) code page
+        pingCmd = subprocess.run(
+            ["ping", hostName, "-w", str(pingDelay), "-n", "1"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            encoding="oem",
+            errors="replace",
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if pingCmd.stdout.find(self.plugin.pingString)>-1:
             hostStatus="alive"
         else:
             hostStatus="dead"
@@ -236,10 +242,10 @@ class GetHostsStatus(eg.ActionBase):
     description+="Here is an exemple of a python script you could run jus after this action :\n"
     description+="hosts=eg.result\n"
     description+="for host in hosts:\n"
-    description+="    print host + \" : \" + hosts[host]\n"
+    description+="    print(host + \" : \" + hosts[host])\n"
     description+="    hostData=hosts[host].split(\",\")\n"
     description+="    for idx in range(0,len(hostData)):\n"
-    description+="        print hostData[idx]\n"
+    description+="        print(hostData[idx])\n"
     def __call__(self):
         res={}
         for hostName in self.plugin.hosts:
@@ -291,14 +297,21 @@ class Host:
         self.lock = Lock()
 
     def PingThread(self,stopPingThreadEvent):
-        print "Ping Plugin : Thread " + self.name + " is starting ! "
+        print("Ping Plugin : Thread " + self.name + " is starting ! ")
         eventsAlive=0
         eventsDead=0
         startupinfo = subprocess.STARTUPINFO()
         startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        pingCmd = subprocess.Popen(["ping",self.name,"-4","-t","-w",str(self.pingDelay)], stdout=subprocess.PIPE, stderr=None,startupinfo=startupinfo)
+        pingCmd = subprocess.Popen(
+            ["ping",self.name,"-4","-t","-w",str(self.pingDelay)],
+            stdout=subprocess.PIPE,
+            stderr=None,
+            startupinfo=startupinfo,
+            encoding="oem",
+            errors="replace",
+        )
         pingCmd.wShowWindow = 0
-        while not stopPingThreadEvent.isSet():
+        while not stopPingThreadEvent.is_set():
             output = pingCmd.stdout.readline()
             #print output
             if output.find(self.pingString)>-1:
@@ -326,7 +339,7 @@ class Host:
                             eg.TriggerEvent(prefix=prefix,suffix=self.eventDead)
                 finally:
                     self.lock.release()
-        print "Ping Plugin : Thread " + self.name + " is ending ! "
+        print("Ping Plugin : Thread " + self.name + " is ending ! ")
         pingCmd.terminate()
         self.stopPingThreadEvent.clear()
         #print "Thread " + self.name + " has finished his job !"
@@ -349,11 +362,11 @@ class Host:
 
 
     def GetThreadState(self):
-        if self.pingThread.isAlive() and not self.stopPingThreadEvent.isSet():
+        if self.pingThread.is_alive() and not self.stopPingThreadEvent.is_set():
             return "Thread is running"
-        elif self.pingThread.isAlive() and self.stopPingThreadEvent.isSet():
+        elif self.pingThread.is_alive() and self.stopPingThreadEvent.is_set():
             return "Thread is finishing his job"
-        elif (not self.pingThread.isAlive()) and (not self.stopPingThreadEvent.isSet()):
+        elif (not self.pingThread.is_alive()) and (not self.stopPingThreadEvent.is_set()):
             return "Thread is ready to be started"
         else:
             return "Problem !"
@@ -362,16 +375,16 @@ class Host:
         self.stopPingThreadEvent.set()
 
     def StartThread(self):
-        if self.stopPingThreadEvent.isSet():
+        if self.stopPingThreadEvent.is_set():
             #print "/!\\ Problem : stopPingThreadEvent Is Set ..."
             self.stopPingThreadEvent.clear()
         self.pingThread = Thread(target=self.PingThread,args=(self.stopPingThreadEvent,))
         self.pingThread.start()
 
     def Print(self):
-        print self.name
-        print self.friendlyName
-        print self.status
-        print self.eventAlive
-        print self.eventDead
+        print(self.name)
+        print(self.friendlyName)
+        print(self.status)
+        print(self.eventAlive)
+        print(self.eventDead)
 

@@ -1,4 +1,3 @@
-
 import threading
 import socket
 import traceback
@@ -6,6 +5,27 @@ import sys
 import atexit
 
 eg = None
+
+# The wire protocol is '\r' terminated text lines, encoded as UTF-8.
+ENCODING = 'utf-8'
+
+
+def _recv_line(sock, buf):
+    """
+    Read from sock until buf (bytes) contains a '\r'. Returns the decoded
+    line and the remaining bytes.
+    """
+    while b'\r' not in buf:
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise ConnectionError('connection closed by peer')
+        buf += chunk
+    line, _, rest = buf.partition(b'\r')
+    return line.decode(ENCODING, 'replace'), rest
+
+
+def _send_line(sock, message):
+    sock.sendall((str(message) + '\r').encode(ENCODING))
 
 
 class SocketException(Exception):
@@ -46,7 +66,7 @@ def process_data(command):
     except ValueError:
         data = '()'
 
-    eg.PrintDebugNotice('Command: {0}, Parameters: {1}'.format(command, data))
+    eg.PrintDebugNotice(f'Command: {command}, Parameters: {data}')
     command = command.strip()
     data = data.strip()
 
@@ -62,7 +82,7 @@ def process_data(command):
 
         try:
             command = eval(command.split('(', 1)[0])
-            if isinstance(command, (str, unicode)):
+            if isinstance(command, str):
                 raise SocketCommandError('Command does not exist: ' + command)
         except (SyntaxError, NameError):
             raise SocketDataError('Command malformed: ' + command)
@@ -102,30 +122,21 @@ def send_message(message):
 
     try:
         sock.connect(('127.0.0.1', 38765))
-        data = ''
-        while '\r' not in data:
-            data += sock.recv(4096)
-
-        data = data[:data.find('\r')]
+        data, buf = _recv_line(sock, b'')
         if data == '?':
-            sock.sendall(str(message) + '\r')
-            data = ''
-
-            while '\r' not in data:
-                data += sock.recv(4096)
-
-            response = data[:data.find('\r')]
+            _send_line(sock, message)
+            response, buf = _recv_line(sock, buf)
             sys.stderr.write('New Instance: response ' + repr(response) + '\n')
-            sock.sendall('closecon\r')
+            _send_line(sock, 'closecon')
 
             try:
                 res = eval(response)
             except:
                 res = response
 
-    except socket.timeout:
+    except TimeoutError:
         pass
-    except socket.error:
+    except OSError:
         pass
 
     _close_sock(sock)
@@ -137,12 +148,12 @@ def _close_sock(sock):
         sock.shutdown(socket.SHUT_RDWR)
     except AttributeError:
         return
-    except socket.error:
+    except OSError:
         pass
 
     try:
         sock.close()
-    except socket.error:
+    except OSError:
         pass
 
 
@@ -152,19 +163,16 @@ def is_eg_running():
     sock.settimeout(2.0)
     try:
         sock.connect(('127.0.0.1', 38765))
-        data = ''
-        while '\r' not in data:
-            data += sock.recv(4096)
-        data = data[:data.find('\r')]
+        data, _ = _recv_line(sock, b'')
         if data == '?':
-            sock.sendall('testcon\r')
+            _send_line(sock, 'testcon')
             res = True
         else:
             res = None
 
-    except socket.timeout:
+    except TimeoutError:
         res = None
-    except socket.error:
+    except OSError:
         res = False
 
     _close_sock(sock)
@@ -183,43 +191,37 @@ class Client(threading.Thread):
         self.event = threading.Event()
         threading.Thread.__init__(
             self,
-            name='Socket Client: {0}:{1}'.format(ip, id)
+            name=f'Socket Client: {ip}:{id}'
         )
         eg.PrintDebugNotice('new client')
 
     def run(self):
         try:
             self.sock.settimeout(1)
-            data = ''
-            self.sock.sendall('?\r')
-        except socket.error:
+            data = b''
+            _send_line(self.sock, '?')
+        except OSError:
             pass
 
         else:
-            while not self.event.isSet():
+            while not self.event.is_set():
                 try:
-                    while '\r' not in data:
-                        data += self.sock.recv(4096)
+                    command, data = _recv_line(self.sock, data)
 
-                    index = data.find('\r')
-
-                    command = data[:index]
-                    data = data[index + 1:]
-
-                    if not self.event.isSet():
+                    if not self.event.is_set():
                         eg.PrintDebugNotice(' ---> EG - ' + repr(command))
 
                         if command in ('testcon', 'closecon'):
                             self.event.set()
                         else:
                             self.Send(process_data(command))
-                except socket.timeout():
+                except TimeoutError:
                     self.timeout_clicks += 1
-                    if self.timeout_clicks == 600 or self.event.isSet():
+                    if self.timeout_clicks == 600 or self.event.is_set():
                         self.Send('closecon')
                         self.event.set()
 
-                except socket.error:
+                except OSError:
                     self.event.set()
 
             eg.PrintDebugNotice('connection closed')
@@ -229,7 +231,7 @@ class Client(threading.Thread):
 
     def Send(self, message):
         eg.PrintDebugNotice('<---- EG - ' + repr(message))
-        self.sock.sendall(str(message) + '\r')
+        _send_line(self.sock, message)
 
     def Start(self):
         self.start()
@@ -263,7 +265,7 @@ class Server(threading.Thread):
                 s.settimeout(1)
                 eg.PrintDebugNotice('started.')
                 return s
-            except socket.error:
+            except OSError:
                 eg.PrintDebugNotice('startup failed.')
                 eg.PrintDebugNotice(traceback.format_exc())
                 return None
@@ -283,30 +285,30 @@ class Server(threading.Thread):
         self.sock = sock = start_sock()
 
         if sock is not None:
-            while not self.event.isSet():
+            while not self.event.is_set():
                 try:
                     conn, addr = sock.accept()
-                    if self.event.isSet():
+                    if self.event.is_set():
                         _close_sock(conn)
                     else:
                         self.conn_count += 1
                         t = Client(self, addr[0], conn, self.conn_count)
                         t.start()
                         self.threads.append(t)
-                        self.threads = list(t for t in self.threads if t.isAlive())
+                        self.threads = list(t for t in self.threads if t.is_alive())
                         self.error_count = 0
-                except socket.timeout:
+                except TimeoutError:
                     pass
 
-                except socket.error:
+                except OSError:
                     tb = traceback.format_exc().split('\n')
                     tb = '    ' + '\n    '.join(tb)
                     eg.PrintDebugNotice('connection error')
                     eg.PrintDebugNotice(tb)
 
-                    if not self.event.isSet():
+                    if not self.event.is_set():
                         self.sock = sock = restart_sock()
-                        while not self.event.isSet() and self.sock is None:
+                        while not self.event.is_set() and self.sock is None:
                             self.sock = sock = restart_sock()
 
             eg.PrintDebugNotice('stopping...')
@@ -315,7 +317,7 @@ class Server(threading.Thread):
             eg.PrintDebugNotice('stopped.')
 
     def Send(self, message):
-        self.threads = list(t for t in self.threads if t.isAlive())
+        self.threads = list(t for t in self.threads if t.is_alive())
         for t in self.threads:
             t.Send(message)
 
@@ -328,12 +330,12 @@ class Server(threading.Thread):
     def end_threads(self):
         while self.threads:
             t = self.threads.pop(0)
-            if t.isAlive():
+            if t.is_alive():
                 t.Stop()
                 self.threads += [t]
 
     def Stop(self):
-        if not self.event.isSet():
+        if not self.event.is_set():
             self.event.set()
             self.join(2.0)
 

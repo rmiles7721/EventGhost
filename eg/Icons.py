@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -24,7 +23,7 @@
 
 import wx
 from base64 import b64decode
-from cStringIO import StringIO
+from io import BytesIO
 from os.path import abspath, join
 from PIL import Image
 
@@ -39,7 +38,7 @@ FOLDER_PIL = Image.open(join(IMAGES_PATH, "folder.png")).convert("RGBA")
 PLUGIN_PIL = Image.open(join(IMAGES_PATH, "plugin.png"))
 ACTION_PIL = Image.open(join(IMAGES_PATH, "action.png")).convert("RGBA")
 
-class IconBase(object):
+class IconBase:
     """
     An object representing an icon with some memoization functionality.
 
@@ -59,7 +58,7 @@ class IconBase(object):
         """
         if key in cls.cache:
             return cls.cache[key]
-        self = super(IconBase, cls).__new__(cls)
+        self = super().__new__(cls)
         cls.cache[key] = self
         self.key = key
         return self
@@ -73,9 +72,14 @@ class IconBase(object):
         the result as 'self.name' (so __getattr__ gets not called again for
         this attribute) and returns the result.
         """
+        # private/dunder names never have a "_Get..." provider; bail out
+        # early to avoid infinite recursion (Py3 hasattr() only swallows
+        # AttributeError, not RecursionError).
+        if name.startswith("_"):
+            raise AttributeError(name)
         funcName = "_Get" + name[0].upper() + name[1:]
         if not hasattr(self, funcName):
-            raise AttributeError
+            raise AttributeError(name)
         result = getattr(self, funcName)()
         setattr(self, name, result)
         return result
@@ -93,7 +97,7 @@ class IconBase(object):
         """
         Return a wx.Icon of the icon.
         """
-        icon = wx.EmptyIcon()
+        icon = wx.Icon()
         icon.CopyFromBitmap(PilToBitmap(self.pil))
         return icon
 
@@ -151,7 +155,7 @@ class PathIcon(IconBase):
         cached instance. Otherwise creates a new instance and adds it to the
         cache.
         """
-        return super(PathIcon, cls).__new__(cls, abspath(path))
+        return super().__new__(cls, abspath(path))
 
     def _GetPil(self):
         """
@@ -186,7 +190,7 @@ class StringIcon(IconBase):
         """
         Return a PIL image of the icon.
         """
-        stream = StringIO(b64decode(self.key))
+        stream = BytesIO(b64decode(self.key))
         pil = Image.open(stream).convert("RGBA")
         stream.close()
         return pil
@@ -199,14 +203,14 @@ def ClearImageList():
     gImageList.RemoveAll()
     # clear out all instance variables for all icons, except the key variable
     for clsType in (IconBase, ActionSubIcon, PluginSubIcon):
-        for icon in clsType.cache.itervalues():
+        for icon in clsType.cache.values():
             icon.__dict__ = {"key": icon.key}
 
 def CreateBitmapOnTopOfIcon(foregroundIcon, backgroundIcon, size=(12, 12)):
     small = foregroundIcon.pil.resize(size, Image.BICUBIC)
     pil = backgroundIcon.pil.copy()
     pil.paste(small, (16 - size[0], 16 - size[1]), small)
-    return wx.BitmapFromBufferRGBA(pil.size[0], pil.size[1], str(pil.tobytes()))
+    return wx.Bitmap.FromBufferRGBA(pil.size[0], pil.size[1], pil.tobytes())
 
 def GetBitmap(filePath):
     """
@@ -231,7 +235,7 @@ def PilToBitmap(pil):
     """
     Convert a PIL image to a wx.Bitmap (with alpha channel support).
     """
-    return wx.BitmapFromBufferRGBA(pil.size[0], pil.size[1], str(pil.tobytes()))
+    return wx.Bitmap.FromBufferRGBA(pil.size[0], pil.size[1], pil.tobytes())
 
 # setup some commonly used icons
 INFO_ICON = PathIcon(join(IMAGES_PATH, "info.png"))

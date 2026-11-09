@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -17,11 +16,11 @@
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
 import wx
-from wx import SystemSettings_GetColour as GetColour
 from wx.lib import masked
 
 import eg
 
+GetColour = wx.SystemSettings.GetColour
 THOUSANDS_SEP = eg.app.locale.GetInfo(wx.LOCALE_THOUSANDS_SEP)
 DECIMAL_POINT = eg.app.locale.GetInfo(wx.LOCALE_DECIMAL_POINT)
 
@@ -46,7 +45,7 @@ class MaxValueError(SpinNumError):
 
 
 class MinMaxValueError(SpinNumError):
-    _msg = 'The minimum value {0} is higher the the max value {0}.'
+    _msg = 'The minimum value {0} is higher than the max value {1}.'
 
 
 class NegativeValueError(SpinNumError):
@@ -122,6 +121,10 @@ class SpinNumCtrl(wx.Window):
 
         wx.Window.__init__(self, parent, id, pos, size, 0)
         self.SetThemeEnabled(True)
+        # wx.lib.masked.NumCtrl compares its (still empty -> None) value with
+        # min while constructing when limited=True and fractionWidth=0, which
+        # raises TypeError on Python 3. So we enable the limit afterwards.
+        limited = kwargs.pop("limited")
         numCtrl = masked.NumCtrl(
             self,
             -1,
@@ -135,8 +138,10 @@ class SpinNumCtrl(wx.Window):
             allowNegative=allow_negative,
             min=min_val,
             max=max_val,
+            limited=False,
             **kwargs
         )
+        numCtrl.SetLimited(limited)
         self.numCtrl = numCtrl
 
         numCtrl.SetCtrlParameters(
@@ -150,7 +155,7 @@ class SpinNumCtrl(wx.Window):
             self,
             -1,
             style=wx.SP_VERTICAL,
-            size=(height * 2 / 3, height)
+            size=(height * 2 // 3, height)
         )
         spinbutton.MoveBeforeInTabOrder(numCtrl)
         self.spinbutton = spinbutton
@@ -159,7 +164,7 @@ class SpinNumCtrl(wx.Window):
         spinbutton.Bind(wx.EVT_SPIN_DOWN, self.OnSpinDown)
 
         sizer = self.sizer = wx.BoxSizer(wx.HORIZONTAL)
-        sizer.Add(numCtrl, 1, wx.ALIGN_CENTER_VERTICAL | wx.EXPAND)
+        sizer.Add(numCtrl, 1, wx.EXPAND)
         sizer.Add(spinbutton, 0, wx.ALIGN_CENTER)
         self.SetSizerAndFit(sizer)
         self.Layout()
@@ -190,14 +195,18 @@ class SpinNumCtrl(wx.Window):
             self.Layout()
 
     def OnSpinDown(self, dummyEvent):
-        value = self.numCtrl.GetValue() - self.increment
+        value = (self.numCtrl.GetValue() or 0) - self.increment
         self.SetValue(value)
 
     def OnSpinUp(self, dummyEvent):
-        value = self.numCtrl.GetValue() + self.increment
+        value = (self.numCtrl.GetValue() or 0) + self.increment
         self.SetValue(value)
 
     def SetValue(self, value):
+        if value is None:
+            # Python 2 ordered None below every number, so it was clamped to
+            # the minimum (or 0)
+            value = self.numCtrl.GetBounds()[0] or 0
         minValue, maxValue = self.numCtrl.GetBounds()
         if maxValue is not None and value > maxValue:
             value = maxValue

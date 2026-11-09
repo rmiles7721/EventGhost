@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,7 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-from time import clock
+from time import perf_counter as clock
 
 # Local imports
 from eg.Classes.IrDecoder import DecodeError, IrProtocolBase
@@ -45,7 +44,7 @@ class Jvc(IrProtocolBase):
         if data[pos + 33] < 10000:
             raise DecodeError("missing end-pause")
         self.lastTime = clock()
-        return "JVC.%0.2X%0.2X" % (addr, cmd)
+        return f"JVC.{addr:0.2X}{cmd:0.2X}"
 
     def GetByte(self, data, pos):
         buf = 0

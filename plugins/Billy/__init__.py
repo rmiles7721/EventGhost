@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 version="0.3.5"
 
 # Plugins/Billy/__init__.py
@@ -65,9 +63,9 @@ from time import sleep
 from win32api import ShellExecute,GetSystemMetrics
 
 FindBilly = eg.WindowMatcher(
-    u'Billy.exe',
-    u'{*}Billy{*}',
-    u'TAppBilly',
+    'Billy.exe',
+    '{*}Billy{*}',
+    'TAppBilly',
     None,
     None,
     1,
@@ -142,7 +140,7 @@ class Billy(eg.PluginClass):
 
         else:
             pass
-        keys = u'{Ctrl+%s}' % chr(sel+49)
+        keys = '{Ctrl+%s}' % chr(sel+49)
         self.menuDlg.Close()  #
 
         #Status "playnig/paused" OR "stopped" ???
@@ -161,12 +159,12 @@ class Billy(eg.PluginClass):
                 eg.SendKeys(hwnds[0], keys, False)
             else:
                 copyfile(dirpath+'\\'+tmpList[sel], template % '!!!!!!!!.txt')
-                eg.SendKeys(hwnds[0], u'{Ctrl+1}', True) #Load Favorite 1 = Selected Playlist
+                eg.SendKeys(hwnds[0], '{Ctrl+1}', True) #Load Favorite 1 = Selected Playlist
                 os.remove(template % '!!!!!!!!.txt')     #Delete temporary file !!!!!!!!.txt
 
             if (self.force and playing) or (self.play and not playing):
                 sleep(0.5)
-                eg.SendKeys(hwnds[0], u'{Space}', True)  #Play track from new playlist
+                eg.SendKeys(hwnds[0], '{Space}', True)  #Play track from new playlist
         else:
             self.PrintError(self.text.text1)
 
@@ -336,7 +334,7 @@ class GetPlayingFile(eg.ActionClass):
     def __call__(self):
         strBillyTitle = ""
         hwnds = FindBilly()
-        if ( hwnds is not None ):
+        if hwnds:
             strBillyTitle = GetWindowText(hwnds[0])
             strBillyTitle = strBillyTitle.replace(" - Billy", "")
         return strBillyTitle
@@ -392,7 +390,7 @@ class ShowMenu(eg.ActionClass):
             colourDlg.SetTitle(self.name)
             if colourDlg.ShowModal() == wx.ID_OK:
                 colourData = colourDlg.GetColourData()
-                colour=colourData.GetColour().Get()
+                colour=colourData.GetColour().Get(False)
                 self.SetValue(colour)
                 listBoxCtrl = event.GetEventObject().GetParent().GetSizer().\
                     GetChildren()[0].GetSizer().GetChildren()[0].GetSizer().\
@@ -416,8 +414,8 @@ class ShowMenu(eg.ActionClass):
         def SetValue(self, value):
             self.value = value
             w, h = self.GetSize()
-            image = wx.EmptyImage(w-10, h-10)
-            image.SetRGBRect((1, 1, w-12, h-12), *value)
+            image = wx.Image(w-10, h-10)
+            image.SetRGB(wx.Rect(1, 1, w-12, h-12), *tuple(value)[:3])
             self.SetBitmapLabel(image.ConvertToBitmap())
 #===============================================================================
 
@@ -451,11 +449,11 @@ class ShowMenu(eg.ActionClass):
         def OnButton(self, event):
             data = wx.FontData()
             if self.fontInfo is not None:
-                font = wx.FontFromNativeInfoString(self.fontInfo)
+                font = wx.Font(self.fontInfo)
                 data.SetInitialFont(font)
             else:
                 data.SetInitialFont(
-                    wx.SystemSettings_GetFont(wx.SYS_ANSI_VAR_FONT )
+                    wx.SystemSettings.GetFont(wx.SYS_ANSI_VAR_FONT )
                 )
             dlg = wx.FontDialog(self.window, data)
             if dlg.ShowModal() == wx.ID_OK:
@@ -533,12 +531,12 @@ class ShowMenu(eg.ActionClass):
             font.SetPointSize(36)
             fontInfo = font.GetNativeFontInfoDesc()
         else:
-            font = wx.FontFromNativeInfoString(fontInfo)
+            font = wx.Font(fontInfo)
         favChoiceCtrl.SetFont(font)
         # menu height calculation:
         h=favChoiceCtrl.GetCharHeight()
         height0 = len(choices)*h+5
-        height1 = h*((GetSystemMetrics (1)-20)/h)+5
+        height1 = h*((GetSystemMetrics (1)-20)//h)+5
         height = min(height0,height1)
         # menu width calculation:
         width_lst=[]
@@ -549,7 +547,7 @@ class ShowMenu(eg.ActionClass):
             width += 20 #for vertical scrollbar
         width = min((width,GetSystemMetrics (0)-50))
         self.plugin.menuDlg.SetSize((width+6,height+6))
-        favChoiceCtrl.SetDimensions(2,2,width,height,wx.SIZE_AUTO)
+        favChoiceCtrl.SetSize(2,2,width,height,wx.SIZE_AUTO)
         mainSizer =wx.BoxSizer(wx.VERTICAL)
         self.plugin.menuDlg.SetSizer(mainSizer)
         favChoiceCtrl.SetSelection(0)
@@ -675,7 +673,7 @@ class ShowMenu(eg.ActionClass):
             font.SetPointSize(36)
             fontInfo = font.GetNativeFontInfoDesc()
         else:
-            font = wx.FontFromNativeInfoString(fontInfo)
+            font = wx.Font(fontInfo)
         for n in range(10,20):
             font.SetPointSize(n)
             listBoxCtrl.SetFont(font)
@@ -812,15 +810,15 @@ class Cancel_Btn(eg.ActionClass):
 
 ACTIONS = (
     (Run,"Run","Run or Restore","Run Billy with its default settings or restore window.", None),
-    (Exit,"ExitBilly","Exit Billy","Exit Billy.",u'{Esc}'),
+    (Exit,"ExitBilly","Exit Billy","Exit Billy.",'{Esc}'),
     ( eg.ActionGroup, 'Main', 'Main', 'Adds actions to main control Billy',(
-        (HotKeyAction,"Play","Play","Play selected file.",u'{Enter}'),
-        (HotKeyAction,"Pause","Pause","Pause.",u'{0}'),
-        (HotKeyAction,"PausePlay","Pause/Play","Pause/Play.",u'{Space}'),
+        (HotKeyAction,"Play","Play","Play selected file.",'{Enter}'),
+        (HotKeyAction,"Pause","Pause","Pause.",'{0}'),
+        (HotKeyAction,"PausePlay","Pause/Play","Pause/Play.",'{Space}'),
         (HotKeyAction,"Stop","Stop","Stop.",'{0}{0}'),
-        (HotKeyAction,"Next","Next","Next.",u'{Tab}'),
-        (HotKeyAction,"Previous","Previous","Previous.",u'{Shift+Tab}'),
-        (HotKeyAction,"ToStart","Jump to start","Jump to start of playing file.",u'{Backspace}'),
+        (HotKeyAction,"Next","Next","Next.",'{Tab}'),
+        (HotKeyAction,"Previous","Previous","Previous.",'{Shift+Tab}'),
+        (HotKeyAction,"ToStart","Jump to start","Jump to start of playing file.",'{Backspace}'),
         #(HotKeyAction,"SeekLeft","Seek Left","Seek in track left.",u'{Left}'),
         #(HotKeyAction,"SeekRight","Seek Right","Seek in track Right.",u'{Right}'),
         #(HotKeyAction,"SeekLeftBig","Seek Left Big","Seek 60s in track left.",u'{Ctrl+Left}'),
@@ -829,58 +827,58 @@ ACTIONS = (
         #(HotKeyAction,"VolumeDown","Volume Down","Volume Down.",u'{Subtract}'),
         )),
     ( eg.ActionGroup, 'Playlist', 'Playlist', 'Adds actions to control of playlist Billy',(
-        (HotKeyAction,"TogglePlayMode","Toggle play mode","Toggle play mode.",u'{F9}'),
-        (HotKeyAction,"ToggleViewMode","Toggle view mode","Toggle layout list all.",u'{F8}'),
-        (HotKeyAction,"OpenFolder","Open Folder","Open a dir with music files.",u'{F4}'),
-        (HotKeyAction,"AddFolder","Add Folder","Add a dir with music files.",u'{F3}'),
-        (HotKeyAction,"AddFile","Add File(s)","Add File(s).",u'{Ctrl+L}'),
-        (HotKeyAction,"AddURL","Add Internet radio stream","Add Internet radio stream.",u'{Ctrl+R}'),
-        (HotKeyAction,"OpenPlaylist","Open Playlist","Load Billy Playlist.",u'{Ctrl+O}'),
-        (HotKeyAction,"SavePlaylist","Save Playlist","Save Playlist.",u'{Ctrl+S}'),
+        (HotKeyAction,"TogglePlayMode","Toggle play mode","Toggle play mode.",'{F9}'),
+        (HotKeyAction,"ToggleViewMode","Toggle view mode","Toggle layout list all.",'{F8}'),
+        (HotKeyAction,"OpenFolder","Open Folder","Open a dir with music files.",'{F4}'),
+        (HotKeyAction,"AddFolder","Add Folder","Add a dir with music files.",'{F3}'),
+        (HotKeyAction,"AddFile","Add File(s)","Add File(s).",'{Ctrl+L}'),
+        (HotKeyAction,"AddURL","Add Internet radio stream","Add Internet radio stream.",'{Ctrl+R}'),
+        (HotKeyAction,"OpenPlaylist","Open Playlist","Load Billy Playlist.",'{Ctrl+O}'),
+        (HotKeyAction,"SavePlaylist","Save Playlist","Save Playlist.",'{Ctrl+S}'),
         #(HotKeyAction,"MoveItemsUp","Move Items Up","Move Items Up.",u'{Ctrl+Up}'),
         #(HotKeyAction,"MoveItemsDown","Move Items Down","Move Items Down.",u'{Ctrl+Down}'),
         #(HotKeyAction,"SelectAll","Select All","Select All.",u'{Ctrl+A}'),
-        (HotKeyAction,"Remove","Remove file from list","Remove file from list.",u'{Del}'),
-        (HotKeyAction,"Delete","Delete file to recycle bin","Delete file to recycle bin.",u'{Shift+Del}'),
-        (HotKeyAction,"ClearList","Clear list","Clear list.",u'{Ctrl+N}'),
-        (HotKeyAction,"CheckNewFiles","Check for new files","Check for new files.",u'{F5}'),
+        (HotKeyAction,"Remove","Remove file from list","Remove file from list.",'{Del}'),
+        (HotKeyAction,"Delete","Delete file to recycle bin","Delete file to recycle bin.",'{Shift+Del}'),
+        (HotKeyAction,"ClearList","Clear list","Clear list.",'{Ctrl+N}'),
+        (HotKeyAction,"CheckNewFiles","Check for new files","Check for new files.",'{F5}'),
         #(HotKeyAction,"SelectPlayingItem","Select playing item","Select playing item.",u';'),
-        (HotKeyAction,"Queue","Queue","Add selected file to Queue.",u'{Ins}'),
-        (HotKeyAction,"CropQueued","Crop selected or queued items","Crop selected or queued items.",u'{Ctrl+Del}'),
-        (HotKeyAction,"ClearHistory","Clear shuffle/queue history","Clear shuffle/queue history.",u'{Shift+Ctrl+C}'),
+        (HotKeyAction,"Queue","Queue","Add selected file to Queue.",'{Ins}'),
+        (HotKeyAction,"CropQueued","Crop selected or queued items","Crop selected or queued items.",'{Ctrl+Del}'),
+        (HotKeyAction,"ClearHistory","Clear shuffle/queue history","Clear shuffle/queue history.",'{Shift+Ctrl+C}'),
         #(HotKeyAction,"RemoveMissing","Remove missing files from list","Remove missing files from list.",u'{Alt+Del}'),
-        (HotKeyAction,"CutEntry","Cut playlist entry","Cut playlist entry.",u'{Ctrl+X}'),
-        (HotKeyAction,"CopyEntry","Copy playlist entry","Copy playlist entry.",u'{Ctrl+C}'),
-        (HotKeyAction,"PasteEntry","Paste playlist entry","Paste playlist entry.",u'{Ctrl+V}'),
-        (HotKeyAction,"EditEntry","Edit playlist entry","Edit playlist entry.",u'{Shift+F2}'),
+        (HotKeyAction,"CutEntry","Cut playlist entry","Cut playlist entry.",'{Ctrl+X}'),
+        (HotKeyAction,"CopyEntry","Copy playlist entry","Copy playlist entry.",'{Ctrl+C}'),
+        (HotKeyAction,"PasteEntry","Paste playlist entry","Paste playlist entry.",'{Ctrl+V}'),
+        (HotKeyAction,"EditEntry","Edit playlist entry","Edit playlist entry.",'{Shift+F2}'),
         )),
     ( eg.ActionGroup, 'Extras', 'Extras', 'Adds extra actions to control Billy',(
-        (HotKeyAction,"Properties","Properties","Properties or multiple filename renamer (on multiple selection).",u'{F2}'),
-        (HotKeyAction,"Explore","Explore","Open Explorer in file folder.",u'{Ctrl+E}'),
-        (HotKeyAction,"Find","Find","Find file in active list.",u'{Ctrl+F}'),
-        (HotKeyAction,"Record","Record Internet Radio","Record.",u'{Multiply}'),
+        (HotKeyAction,"Properties","Properties","Properties or multiple filename renamer (on multiple selection).",'{F2}'),
+        (HotKeyAction,"Explore","Explore","Open Explorer in file folder.",'{Ctrl+E}'),
+        (HotKeyAction,"Find","Find","Find file in active list.",'{Ctrl+F}'),
+        (HotKeyAction,"Record","Record Internet Radio","Record.",'{Multiply}'),
         #(HotKeyAction,"Restore","Restore","Maximize, Restore.",u'{F12}'),
-        (HotKeyAction,"Minimize","Minimize to Tray","Minimize to tray.",u'{F11}'),
+        (HotKeyAction,"Minimize","Minimize to Tray","Minimize to tray.",'{F11}'),
         #(HotKeyAction,"SoftMute","Soft Mute","Soft mute (30% of volume).",u'{Pause}'),
         #(HotKeyAction,"ExploreApplPath","Explore Billy Directory","Explore from Billy Directory.",u'{Alt+Ctrl+E}'),
-        (HotKeyAction,"ResetMixer","Reset Windows Mixer","Reset Windows Mixer.",u'{Ctrl+Space}'),
+        (HotKeyAction,"ResetMixer","Reset Windows Mixer","Reset Windows Mixer.",'{Ctrl+Space}'),
         #(HotKeyAction,"PlayingLength","Playing Length","Calculate total playlist time.",u'{Ctrl+Alt+T}'),
         #(HotKeyAction,"SleepTimer","Sleep Timer","Sleep Timer.",u'{Alt+T}'),
-        (HotKeyAction,"Settings","Settings","Settings menu Billy.",u'{F6}'),
+        (HotKeyAction,"Settings","Settings","Settings menu Billy.",'{F6}'),
         (GetPlayingFile,"GetPlayingFile","Get Currently Playing File","Gets the name of currently playing file.", None),
         )),
     ( eg.ActionGroup, 'Favorites', 'Favorites', 'Adds actions to control Favorites of Billy',(
-        (HotKeyAction,"AddPlistToFav","Add playlist to favorites","Add playlist to favorites.",u'{Ctrl+D}'),
-        (HotKeyAction,"OrganizeFav","Organize favorites","Organize favorites.",u'{Ctrl+B}'),
-        (HotKeyAction,"LoadFav1","Load Favorite 1","Load Favorite playlist 1.",u'{Ctrl+1}'),
-        (HotKeyAction,"LoadFav2","Load Favorite 2","Load Favorite playlist 2.",u'{Ctrl+2}'),
-        (HotKeyAction,"LoadFav3","Load Favorite 3","Load Favorite playlist 3.",u'{Ctrl+3}'),
-        (HotKeyAction,"LoadFav4","Load Favorite 4","Load Favorite playlist 4.",u'{Ctrl+4}'),
-        (HotKeyAction,"LoadFav5","Load Favorite 5","Load Favorite playlist 5.",u'{Ctrl+5}'),
-        (HotKeyAction,"LoadFav6","Load Favorite 6","Load Favorite playlist 6.",u'{Ctrl+6}'),
-        (HotKeyAction,"LoadFav7","Load Favorite 7","Load Favorite playlist 7.",u'{Ctrl+7}'),
-        (HotKeyAction,"LoadFav8","Load Favorite 8","Load Favorite playlist 8.",u'{Ctrl+8}'),
-        (HotKeyAction,"LoadFav9","Load Favorite 9","Load Favorite playlist 9.",u'{Ctrl+9}'),
+        (HotKeyAction,"AddPlistToFav","Add playlist to favorites","Add playlist to favorites.",'{Ctrl+D}'),
+        (HotKeyAction,"OrganizeFav","Organize favorites","Organize favorites.",'{Ctrl+B}'),
+        (HotKeyAction,"LoadFav1","Load Favorite 1","Load Favorite playlist 1.",'{Ctrl+1}'),
+        (HotKeyAction,"LoadFav2","Load Favorite 2","Load Favorite playlist 2.",'{Ctrl+2}'),
+        (HotKeyAction,"LoadFav3","Load Favorite 3","Load Favorite playlist 3.",'{Ctrl+3}'),
+        (HotKeyAction,"LoadFav4","Load Favorite 4","Load Favorite playlist 4.",'{Ctrl+4}'),
+        (HotKeyAction,"LoadFav5","Load Favorite 5","Load Favorite playlist 5.",'{Ctrl+5}'),
+        (HotKeyAction,"LoadFav6","Load Favorite 6","Load Favorite playlist 6.",'{Ctrl+6}'),
+        (HotKeyAction,"LoadFav7","Load Favorite 7","Load Favorite playlist 7.",'{Ctrl+7}'),
+        (HotKeyAction,"LoadFav8","Load Favorite 8","Load Favorite playlist 8.",'{Ctrl+8}'),
+        (HotKeyAction,"LoadFav9","Load Favorite 9","Load Favorite playlist 9.",'{Ctrl+9}'),
         (eg.ActionGroup, 'Menu', 'Menu', 'Menu',(
             (ShowMenu, 'ShowMenu', 'Show menu', 'Show on screen menu.', None),
             (MoveCursor, 'MoveDown', 'Cursor down', 'Cursor down.', ('max-1', '-1', 1)),

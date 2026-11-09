@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -31,7 +30,7 @@ if __name__ == "__main__":
     try:
         ctypeslib = __import__("ctypeslib.dynamic_module")
     except ImportError:
-        print "ctypeslib is not installed!"
+        print("ctypeslib is not installed!")
     else:
         try:
             ctypeslib.dynamic_module.include(
@@ -42,8 +41,8 @@ if __name__ == "__main__":
                 "#include <windows.h>\n"
                 "#include <Setupapi.h>\n"
             )
-        except WindowsError:
-            print "GCC_XML most likely not installed"
+        except OSError:
+            print("GCC_XML most likely not installed")
 
 #-----------------------------------------------------------------------------#
 # everything after the following line is automatically created
@@ -71,7 +70,8 @@ _GUID._fields_ = [
     ('Data3', c_ushort),
     ('Data4', c_ubyte * 8),
 ]
-_SP_DEVINFO_DATA._pack_ = 1
+if sizeof(c_void_p) == 4:  # setupapi.h: pshpack1 on x86, pshpack8 on x64
+    _SP_DEVINFO_DATA._pack_ = 1
 _SP_DEVINFO_DATA._fields_ = [
     ('cbSize', DWORD),
     ('ClassGuid', GUID),
@@ -95,7 +95,8 @@ _FILETIME._fields_ = [
     ('dwLowDateTime', DWORD),
     ('dwHighDateTime', DWORD),
 ]
-_SP_DRVINFO_DATA_V2_W._pack_ = 1
+if sizeof(c_void_p) == 4:  # setupapi.h: pshpack1 on x86, pshpack8 on x64
+    _SP_DRVINFO_DATA_V2_W._pack_ = 1
 _SP_DRVINFO_DATA_V2_W._fields_ = [
     ('cbSize', DWORD),
     ('DriverType', DWORD),
@@ -115,7 +116,8 @@ SetupDiSetDeviceInstallParamsW.argtypes = [HDEVINFO, PSP_DEVINFO_DATA, PSP_DEVIN
 SetupDiSetDeviceInstallParams = SetupDiSetDeviceInstallParamsW  # alias
 PSP_FILE_CALLBACK_W = WINFUNCTYPE(UINT, PVOID, UINT, UINT_PTR, UINT_PTR)
 HSPFILEQ = PVOID
-_SP_DEVINSTALL_PARAMS_W._pack_ = 1
+if sizeof(c_void_p) == 4:  # setupapi.h: pshpack1 on x86, pshpack8 on x64
+    _SP_DEVINSTALL_PARAMS_W._pack_ = 1
 _SP_DEVINSTALL_PARAMS_W._fields_ = [
     ('cbSize', DWORD),
     ('Flags', DWORD),
@@ -168,7 +170,8 @@ PSP_DEVICE_INTERFACE_DATA = POINTER(_SP_DEVICE_INTERFACE_DATA)
 SetupDiEnumDeviceInterfaces = _setupapi.SetupDiEnumDeviceInterfaces
 SetupDiEnumDeviceInterfaces.restype = BOOL
 SetupDiEnumDeviceInterfaces.argtypes = [HDEVINFO, PSP_DEVINFO_DATA, POINTER(GUID), DWORD, PSP_DEVICE_INTERFACE_DATA]
-_SP_DEVICE_INTERFACE_DATA._pack_ = 1
+if sizeof(c_void_p) == 4:  # setupapi.h: pshpack1 on x86, pshpack8 on x64
+    _SP_DEVICE_INTERFACE_DATA._pack_ = 1
 _SP_DEVICE_INTERFACE_DATA._fields_ = [
     ('cbSize', DWORD),
     ('InterfaceClassGuid', GUID),
@@ -182,7 +185,8 @@ SetupDiGetDeviceInterfaceDetailW = _setupapi.SetupDiGetDeviceInterfaceDetailW
 SetupDiGetDeviceInterfaceDetailW.restype = BOOL
 SetupDiGetDeviceInterfaceDetailW.argtypes = [HDEVINFO, PSP_DEVICE_INTERFACE_DATA, PSP_DEVICE_INTERFACE_DETAIL_DATA_W, DWORD, PDWORD, PSP_DEVINFO_DATA]
 SetupDiGetDeviceInterfaceDetail = SetupDiGetDeviceInterfaceDetailW  # alias
-_SP_DEVICE_INTERFACE_DETAIL_DATA_W._pack_ = 1
+if sizeof(c_void_p) == 4:  # setupapi.h: pshpack1 on x86, pshpack8 on x64
+    _SP_DEVICE_INTERFACE_DETAIL_DATA_W._pack_ = 1
 _SP_DEVICE_INTERFACE_DETAIL_DATA_W._fields_ = [
     ('cbSize', DWORD),
     ('DevicePath', WCHAR * 1),

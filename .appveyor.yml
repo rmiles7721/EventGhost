@@ -8,128 +8,79 @@
 
 version: '{build}-{branch}'
 
-image: Visual Studio 2015
+image: Visual Studio 2022
 
 #init:
 #  # Enable Remotedesktop and pause the build execution
 #  - ps: $blockRdp = $true; iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/appveyor/ci/master/scripts/enable-rdp.ps1'))
 
 environment:
-  PYTHON: 'C:\Stackless27'
-  PYTHONPATH: 'C:\Stackless27;C:\Stackless27\Scripts;C:\Stackless27\DLLs;C:\Stackless27\Lib;C:\Stackless27\Lib\site-packages;'
+  # EventGhost is built with 64-bit CPython 3.15 (no Stackless anymore)
+  PYTHON_VERSION: '3.15.0'
+  PYTHON: 'C:\Python315-x64'
 
 matrix:
   fast_finish: true
 
 cache:
-  # Invalidate cache if .appveyor.yml has changed
-  - C:\stackless27 -> .appveyor.yml
+  # Invalidate cache if .appveyor.yml or the requirements have changed
+  - C:\Python315-x64 -> .appveyor.yml, requirements.txt, _build\requirements-build.txt
 
   # Manually clear cache:
   # from agithub.AppVeyor import AppVeyor
   # ci = AppVeyor(<your appveyor API token>)
   # status, data = ci.api.projects.<appveyor username>.<appveyor projectname>.buildcache.delete()
-  # print status  # 204 = Ok, cache deleted
+  # print(status)  # 204 = Ok, cache deleted
 
 install:
-  # HTML Help Workshop 1.32
-  # - cinst html-help-workshop
+  # HTML Help Workshop 1.32 (CHM docs) and Inno Setup 6
+  - cmd: choco install html-help-workshop innosetup --no-progress --limit-output
 
-  # Microsoft Visual C++ Redistributable 2008 (version min: 30729.6161)
-  - cmd: choco install vcredist2008 --version=9.0.30729.6161 --ignore-checksums --x86 --no-progress --limit-output
+  # x64 Visual C++ 2015-2022 runtime (PyInstaller bundles msvcp140.dll etc.)
+  - cmd: choco install vcredist140 --no-progress --limit-output
 
   #- ps: $blockRdp = $true; iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/appveyor/ci/master/scripts/enable-rdp.ps1'))
   - ps: |
-      $Env:PATH = $Env:PATH -replace "python27", "stackless27"
-      $PythonFolder = "c:\stackless27"
-      $PythonScripts = $PythonFolder + "\Scripts"
-      $SitePackages = $PythonFolder + "\lib\site-packages"
-      $SysWOW = $Env:SYSTEMROOT + "\SysWOW64"
-      $PythonWindowsDLL = $SysWOW + "\python27.dll"
-      $PythonDLL = $PythonFolder + "\python27.dll"
+      $PythonFolder = $Env:PYTHON
+      $PythonExe = $PythonFolder + "\python.exe"
       $InstallersFolder = $Env:APPVEYOR_BUILD_FOLDER + "\_build\installers\"
+      $Env:PATH = $PythonFolder + ";" + $PythonFolder + "\Scripts;" + $Env:PATH
 
-      Remove-Item $PythonWindowsDLL
-      New-Item $InstallersFolder -type directory | Out-Null
+      New-Item $InstallersFolder -type directory -Force | Out-Null
 
       Function Execute ($command)
       {
         $result = $(cmd /c "$command  2>&1")
         If ($result) { "    " + "$result" }
       }
-      Function PySl ($command)
+      Function Py ($command)
       {
-        $cmmd = "$PythonFolder\python.exe " + $command
-        Execute "$cmmd"
-      }
-      Function PipInstall ($msg, $mod)
-      {
-        " "
-        "--- " + $msg
-        "    Installing..."
-        $cmmd = "-m pip install -q --disable-pip-version-check --no-python-version-warning " + $mod
-        PySl $cmmd
-        "    Done."
+        Execute "$PythonExe $command"
       }
 
       " "
       "=============== prepare EventGhost build environment ==============="
 
-      If (-not (Test-Path $PythonFolder))
+      If (-not (Test-Path $PythonExe))
       {
         " "
-        "--- Stackless 2.7.16150 x86"
-        $StacklessInstaller = $InstallersFolder + "python-2.7.16150-stackless.msi"
-        $StacklessInstallDir = "TARGETDIR=" + $PythonFolder
-        $StacklessURL = "http://www.stackless.com/binaries/python-2.7.16150-stackless.msi"
-        Start-FileDownload $StacklessURL -Timeout 60000 -FileName $StacklessInstaller
+        "--- Python $Env:PYTHON_VERSION x64"
+        $PythonInstaller = $InstallersFolder + "python-$Env:PYTHON_VERSION-amd64.exe"
+        $PythonURL = "https://www.python.org/ftp/python/$Env:PYTHON_VERSION/python-$Env:PYTHON_VERSION-amd64.exe"
+        Start-FileDownload $PythonURL -Timeout 120000 -FileName $PythonInstaller
         "    Installing..."
-        Execute "MsiExec.exe /I $StacklessInstaller /quiet /passive /norestart /qn TARGETDIR=c:\stackless27"
+        Execute "$PythonInstaller /quiet InstallAllUsers=1 PrependPath=0 Include_test=0 Include_launcher=0 TargetDir=$PythonFolder"
         "    Done."
-        " "
-        "--- wxPython 3.0.2.0"
-        $WXInstaller = $InstallersFolder + "wxPython3.0-win32-3.0.2.0-py27.exe"
-        $WXURL = "https://downloads.sourceforge.net/wxpython/wxPython3.0-win32-3.0.2.0-py27.exe"
-        Start-FileDownload $WXURL -Timeout 60000 -FileName $WXInstaller
-        "    Installing..."
-        Execute "$WXInstaller /VERYSILENT /SUPPRESSMSGBOXES"
-        "    Done."
-        " "
-        "--- pip 20.3.4"
-        "    Updating..."
-        $PIP_URL = "https://files.pythonhosted.org/packages/27/79/8a850fe3496446ff0d584327ae44e7500daf6764ca1a382d2d02789accf7/pip-20.3.4-py2.py3-none-any.whl#sha256=217ae5161a0e08c0fb873858806e3478c9775caffce5168b50ec885e358c199d"
-        Start-FileDownload $PIP_URL -Timeout 60000
-        PySl '-m pip install --disable-pip-version-check -q -U .\pip-20.3.4-py2.py3-none-any.whl'
-        "    Done."
-        " "
-        "--- setuptools 44.1.1"
-        "    Updating..."
-        PySl '-m pip install --disable-pip-version-check --no-python-version-warning -q -U "setuptools==44.1.1"'
-        "    Done."
-        PipInstall "wheel 0.37.1" "wheel==0.37.1"
-        PipInstall "Jinja2 2.8.1" "jinja2==2.8.1"
-        PipInstall "sphinx 1.8.6" "sphinx==1.8.6"
-        PipInstall "commonmark 0.9.1" "commonmark==0.9.1"
-        PipInstall "pillow 6.2.2" "pillow==6.2.2"
-        PipInstall "py2exe 0.6.9" "py2exe_py2==0.6.9"
-        PipInstall "PyCrypto 2.6.1" "PyCrypto==2.6.1"
-        PipInstall "comtypes 1.2.1" "comtypes==1.2.1"
-        PipInstall "ctypeslib 0.5.8" "ctypeslib3==0.5.8"
-        PipInstall "paramiko 2.12.0" "paramiko==2.12.0"
-        PipInstall "pywin32 228" pywin32==228
       }
       " "
-      "--- pywin32 post install"
-      $PywinPostInstall = $PythonScripts +"\pywin32_postinstall.py"
-      PySl "$PywinPostInstall -install -silent -quiet"
+      "--- Python packages (requirements.txt, _build\requirements-build.txt)"
+      "    Installing..."
+      Py "-m pip install -q --disable-pip-version-check -U pip"
+      Py "-m pip install -q --disable-pip-version-check -r requirements.txt -r _build\requirements-build.txt"
       "    Done."
       " "
-      "--- Inno Setup 5.6.1"
-      $InnoInstaller = $InstallersFolder + "innosetup-5.6.1-unicode.exe"
-      $InnoURL = "https://files.jrsoftware.org/is/5/innosetup-5.6.1-unicode.exe"
-      Start-FileDownload $InnoURL -Timeout 60000 -FileName $InnoInstaller | ForEach-Object { Write-Host "    " + $_ }
-      "    Installing..."
-      Execute "$InnoInstaller /SP /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /RESTARTAPPLICATIONS /NOICONS"
+      "--- pywin32 post install"
+      Py "-m pywin32_postinstall -install -silent -quiet"
       "    Done."
       " "
       " "
@@ -142,11 +93,11 @@ install:
         "--- DEPLOY " + $release + " ---"
         " "
         $url = if($Env:SFTP_URL){' --docs --url "' + $env:SFTP_URL + '"'} else {''}
-        c:\stackless27\python.exe "_build\Build.py" --build --package --release --version $release $url
+        & $PythonExe "_build\Build.py" --build --package --release --version $release $url
       } Else {
         "--- WIP ---"
         # $blockRdp = $true; iex ((new-object net.webclient).DownloadString('https://raw.githubusercontent.com/appveyor/ci/master/scripts/enable-rdp.ps1'))
-        c:\stackless27\python.exe "_build\Build.py" --build --package
+        & $PythonExe "_build\Build.py" --build --package
         .\EventGhost.exe -install
       }
       $Env:SetupExe = gci -recurse -filter "_build\output\*Setup.exe" -name

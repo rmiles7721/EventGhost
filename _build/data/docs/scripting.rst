@@ -52,7 +52,7 @@ PythonScript and vice versa, but you can access it through eg.globals.
 If you made, for example, a PythonCommand like 'myVar = 123', you can later 
 write in a PythonScript::
 
-    print eg.globals.myVar
+    print(eg.globals.myVar)
 
 and you will get the value '123' printed to the logger. You can of course also 
 create new named variables in this namespace from a PythonScript by simply 
@@ -60,7 +60,7 @@ writing::
 
     eg.globals.myOtherVar = "Hello World!"
 
-and after that use the PythonCommand 'print myOtherVar' to get the value.
+and after that use the PythonCommand 'print(myOtherVar)' to get the value.
 
 So eg.globals is the bridge between values defined with PythonCommands and 
 values defined with PythonScripts and can also be used to transfer data 

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -43,7 +42,7 @@ class AddEventDialog(eg.TaskletDialog):
     def Configure(self, parent):
         global gLastSelected
         self.resultData = None
-        super(AddEventDialog, self).__init__(
+        super().__init__(
             parent=parent, id=wx.ID_ANY, title=Text.title,
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER
         )
@@ -89,14 +88,16 @@ class AddEventDialog(eg.TaskletDialog):
         rightPanel.SetAutoLayout(True)
 
         self.nameText = nameText = wx.StaticText(rightPanel)
-        nameText.SetFont(wx.Font(14, wx.SWISS, wx.NORMAL, wx.FONTWEIGHT_BOLD))
+        nameText.SetFont(wx.Font(
+            14, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_BOLD
+        ))
         rightSizer.Add(nameText, 0, wx.EXPAND | wx.LEFT | wx.BOTTOM, 5)
 
         staticBoxSizer = wx.StaticBoxSizer(
             wx.StaticBox(rightPanel, label=Text.descriptionLabel),
             wx.VERTICAL
         )
-        self.docText = eg.HtmlWindow(rightPanel)
+        self.docText = eg.HtmlWindow(staticBoxSizer.GetStaticBox())
         self.docText.SetBorders(2)
 
         staticBoxSizer.Add(self.docText, 1, wx.EXPAND)
@@ -123,9 +124,10 @@ class AddEventDialog(eg.TaskletDialog):
         while self.Affirmed():
             self.SetResult(self.resultData)
         item = tree.GetSelection()
-        gLastSelected = tree.GetPyData(item)
-        Config.size = self.GetSizeTuple()
-        Config.position = self.GetPositionTuple()
+        if item.IsOk():
+            gLastSelected = tree.GetItemData(item)
+        Config.size = tuple(self.GetSize())
+        Config.position = tuple(self.GetPosition())
         Config.splitPosition = splitterWindow.GetSashPosition()
 
     def FillTree(self):
@@ -135,28 +137,28 @@ class AddEventDialog(eg.TaskletDialog):
             if not eventList:
                 continue
             item = tree.AppendItem(self.root, plugin.name)
-            tree.SetPyData(item, plugin.info)
+            tree.SetItemData(item, plugin.info)
             tree.SetItemImage(item, plugin.info.icon.folderIndex)
 
             for eventName, description in eventList:
                 data = EventInfo(eventName, description, plugin.info)
                 tmp = tree.AppendItem(item, eventName)
-                tree.SetPyData(tmp, data)
+                tree.SetItemData(tmp, data)
                 tree.SetItemImage(tmp, data.icon.index)
 
     def OnActivated(self, event):
         item = self.tree.GetSelection()
-        data = self.tree.GetPyData(item)
+        data = self.tree.GetItemData(item)
         if isinstance(data, EventInfo):
             self.OnOK(event)
         else:
             event.Skip()
 
     def OnCollapsed(self, event):
-        self.tree.GetPyData(event.GetItem()).expanded = False
+        self.tree.GetItemData(event.GetItem()).expanded = False
 
     def OnExpanded(self, event):
-        self.tree.GetPyData(event.GetItem()).expanded = True
+        self.tree.GetItemData(event.GetItem()).expanded = True
 
     def OnFocusTree(self, event):
         item = self.tree.GetSelection()
@@ -176,7 +178,7 @@ class AddEventDialog(eg.TaskletDialog):
 
     @eg.LogItWithReturn
     def OnStartDrag(self, event):
-        item = self.tree.GetPyData(event.GetItem())
+        item = self.tree.GetItemData(event.GetItem())
         text = item.info.eventPrefix + "." + item.name
         # create our own data format and use it in a
         # custom data object
@@ -193,13 +195,14 @@ class AddEventDialog(eg.TaskletDialog):
 
     def OnSelectionChanged(self, event):
         item = event.GetItem()
-        if not item.IsOk():
+        # the tree can already be gone while the dialog is being destroyed
+        if not self.tree or not item.IsOk():
             return
         self.DoSelectionChanged(item)
 
     def DoSelectionChanged(self, item):
         try:
-            data = self.tree.GetPyData(item)
+            data = self.tree.GetItemData(item)
         except RuntimeError:
             return
         if isinstance(data, EventInfo):
@@ -244,16 +247,18 @@ class AddEventDialog(eg.TaskletDialog):
         tree = self.tree
 
         def FindItem(item, text):
-            subItem, cookie = tree.GetFirstChild(item)
+            subItem, dummyCookie = tree.GetFirstChild(item)
             while subItem.IsOk():
-                if tree.GetItemData(subItem).Data.name == text:
+                data = tree.GetItemData(subItem)
+                if data is not None and data.name == text:
                     return subItem
-                FindItem(subItem, text)
+                found = FindItem(subItem, text)
+                if found.IsOk():
+                    return found
                 subItem = tree.GetNextSibling(subItem)
             return wx.TreeItemId()
 
-        item, cookie = tree.GetFirstChild(tree.GetRootItem())
-        return FindItem(item, text)
+        return FindItem(tree.GetRootItem(), text)
 
 
 class EventInfo:

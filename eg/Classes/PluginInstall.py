@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -16,7 +15,6 @@
 # You should have received a copy of the GNU General Public License along
 # with EventGhost. If not, see <http://www.gnu.org/licenses/>.
 
-import __builtin__
 import ast
 import base64
 import compileall
@@ -24,6 +22,8 @@ import os
 import shutil
 import tempfile
 import wx
+import wx.html
+from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZipFile
 
 # Local imports
@@ -31,7 +31,7 @@ import eg
 from eg.Classes.Dialog import Dialog
 from eg.Utils import DecodeMarkdown, DecodeReST
 
-TEMPLATE = u"""
+TEMPLATE = """
 <FONT SIZE=5><b>{name}</b></FONT>
 <p>
 <TABLE CELLSPACING=0 CELLPADDING=0>
@@ -57,11 +57,11 @@ INFO_FIELDS = [
     "icon",
 ]
 
-class PluginInstall(object):
+class PluginInstall:
     def CreatePluginPackage(self, sourcePath, targetPath, pluginData):
         zipfile = ZipFile(targetPath, "w", ZIP_DEFLATED)
         sourceCode = "\n".join(
-            "%s = %r" % (fieldName, pluginData[fieldName])
+            f"{fieldName} = {pluginData[fieldName]!r}"
             for fieldName in INFO_FIELDS
         )
         zipfile.writestr("info.py", sourceCode)
@@ -120,7 +120,11 @@ class PluginInstall(object):
             description = DecodeMarkdown(description[4:])
         elif description.startswith("<rst>"):
             description = DecodeReST(description[5:])
-        iconData = base64.b64encode(str(pluginInfo.icon.pil.tobytes()))
+        # store the icon as base64 encoded PNG, the format eg.Icons.StringIcon
+        # (and eg.RegisterPlugin(icon=...)) expects
+        stream = BytesIO()
+        pluginInfo.icon.pil.save(stream, "PNG")
+        iconData = base64.b64encode(stream.getvalue()).decode("ascii")
         return {
             "name": pluginInfo.englishName,
             "author": pluginInfo.author,
@@ -138,9 +142,8 @@ class PluginInstall(object):
             zipfile = ZipFile(filepath, "r", ZIP_DEFLATED)
             zipfile.extractall(tmpDir)
             zipfile.close()
-            zipfile = open(os.path.join(tmpDir, "info.py"), "r")
-            pluginData = SafeExecParser.Parse(zipfile.read())
-            zipfile.close()
+            with open(os.path.join(tmpDir, "info.py"), "rb") as infoFile:
+                pluginData = SafeExecParser.Parse(infoFile.read())
             for name in os.listdir(tmpDir):
                 path = os.path.join(tmpDir, name)
                 if os.path.isdir(path):
@@ -255,9 +258,14 @@ class PluginOverviewDialog(Dialog):
         self.Layout()
 
 
-class SafeExecParser(object):
+class SafeExecParser:
     @classmethod
     def Parse(cls, source):
+        if isinstance(source, bytes):
+            try:
+                source = source.decode("utf-8")
+            except UnicodeDecodeError:
+                source = source.decode("latin-1")
         return cls().Visit(ast.parse(source))
 
     def Visit(self, node, *args):
@@ -276,10 +284,14 @@ class SafeExecParser(object):
         return mod
 
     def VisitName(self, node):
-        if isinstance(node.ctx, ast.Load):
-            if node.id in ("True", "False", "None"):
-                return getattr(__builtin__, node.id)
         return node.id
 
-    def VisitStr(self, node):
-        return node.s
+    def VisitConstant(self, node):
+        # strings, numbers, True/False/None
+        return node.value
+
+    def VisitTuple(self, node):
+        return tuple(self.Visit(elt) for elt in node.elts)
+
+    def VisitList(self, node):
+        return [self.Visit(elt) for elt in node.elts]

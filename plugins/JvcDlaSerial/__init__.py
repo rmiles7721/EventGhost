@@ -12,7 +12,7 @@
 # The replies from each command are returned as events.
 #
 
-from __future__ import with_statement
+
 import binascii
 
 eg.RegisterPlugin(
@@ -28,13 +28,13 @@ eg.RegisterPlugin(
 )
 
 
-ACK = chr(0x06)
-OP = chr(0x21)
-REF = chr(0x3f)
-UNITID1 = chr(0x89)
-UNITID2 = chr(0x01)
-END = chr(0x0a)
-RESP = chr(0x40)
+ACK = b"\x06"
+OP = b"\x21"
+REF = b"\x3f"
+UNITID1 = b"\x89"
+UNITID2 = b"\x01"
+END = b"\x0a"
+RESP = b"\x40"
 
 #these are the actions grouped
 PowerActions = ('Power', 'Power', 'Actions to control the power state', (0x50, 0x57),
@@ -231,11 +231,11 @@ class ActionBase(eg.ActionClass):
         serial.Write(cmd)
         serial.Write(UNITID1)
         serial.Write(UNITID2)
-        serial.Write("".join([chr(x) for x in groupData]))
-        serial.Write("".join([chr(x) for x in data]))
+        serial.Write(bytes(groupData))
+        serial.Write(bytes(data))
         serial.Write(END)
         res = serial.Read(6, 1.0)
-        if len(res) != 6 or res[0] != ACK or res[5] != END:
+        if len(res) != 6 or res[0:1] != ACK or res[5:6] != END:
             raise self.Exceptions.DeviceNotFound("Got no ACK!")
 
 class JvcDlaSerial(eg.PluginClass):
@@ -272,15 +272,16 @@ class JvcDlaSerial(eg.PluginClass):
     def OnReceive(self, serial):
         buffer = serial.Read(7, 1.0)
         if len(buffer) == 7:
-            code = buffer[3:5]
+            code = buffer[3:5].decode("latin-1")
             if code == "MD":
                 buffer += serial.Read(13, 1.0)
-            if buffer[0] != RESP or buffer[len(buffer) - 1] != END:
-                raise self.Exceptions.DeviceNotReady("Unexpected response " + binascii.hexlify(buffer))
+            if buffer[0:1] != RESP or buffer[-1:] != END:
+                raise self.Exceptions.DeviceNotReady("Unexpected response " + buffer.hex())
         else:
-            raise self.Exceptions.DeviceNotReady("Unexpected response " + binascii.hexlify(buffer))
+            raise self.Exceptions.DeviceNotReady("Unexpected response " + buffer.hex())
 
-        state = buffer[5:len(buffer) - 1]
+        # the rest of the protocol handling works on latin-1 text
+        state = buffer[5:len(buffer) - 1].decode("latin-1")
         if code == "PW":
             if state == chr(0x30):
                 sid ="Standby"

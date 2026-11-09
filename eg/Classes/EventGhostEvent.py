@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,7 +17,7 @@
 
 from fnmatch import fnmatchcase
 from threading import Event
-from time import clock
+from time import perf_counter as clock
 
 # Local imports
 import eg
@@ -32,7 +31,7 @@ GetItemPath = eg.EventItem.GetPath
 config = eg.config
 #pylint: enable-msg=C0103
 
-class EventGhostEvent(object):
+class EventGhostEvent:
     """
     .. attribute:: string
 
@@ -118,7 +117,7 @@ class EventGhostEvent(object):
         eg.eventString = eventString
 
         eventHandlerList = []
-        for key, val in eg.eventTable.iteritems():
+        for key, val in eg.eventTable.items():
             if (
                 eventString == key or
                 (("*" in key or "?" in key) and fnmatchcase(eventString, key))
@@ -145,7 +144,11 @@ class EventGhostEvent(object):
         # show the event in the logger
         LogEvent(self)
 
-        activeHandlers = sorted(activeHandlers, key=GetItemPath)
+        # GetPath() returns None for detached items; Py3 can't compare
+        # None with lists
+        activeHandlers = sorted(
+            activeHandlers, key=lambda item: GetItemPath(item) or []
+        )
 
         eg.SetProcessingState(2, self)
         for eventHandler in activeHandlers:
@@ -161,11 +164,11 @@ class EventGhostEvent(object):
         eg.SetProcessingState(1, self)
 
     def SetShouldEnd(self):
-        if not self.shouldEnd.isSet():
+        if not self.shouldEnd.is_set():
             self.shouldEnd.set()
             eg.SetProcessingState(0, self)
             actionThread.Call(self.DoUpFuncs)
 
     def SetStarted(self):
-        if self.shouldEnd.isSet():
+        if self.shouldEnd.is_set():
             self.DoUpFuncs()

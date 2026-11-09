@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,10 +17,9 @@
 
 import wx
 from math import cos, pi, radians, sin
-from Queue import Queue
-from sys import maxint
+from queue import Queue
 from threading import Thread
-from time import clock, sleep
+from time import perf_counter as clock, sleep
 from win32api import EnumDisplayMonitors, GetSystemMetrics, mouse_event as mouse_event2
 from win32con import MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE
 
@@ -31,6 +29,9 @@ from eg import HasActiveHandler
 from eg.cFunctions import SetMouseCallback
 from eg.WinApi.Dynamic import GetCursorPos, mouse_event, POINT, SetCursorPos
 from eg.WinApi.Utils import GetMonitorDimensions
+
+# upper limit for the coordinate spin controls (32-bit, as on Python 2)
+maxint = 2147483647
 
 ICON = """iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABmJLR0QA/wD/AP+gvaeT
 AAAACXBIWXMAAAsTAAALEwEAmpwYAAAAB3RJTUUH1QQIDRgEM71mAAAAADV0RVh0Q29tbWVudAAoYy
@@ -203,7 +204,7 @@ class GoDirection(eg.ActionBase):
     description = "Starts cursor movement in the specified direction."
 
     class text:
-        label = u"Start cursor movement in direction %.2f\u00B0"
+        label = "Start cursor movement in direction %.2f\u00B0"
         text1 = "Start moving cursor in direction"
         text2 = "degrees. (0-360)"
         text3 = "Initial mouse speed:"
@@ -295,7 +296,7 @@ class MouseWheel(eg.ActionBase):
     description = "Turns the mouse wheel."
 
     class text:
-        label = u"Turn mouse wheel %d clicks"
+        label = "Turn mouse wheel %d clicks"
         text1 = "Turn mouse wheel by"
         text2 = "clicks. (Negative values turn down)"
 
@@ -354,8 +355,8 @@ class MoveAbsolute(eg.ActionBase):
             displayNumber = 0
             displayRect = monitorDimensions[displayNumber]
         if center:
-            x = displayRect[2] / 2
-            y = displayRect[3] / 2
+            x = displayRect[2] // 2
+            y = displayRect[3] // 2
 
         if x is None:
             x = X - mons[displayNumber][0]
@@ -365,8 +366,8 @@ class MoveAbsolute(eg.ActionBase):
         x += displayRect[0]
         y += displayRect[1]
         if useAlternateMethod:
-            x = x * 65535 / GetSystemMetrics(0)
-            y = y * 65535 / GetSystemMetrics(1)
+            x = x * 65535 // GetSystemMetrics(0)
+            y = y * 65535 // GetSystemMetrics(1)
             mouse_event2(MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE, x, y)
         else:
             SetCursorPos(x, y)
@@ -477,7 +478,7 @@ class MoveAbsolute(eg.ActionBase):
                 res += ": %s" % (self.text.label_M % (displayNumber + 1))
             return res
         else:
-            return self.text.display + ":  %s%s%s" % (
+            return self.text.display + ":  {}{}{}".format(
                 self.text.label_M % (displayNumber + 1) if displayNumber is not None else "",
                 self.text.label_X % x if x is not None else "",
                 self.text.label_Y % y if y is not None else "",

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -20,10 +19,11 @@ import wx
 
 # Local imports
 import eg
-from TreeItem import (
+from .TreeItem import (
     HINT_MOVE_BEFORE, HINT_MOVE_BEFORE_OR_AFTER, HINT_NO_DROP, TreeItem
 )
-from TreeLink import TreeLink
+from .TreeLink import TreeLink
+from ..Utils import EvalPy2Literals
 
 PATCHES = {
     "Registry.RegistryChange": "System.RegistryChange",
@@ -121,8 +121,8 @@ class ActionItem(TreeItem):
                 return
             try:
                 eg.result = self.compiled()
-            except eg.Exception, exc:
-                self.PrintError(unicode(exc))
+            except eg.Exception as exc:
+                self.PrintError(str(exc))
             except:
                 label = self.GetLabel()
                 eg.PrintTraceback(
@@ -151,7 +151,7 @@ class ActionItem(TreeItem):
     def GetData(self):
         attr, text = TreeItem.GetData(self)
         action = self.executable
-        text = "%s.%s(%s)" % (
+        text = "{}.{}({})".format(
             action.plugin.info.evalName,
             action.__class__.__name__,
             ", ".join([repr(arg) for arg in self.args])
@@ -179,7 +179,7 @@ class ActionItem(TreeItem):
         return name
 
     def GetTypeName(self):
-        return "%s: %s" % (
+        return "{}: {}".format(
             self.executable.plugin.info.label,
             self.executable.name
         )
@@ -191,8 +191,8 @@ class ActionItem(TreeItem):
         # if the Configure method of the executable is overriden, we assume
         # the item wants to be configured after creation
         return (
-            self.executable.Configure.im_func !=
-            eg.ActionBase.Configure.im_func
+            self.executable.Configure.__func__ is not
+            eg.ActionBase.Configure
         )
 
     @eg.AssertInActionThread
@@ -209,7 +209,8 @@ class ActionItem(TreeItem):
     @eg.AssertInActionThread
     def SetArgumentString(self, argString):
         try:
-            args = eval(
+            # trees written by Python 2 may contain 123L style literals
+            args = EvalPy2Literals(
                 'returnArgs(%s)' % argString,
                 eg.globals.__dict__,
                 dict(

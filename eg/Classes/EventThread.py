@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -18,7 +17,7 @@
 
 import traceback
 from threading import Event
-from ThreadWorker import ThreadWorker
+from .ThreadWorker import ThreadWorker
 
 # Local imports
 import eg
@@ -145,7 +144,7 @@ class EventThread(ThreadWorker):
 
         self.AppendAction(Transfer)
         executed.wait(5.0)
-        if not executed.isSet():
+        if not executed.is_set():
             eg.PrintWarningNotice(
                 "timeout TriggerEventWait\n", traceback.format_stack()
             )

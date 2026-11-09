@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -21,10 +20,12 @@ from os.path import join
 # Local imports
 import eg
 from eg.WinApi.Dynamic import c_ubyte, cast, POINTER, WinDLL
+from ctypes import c_uint, c_void_p, c_wchar_p
+from ctypes.wintypes import BOOL, HWND
 
 PUBYTE = POINTER(c_ubyte)
 
-class WinUsbRemote(object):
+class WinUsbRemote:
     threadId = None
     dll = None
 
@@ -38,11 +39,18 @@ class WinUsbRemote(object):
         self.callback = callback
         self.dataSize = dataSize
         self.suppressRepeat = suppressRepeat
-        self.deviceInterfaceGuid = unicode(deviceInterfaceGuid)
+        self.deviceInterfaceGuid = str(deviceInterfaceGuid)
         if self.dll is None:
-            self.__class__.dll = WinDLL(
-                join(eg.sitePackagesDir, "WinUsbWrapper.dll").encode('mbcs')
-            )
+            dll = WinDLL(join(eg.sitePackagesDir, "WinUsbWrapper.dll"))
+            # Start() returns a thread parameter pointer: keep it 64-bit
+            dll.Start.restype = c_void_p
+            dll.Start.argtypes = [HWND, c_uint, c_wchar_p, c_uint, BOOL]
+            try:
+                dll.End.restype = None
+                dll.End.argtypes = [c_void_p]
+            except AttributeError:
+                pass
+            self.__class__.dll = dll
         self.Open()
 
     def Close(self):

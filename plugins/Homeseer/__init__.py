@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # plugins/Homeseer/__init__.py
 #
@@ -51,15 +50,15 @@ class HomeseerPlugin(eg.PluginClass):
         self.username = username
         self.password = password
 
-        print "Trying to connect to Homeseer-host " + self.hostname + " using user " + self.username + "."
+        print("Trying to connect to Homeseer-host " + self.hostname + " using user " + self.username + ".")
         self.hsi.SetHost(self.hostname)
         rval = self.hsi.Connect(self.username, self.password)
         if rval == "":
-            print "Successfully connected to Homeseer " + self.hostname + " using user " + self.username + "."
+            print("Successfully connected to Homeseer " + self.hostname + " using user " + self.username + ".")
             self.connected = True
         else:
-            print "Error: " + rval
-            self.hsi.Disconnect
+            print("Error: " + rval)
+            self.hsi.Disconnect()
             self.connected = False
 
         if self.connected:
@@ -68,21 +67,21 @@ class HomeseerPlugin(eg.PluginClass):
 
     def __stop__(self):
         if self.connected:
-            self.hsi.Disconnect
-            print "Disconnected from Homeseer."
+            self.hsi.Disconnect()
+            print("Disconnected from Homeseer.")
             self.connected = False
 
 
     def __close__(self):
-        print "Homeseer plugin is now closed."
+        print("Homeseer plugin is now closed.")
 
 
     def doSpeak(self, speech):
         if self.connected:
-            print "Speaking " + speech
+            print("Speaking " + speech)
             self.hs.Speak(speech)
         else:
-            print "Not connected to Homeseer."
+            print("Not connected to Homeseer.")
 
 
     def doOnOffCommand(self, deviceCode):
@@ -93,36 +92,36 @@ class HomeseerPlugin(eg.PluginClass):
                 else:
                     command = "On"
 
-                print "Sending command " + command + " to " + deviceCode
+                print("Sending command " + command + " to " + deviceCode)
                 self.hs.ExecX10(deviceCode, command, 0, 0, False)
             else:
-                print deviceCode + " does not exist in Homeseer configuration."
+                print(deviceCode + " does not exist in Homeseer configuration.")
         else:
-            print "Not connected to Homeseer."
+            print("Not connected to Homeseer.")
 
 
     def doOffCommand(self, deviceCode):
         if self.connected:
             if self.hs.DeviceExistsRef(deviceCode)>-1: # krambriw: Check if the device exists
                 command = "Off"
-                print "Sending command " + command + " to " + deviceCode
+                print("Sending command " + command + " to " + deviceCode)
                 self.hs.ExecX10(deviceCode, command, 0, 0, False)
             else:
-                print deviceCode + " does not exist in Homeseer configuration."
+                print(deviceCode + " does not exist in Homeseer configuration.")
         else:
-            print "Not connected to Homeseer."
+            print("Not connected to Homeseer.")
 
 
     def doOnCommand(self, deviceCode):
         if self.connected:
             if self.hs.DeviceExistsRef(deviceCode)>-1: # krambriw: Check if the device exists
                 command = "On"
-                print "Sending command " + command + " to " + deviceCode
+                print("Sending command " + command + " to " + deviceCode)
                 self.hs.ExecX10(deviceCode, command, 0, 0, False)
             else:
-                print deviceCode + " does not exist in Homeseer configuration."
+                print(deviceCode + " does not exist in Homeseer configuration.")
         else:
-            print "Not connected to Homeseer."
+            print("Not connected to Homeseer.")
 
 
     def Configure(self, hostname="localhost", username="default", password="default"):
@@ -132,7 +131,7 @@ class HomeseerPlugin(eg.PluginClass):
         usernameTextControl = panel.TextCtrl(username)
         passwordTextControl = wx.TextCtrl(panel, -1, password, size=(175, -1), style=wx.TE_PASSWORD)
 
-        sizer = wx.FlexGridSizer(rows=3, cols=2, hgap=10, vgap=5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=10)
         sizer.Add(panel.StaticText("Homeseer Host: "))
         sizer.Add(hostnameTextControl)
         sizer.Add(panel.StaticText("Homeseer Username: "))
@@ -164,7 +163,7 @@ class OnOffCommand(eg.ActionClass):
 
         deviceCodeTextControl = panel.TextCtrl(devicecode)
 
-        sizer = wx.FlexGridSizer(rows=2, cols=2, hgap=10, vgap=5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=10)
         sizer.Add(panel.StaticText("Device Code: "))
         sizer.Add(deviceCodeTextControl)
 
@@ -188,7 +187,7 @@ class OffCommand(eg.ActionClass):
 
         deviceCodeTextControl = panel.TextCtrl(devicecode)
 
-        sizer = wx.FlexGridSizer(rows=2, cols=2, hgap=10, vgap=5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=10)
         sizer.Add(panel.StaticText("Device Code: "))
         sizer.Add(deviceCodeTextControl)
 
@@ -212,7 +211,7 @@ class OnCommand(eg.ActionClass):
 
         deviceCodeTextControl = panel.TextCtrl(devicecode)
 
-        sizer = wx.FlexGridSizer(rows=2, cols=2, hgap=10, vgap=5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=10)
         sizer.Add(panel.StaticText("Device Code: "))
         sizer.Add(deviceCodeTextControl)
 
@@ -236,7 +235,7 @@ class Speak(eg.ActionClass):
 
         speechTextControl = panel.TextCtrl(speech)
 
-        sizer = wx.FlexGridSizer(rows=1, cols=2, hgap=10, vgap=5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=5, hgap=10)
         sizer.Add(panel.StaticText("Speech: "))
         sizer.Add(speechTextControl)
 

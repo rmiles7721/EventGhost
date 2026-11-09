@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 #
 # This file is part of EventGhost.
 # Copyright © 2005-2020 EventGhost Project <http://www.eventghost.net/>
@@ -25,7 +24,7 @@ class AddActionGroup(eg.UndoHandler.NewItem):
     @eg.AssertInMainThread
     def Do(self, pluginItem):
         document = self.document
-        result = eg.AddActionGroupDialog.GetResult((document.frame))
+        result = eg.AddActionGroupDialog.GetResult(document.frame)
         if result is None:
             return
         parentItem = result[0]
@@ -45,7 +44,7 @@ class AddActionGroup(eg.UndoHandler.NewItem):
                     )
                     document.ActionItem.Create(
                         macroItem,
-                        text = "%s.%s()" % (
+                        text = "{}.{}()".format(
                             item.plugin.info.evalName,
                             item.__name__
                         ),

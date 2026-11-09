@@ -1,4 +1,3 @@
-
 eg.RegisterPlugin(
     name = "Timer",
     author = "Bartman",
@@ -12,6 +11,8 @@ eg.RegisterPlugin(
 )
 
 import time
+import wx
+import wx.lib.masked.timectrl
 
 class Text:
     stopped = "Plugin stopped"
@@ -130,7 +131,7 @@ class TimerObject():
             now = time.localtime(self.startedAt)
             times = (1, 5, 15, 30, 60)
             fullMinutes = times[self.startTimeType - 4]
-            minutes = ((now[4] / fullMinutes) + 1) * fullMinutes
+            minutes = ((now[4] // fullMinutes) + 1) * fullMinutes
             self.nextEventAt = time.mktime((now[0], now[1], now[2], now[3], minutes, 0, now[6], now[7], now[8]))
         else:
             raise ValueError("unknown startTimeType")
@@ -248,7 +249,7 @@ class Timer(eg.PluginClass):
             timer.Abort()
 
     def AbortAllTimers(self):
-        for timer in self.timerObjects.itervalues():
+        for timer in self.timerObjects.values():
             timer.Abort()
         self.timerObjects = {}
 
@@ -259,7 +260,7 @@ class Timer(eg.PluginClass):
                 timer.Restart()
 
     def RestartAllTimers(self, startNewIfNotAlive = False):
-        for timer in self.timerObjects.itervalues():
+        for timer in self.timerObjects.values():
             if timer.IsActive() or startNewIfNotAlive:
                 timer.Restart()
 
@@ -267,10 +268,7 @@ class Timer(eg.PluginClass):
     def Configure(self, *args):
         panel = eg.ConfigPanel(self, resizable=True)
 
-        panel.sizer.Add(
-            wx.StaticText(panel, -1, Text.listhl),
-            flag = wx.ALIGN_CENTER_VERTICAL
-        )
+        panel.sizer.Add(wx.StaticText(panel, -1, Text.listhl))
 
         mySizer = wx.GridBagSizer(5, 5)
 
@@ -281,8 +279,8 @@ class Timer(eg.PluginClass):
 
         #setting column width to fit label
         #insert date to get size
-        timerListCtrl.InsertStringItem(0, "Test EventName")
-        timerListCtrl.SetStringItem(0, 1, time.strftime("%c"))
+        timerListCtrl.InsertItem(0, "Test EventName")
+        timerListCtrl.SetItem(0, 1, time.strftime("%c"))
 
         size = 0
         for i in range(7):
@@ -318,21 +316,21 @@ class Timer(eg.PluginClass):
         def PopulateList (event):
             timerListCtrl.DeleteAllItems()
             row = 0
-            for timer in self.timerObjects.itervalues():
+            for timer in self.timerObjects.values():
                 if timer.IsActive():
-                    timerListCtrl.InsertStringItem(row, timer.name)
+                    timerListCtrl.InsertItem(row, timer.name)
                     #print "Timer", t.name, t.eventName, t.loopCounter
-                    timerListCtrl.SetStringItem(row,
+                    timerListCtrl.SetItem(row,
                         1, time.strftime("%c",  time.localtime(timer.startedAt)))
-                    timerListCtrl.SetStringItem(row,
+                    timerListCtrl.SetItem(row,
                         2, time.strftime("%X",  time.localtime(timer.nextEventAt)))
-                    timerListCtrl.SetStringItem(row,
+                    timerListCtrl.SetItem(row,
                         3, timer.eventName)
-                    timerListCtrl.SetStringItem(row,
+                    timerListCtrl.SetItem(row,
                         4, str(timer.loopCounter))
-                    timerListCtrl.SetStringItem(row,
+                    timerListCtrl.SetItem(row,
                         5, str(timer.loops))
-                    timerListCtrl.SetStringItem(row,
+                    timerListCtrl.SetItem(row,
                     6, str(timer.interval) + " sec")
                     row += 1
             ListSelection(wx.CommandEvent())
@@ -393,7 +391,7 @@ class Timer(eg.PluginClass):
 
     #function to fill the timer name ComboBox
     def GetTimerNames(self):
-        self.timerNames.sort(lambda a,b: cmp(a.lower(), b.lower()) )
+        self.timerNames.sort(key=str.lower)
         return self.timerNames
 
     #function to collect timer names for ComboBox
@@ -497,13 +495,13 @@ class TimerAction(eg.ActionClass):
 
 
         choices = len(Text.TimerAction.actions)
-        rb = range(0, choices + 1)
+        rb = list(range(0, choices + 1))
 
         rb[0] = wx.RadioButton(panel, -1, Text.TimerAction.start, style = wx.RB_GROUP)
         rb[0].SetValue(action == 0)
 
         panel.sizer.Add(wx.Size(5,5))
-        panel.sizer.Add(rb[0], flag = wx.ALIGN_CENTER_VERTICAL)
+        panel.sizer.Add(rb[0])
 
         #space to indent the settings
         startSettingsSizer = wx.GridBagSizer(5, 5)
@@ -587,7 +585,7 @@ class TimerAction(eg.ActionClass):
             rb[i] = wx.RadioButton(panel, -1, Text.TimerAction.actions[i - 1])
             rb[i].SetValue(action == i)
             panel.sizer.Add(wx.Size(5,5))
-            panel.sizer.Add(rb[i], flag = wx.ALIGN_CENTER_VERTICAL)
+            panel.sizer.Add(rb[i])
 
         def onRadioButton(event):
             flag = rb[0].GetValue()

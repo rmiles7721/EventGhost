@@ -32,7 +32,7 @@ eg.RegisterPlugin(
     guid = "{D8767FB1-CCC0-402D-AF65-D961D2D7C20F}",
     version = version,
     kind = "program",
-    description = ur'''<rst>
+    description = r'''<rst>
 Adds actions to control ...
 
 | `Appache OpenOffice Impress`__
@@ -97,8 +97,10 @@ from eg.WinApi import SendMessageTimeout
 from eg.WinApi.Dynamic import PostMessage, CreateEvent, SetEvent
 from eg.WinApi.Utils import GetMonitorDimensions
 from eg.Classes.MainFrame.TreeCtrl import DropTarget as EventDropTarget
+from winsound import PlaySound, SND_ASYNC
 
 SYS_VSCROLL_X    = wx.SystemSettings.GetMetric(wx.SYS_VSCROLL_X)
+SYS_HSCROLL_Y    = wx.SystemSettings.GetMetric(wx.SYS_HSCROLL_Y)
 WM_CLOSE      = 16
 WM_SYSCOMMAND = 274
 SC_MINIMIZE   = 61472
@@ -106,7 +108,7 @@ SC_MINIMIZE   = 61472
 findPresentation = eg.WindowMatcher(
     None,
     None,
-    u'SALTMPSUBFRAME',
+    'SALTMPSUBFRAME',
     None,
     None,
     None,
@@ -137,6 +139,11 @@ class MyTimer():
 
 
     def Run(self):
+        # called from the timer thread -> do the GUI work in the main thread
+        wx.CallAfter(self._Close)
+
+
+    def _Close(self):
         try:
             self.plugin.menuDlg.Close()
             self.plugin.menuDlg = None
@@ -227,7 +234,7 @@ class Menu(wx.Frame):
         self.Bind(wx.EVT_CLOSE, self.onClose)
         self.Bind(gridlib.EVT_GRID_CMD_CELL_LEFT_DCLICK, self.onDoubleClick, self.menuGridCtrl)
         self.Bind(wx.EVT_CHAR_HOOK, self.onFrameCharHook)
-        font = wx.FontFromNativeInfoString(fontInfo)
+        font = wx.Font(fontInfo)
         self.menuGridCtrl.SetFont(font)
         self.SetFont(font)
         self.SetBackgroundColour((0, 0, 0))
@@ -258,7 +265,7 @@ class Menu(wx.Frame):
             self.menuGridCtrl.SetRowSize(i,h)
             self.menuGridCtrl.SetCellValue(i,0," "+self.data[i][0])
         height0 = len(self.data)*h
-        height1 = h*((hs-20)/h)
+        height1 = h*((hs-20)//h)
         height = min(height0, height1)+6
         # menu width calculation:
         width_lst=[]
@@ -274,10 +281,10 @@ class Menu(wx.Frame):
                 height += SYS_HSCROLL_Y
             width = ws-50
         width += 6
-        x_pos = x + (ws - width)/2
-        y_pos = y + (hs - height)/2
-        self.SetDimensions(x_pos,y_pos,width,height)
-        self.menuGridCtrl.SetDimensions(2, 2, width-6, height-6, wx.SIZE_AUTO)
+        x_pos = x + (ws - width)//2
+        y_pos = y + (hs - height)//2
+        self.SetSize(x_pos,y_pos,width,height)
+        self.menuGridCtrl.SetSize(2, 2, width-6, height-6, wx.SIZE_AUTO)
         self.menuGridCtrl.SelectRow(self.actFileIx)
         self.menuGridCtrl.MakeCellVisible(self.actFileIx, 0)
         self.Show(True)
@@ -384,7 +391,7 @@ class MyTextDropTarget(EventDropTarget):
 
     def OnData(self, dummyX, dummyY, dragResult):
         if self.GetData() and self.customData.GetDataSize() > 0:
-            txt = self.customData.GetData()
+            txt = bytes(self.customData.GetData()).decode('utf-8')
             ix, evtList = self.object.GetEvtList()
             flag = True
             for lst in evtList:
@@ -392,7 +399,7 @@ class MyTextDropTarget(EventDropTarget):
                     flag = False
                     break
             if flag:
-                self.object.InsertImageStringItem(len(evtList[ix]), txt, 0)
+                self.object.InsertItem(len(evtList[ix]), txt, 0)
                 self.object.UpdateEvtList(ix, txt)
             else:
                 PlaySound('SystemExclamation', SND_ASYNC)
@@ -415,7 +422,7 @@ class EventListCtrl(wx.ListCtrl):
         self.action = action
         self.sel = -1
         self.il = wx.ImageList(16, 16)
-        self.il.Add(wx.BitmapFromImage(wx.Image(join(eg.imagesDir, "event.png"), wx.BITMAP_TYPE_PNG)))
+        self.il.Add(wx.Bitmap(wx.Image(join(eg.imagesDir, "event.png"), wx.BITMAP_TYPE_PNG)))
         self.SetImageList(self.il, wx.IMAGE_LIST_SMALL)
         self.InsertColumn(0, '')
         self.SetColumnWidth(0, width - 5 - SYS_VSCROLL_X)
@@ -424,7 +431,7 @@ class EventListCtrl(wx.ListCtrl):
         self.Bind(wx.EVT_LIST_INSERT_ITEM, self.OnChange)
         self.Bind(wx.EVT_LIST_ITEM_DESELECTED, self.OnChange)
         self.Bind(wx.EVT_LIST_ITEM_RIGHT_CLICK, self.OnRightClick)
-        self.SetToolTipString(self.action.text.toolTip)
+        self.SetToolTip(self.action.text.toolTip)
 
 
     def OnSelect(self, event):
@@ -442,8 +449,8 @@ class EventListCtrl(wx.ListCtrl):
 
     def OnRightClick(self, event):
         if not hasattr(self, "popupID1"):
-            self.popupID1 = wx.NewId()
-            self.popupID2 = wx.NewId()
+            self.popupID1 = wx.NewIdRef()
+            self.popupID2 = wx.NewIdRef()
             self.Bind(wx.EVT_MENU, self.OnDeleteButton, id=self.popupID1)
             self.Bind(wx.EVT_MENU, self.OnDeleteAllButton, id=self.popupID2)
         # make a menu
@@ -485,7 +492,7 @@ class EventListCtrl(wx.ListCtrl):
 
     def SetItems(self, evtList):
         for i in range(len(evtList)):
-            self.InsertImageStringItem(i, evtList[i], 0)
+            self.InsertItem(i, evtList[i], 0)
 #===============================================================================
 
 class MenuEventsDialog(wx.MiniFrame):
@@ -515,25 +522,25 @@ class MenuEventsDialog(wx.MiniFrame):
         sizer.SetMinSize((450, 308))
         topSizer=wx.GridBagSizer(2, 20)
         textLbl_0=wx.StaticText(self, -1, labels[0])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_0 = EventListCtrl(self, id, self.evtList, 0, self.action)
         eventsCtrl_0.SetItems(self.evtList[0])
         dt0 = MyTextDropTarget(eventsCtrl_0)
         eventsCtrl_0.SetDropTarget(dt0)
         textLbl_1=wx.StaticText(self, -1, labels[1])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_1 = EventListCtrl(self, id, self.evtList, 1, self.action)
         eventsCtrl_1.SetItems(self.evtList[1])
         dt1 = MyTextDropTarget(eventsCtrl_1)
         eventsCtrl_1.SetDropTarget(dt1)
         textLbl_2=wx.StaticText(self, -1, labels[2])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_2 = EventListCtrl(self, id, self.evtList, 2, self.action)
         eventsCtrl_2.SetItems(self.evtList[2])
         dt2 = MyTextDropTarget(eventsCtrl_2)
         eventsCtrl_2.SetDropTarget(dt2)
         textLbl_3=wx.StaticText(self, -1, labels[3])
-        id = wx.NewId()
+        id = wx.NewIdRef()
         eventsCtrl_3 = EventListCtrl(self, id, self.evtList, 3, self.action)
         eventsCtrl_3.SetItems(self.evtList[3])
         dt3 = MyTextDropTarget(eventsCtrl_3)
@@ -567,7 +574,7 @@ class MenuEventsDialog(wx.MiniFrame):
         btnsizer.AddButton(btn2)
         btnsizer.Realize()
         sizer.Add(topSizer,0,wx.ALL,10)
-        sizer.Add(line, 0, wx.EXPAND|wx.ALIGN_CENTER|wx.TOP|wx.BOTTOM,5)
+        sizer.Add(line, 0, wx.EXPAND|wx.TOP|wx.BOTTOM,5)
         sizer.Add(btnsizer, 0, wx.EXPAND|wx.RIGHT, 10)
         sizer.Add((1,6))
         self.SetSizer(sizer)
@@ -666,7 +673,7 @@ class MenuGrid(gridlib.Grid):
         attr = gridlib.GridCellAttr()
         attr.SetAlignment(wx.ALIGN_LEFT, wx.ALIGN_CENTRE)
         self.SetColAttr(0, attr)
-        self.SetSelectionMode(gridlib.Grid.wxGridSelectRows)
+        self.SetSelectionMode(gridlib.Grid.GridSelectRows)
         self.Bind(gridlib.EVT_GRID_CMD_SELECT_CELL, self.onGridSelectCell, self)
         self.oldSel = -1
 
@@ -745,7 +752,7 @@ class StartPresentation(eg.ActionClass):
 
     def Configure(self, url = None, start = 1, endless = False, pause = 0):
         panel = eg.ConfigPanel(self)
-        sizer = wx.FlexGridSizer(2, 2, 20, 5)
+        sizer = wx.FlexGridSizer(rows=0, cols=2, vgap=20, hgap=5)
         sizer.AddGrowableCol(1)
         label = wx.StaticText(
             panel,
@@ -762,13 +769,13 @@ class StartPresentation(eg.ActionClass):
             -1,
             self.plugin.text.endless,
         )
-        label3.SetToolTipString(self.plugin.text.endlessToolTip)
+        label3.SetToolTip(self.plugin.text.endlessToolTip)
         label4 = wx.StaticText(
             panel,
             -1,
             self.plugin.text.pause,
         )
-        label4.SetToolTipString(self.plugin.text.pauseToolTip)
+        label4.SetToolTip(self.plugin.text.pauseToolTip)
         filepathCtrl = MyFileBrowseButton(
             panel,
             initialValue = url if (url is not None) else '',
@@ -787,7 +794,7 @@ class StartPresentation(eg.ActionClass):
         filepathCtrl.GetTextCtrl().SetEditable(False)
         endlessCtrl = wx.CheckBox(panel, -1, "")
         endlessCtrl.SetValue(endless)
-        endlessCtrl.SetToolTipString(self.plugin.text.endlessToolTip)
+        endlessCtrl.SetToolTip(self.plugin.text.endlessToolTip)
 
         def onEndless(evt=None):
             flag = endlessCtrl.GetValue()
@@ -804,7 +811,7 @@ class StartPresentation(eg.ActionClass):
             min = 0,
             max = 999
         )
-        pauseCtrl.SetToolTipString(self.plugin.text.pauseToolTip)
+        pauseCtrl.SetToolTip(self.plugin.text.pauseToolTip)
         onEndless()
 
         panel.sizer.Add(sizer, 1, wx.EXPAND|wx.ALL, 10)
@@ -994,7 +1001,7 @@ class ShowMenu(eg.ActionClass):
             font.SetPointSize(36)
             fontInfo = font.GetNativeFontInfoDesc()
         else:
-            font = wx.FontFromNativeInfoString(fontInfo)
+            font = wx.Font(fontInfo)
         for n in range(10, 20):
             font.SetPointSize(n)
             previewLbl.SetFont(font)
@@ -1011,16 +1018,16 @@ class ShowMenu(eg.ActionClass):
             -1,
             self.plugin.text.endless,
         )
-        label3.SetToolTipString(self.plugin.text.endlessToolTip)
+        label3.SetToolTip(self.plugin.text.endlessToolTip)
         label4 = wx.StaticText(
             panel,
             -1,
             self.plugin.text.pause,
         )
-        label4.SetToolTipString(self.plugin.text.pauseToolTip)
+        label4.SetToolTip(self.plugin.text.pauseToolTip)
 
         endlessCtrl = wx.CheckBox(panel, -1, "")
-        endlessCtrl.SetToolTipString(self.plugin.text.endlessToolTip)
+        endlessCtrl.SetToolTip(self.plugin.text.endlessToolTip)
         pauseCtrl = eg.SpinIntCtrl(
             panel,
             -1,
@@ -1028,7 +1035,7 @@ class ShowMenu(eg.ActionClass):
             min = 0,
             max = 999
         )
-        pauseCtrl.SetToolTipString(self.plugin.text.pauseToolTip)
+        pauseCtrl.SetToolTip(self.plugin.text.pauseToolTip)
 
         topSizer.Add(listBoxCtrl,0,wx.EXPAND)
         topSizer.Add((10,1))
@@ -1224,7 +1231,7 @@ class ShowMenu(eg.ActionClass):
             sel = listBoxCtrl.GetSelection()
             label = labelCtrl.GetValue()
             filepath = filepathCtrl.GetValue()
-            if label.strip()<>"":
+            if label.strip()!="":
                 if os.path.isfile(filepath):
                     if [item[0] for item in self.choices].count(label)==1:
                         if [item[1] for item in self.choices].count(filepath)==1:
@@ -1273,7 +1280,7 @@ class ShowMenu(eg.ActionClass):
             value = evt.GetValue()
             self.fontInfo = value
             oldFont = previewLbl.GetFont()
-            font = wx.FontFromNativeInfoString(value)
+            font = wx.Font(value)
             for n in range(10, 20):
                 font.SetPointSize(n)
                 previewLbl.SetFont(font)
@@ -1359,7 +1366,7 @@ class ShowMenu(eg.ActionClass):
         btnDEL.Bind(wx.EVT_BUTTON, OnButtonDelete)
 
         def OnTextChange(evt):
-            if self.choices <> []:
+            if self.choices != []:
                 flag = False
                 sel = self.oldSel
                 label = labelCtrl.GetValue()
@@ -1368,7 +1375,7 @@ class ShowMenu(eg.ActionClass):
                 self.choices[sel][1] = filepath
                 listBoxCtrl.Set(self.choices)
                 listBoxCtrl.SetSelection(sel)
-                if label.strip()<>"":
+                if label.strip()!="":
                     if os.path.isfile(filepath):
                         if [item[0] for item in self.choices].count(label)==1:
                             if [item[1] for item in self.choices].count(filepath)==1:
@@ -1561,24 +1568,24 @@ ACTIONS = (
     ( eg.ActionGroup, 'Other', 'Other actions', 'Other actions', (
         (StartPresentation, 'StartPresentation', 'Start presentation', 'Start presentation.', None),
         (Exit, 'Exit', 'End presentation', 'End presentation.', None ),
-        (ComAction, 'stopSound', 'Stop all sounds', 'Stop all currently played sounds.', u'stopSound' ),
+        (ComAction, 'stopSound', 'Stop all sounds', 'Stop all currently played sounds.', 'stopSound' ),
         (blankScreen, 'Blank', 'Blank screen', 'Pauses the slide show and blanks the screen in the given color.', None ),
-        (ComAction, 'getCurrentSlideIndex', 'Get current slide index', 'Returns the index of the current slide.', u'getCurrentSlideIndex'),
+        (ComAction, 'getCurrentSlideIndex', 'Get current slide index', 'Returns the index of the current slide.', 'getCurrentSlideIndex'),
         (ShowMenu, 'ShowMenu', 'Show menu', 'Show menu.', None),
-        (ComAction, 'Pause', 'Pause presentation', 'Pause presentation.', u'pause' ),
-        (ComAction, 'Resume', 'Resume presentation', 'Resume presentation.', u'resume' ),
-        (ComAction, 'Next', 'Play next effect/slide', 'Play next effect (if any, else go to next slide).', u'gotoNextEffect' ),
+        (ComAction, 'Pause', 'Pause presentation', 'Pause presentation.', 'pause' ),
+        (ComAction, 'Resume', 'Resume presentation', 'Resume presentation.', 'resume' ),
+        (ComAction, 'Next', 'Play next effect/slide', 'Play next effect (if any, else go to next slide).', 'gotoNextEffect' ),
         (ComAction,
             'Previous', 'Play previous effect/slide',
             'Play previous effect again. If no previous effect exists on this slide, show previous slide.',
-            u'gotoPreviousEffect'
+            'gotoPreviousEffect'
         ),
-        (ComAction, 'NextWithout', 'Next slide without effects', 'Go to next slide without playing effects.', u'gotoNextSlide' ),
-        (ComAction, 'PreviousWithout', 'Previous slide without effects', 'Go to the previous slide without playing effects.', u'gotoPreviousSlide' ),
-        (ComAction, 'First', 'First slide', 'Jump to first slide in the slide show.', u'gotoFirstSlide' ),
-        (ComAction, 'Last', 'Last slide', 'Jump to the last slide in the slide show.', u'gotoLastSlide' ),
-        (ComAction, 'GetSlide', 'GetSlide', 'GetSlide.', u'getCurrentSlide' ),
-        (ComAction, 'getNextSlideIndex', 'getNextSlideIndex', 'getNextSlideIndex.', u'getNextSlideIndex' ),
+        (ComAction, 'NextWithout', 'Next slide without effects', 'Go to next slide without playing effects.', 'gotoNextSlide' ),
+        (ComAction, 'PreviousWithout', 'Previous slide without effects', 'Go to the previous slide without playing effects.', 'gotoPreviousSlide' ),
+        (ComAction, 'First', 'First slide', 'Jump to first slide in the slide show.', 'gotoFirstSlide' ),
+        (ComAction, 'Last', 'Last slide', 'Jump to the last slide in the slide show.', 'gotoLastSlide' ),
+        (ComAction, 'GetSlide', 'GetSlide', 'GetSlide.', 'getCurrentSlide' ),
+        (ComAction, 'getNextSlideIndex', 'getNextSlideIndex', 'getNextSlideIndex.', 'getNextSlideIndex' ),
     )),
 )
 #====================================================================
