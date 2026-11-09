@@ -189,7 +189,7 @@ def GetContainingMonitor(win):
     monitorDims = GetMonitorDimensions()
     for i in range(len(monitorDims)):
         # If window is entirely on one monitor, return that monitor
-        if monitorDims[i].ContainsRect(win):
+        if monitorDims[i].Contains(win):
             return monitorDims[i], i
     else:
         # Otherwise, default to the main monitor

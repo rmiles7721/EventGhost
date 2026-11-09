@@ -658,7 +658,7 @@ class MainFrame(wx.Frame):
         """
         Handle wx.EVT_ICONIZE
         """
-        self.Iconize(event.Iconized())
+        self.Iconize(event.IsIconized())
 
     def OnLogCtrlSize(self, evt):
         if self.mainSizeFlag:

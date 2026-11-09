@@ -708,7 +708,7 @@ class ShowMenu(eg.ActionClass):
             self.value = value
             w, h = self.GetSize()
             image = wx.Image(w-10, h-10)
-            image.SetRGBRect((1, 1, w-12, h-12), *value)
+            image.SetRGB(wx.Rect(1, 1, w - 12, h - 12), *value)
             self.SetBitmapLabel(image.ConvertToBitmap())
 
 #===============================================================================
