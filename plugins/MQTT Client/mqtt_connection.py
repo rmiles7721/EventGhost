@@ -23,6 +23,7 @@ import paho.mqtt.client as mqtt
 
 CONNECT_TIMEOUT = 5.0
 KEEPALIVE = 60
+LARGE_MESSAGE = 128 * 1024  # bytes
 
 
 class MqttError(Exception):
@@ -197,8 +198,10 @@ class Publisher:
 
     # Short, to notice soon that the connection died, e.g. in standby.
     KEEPALIVE = 15
+    # A broker that hangs up this soon after a large message refused it.
+    REFUSAL_TIME = 10.0
 
-    def __init__(self, settings, min_retry=1, max_retry=30):
+    def __init__(self, settings, min_retry=1, max_retry=30, report=None):
         # The connection stays open, so its id must not be used elsewhere. The
         # broker would disconnect one of the two.
         settings = replace(
@@ -209,6 +212,8 @@ class Publisher:
         self._changed = threading.Condition()
         self._connected = False
         self._problem = None  # why the last attempt to connect failed
+        self._report = report  # called once if a large message is refused
+        self._large = None  # size and time of the last large message
         self._client = client = create_client(settings)
         client.reconnect_delay_set(min_retry, max_retry)
         client.on_connect = self._on_connect
@@ -243,6 +248,9 @@ class Publisher:
                 raise MqttError(
                     self._problem or "The broker did not answer in time"
                 )
+        size = len(payload.encode() if isinstance(payload, str) else payload)
+        if size >= LARGE_MESSAGE:
+            self._large = (size, time.monotonic())
         try:
             info = self._client.publish(topic, payload, qos, retain)
             info.wait_for_publish(max(0.0, deadline - time.monotonic()))
@@ -276,22 +284,46 @@ class Publisher:
         # A refused login also ends here; its own message is the useful one.
         if self._connected:
             self._set_state(False)
+            self._report_refusal(reason_code)
+
+    def _report_refusal(self, reason_code):
+        """Tell once that the broker hung up because of a large message.
+
+        Without qos the message counts as sent by then, so publish() cannot
+        notice it.
+        """
+        if not (self._report and self._large and reason_code.is_failure):
+            return
+        size, sent = self._large
+        if time.monotonic() - sent < self.REFUSAL_TIME:
+            report, self._report = self._report, None
+            report(
+                "The broker closed the connection after a message of %.1f MB."
+                " It may not accept messages that large." % (size / 1e6)
+            )
 
 
 class PublisherPool:
-    """One Publisher for each broker and login."""
+    """One Publisher for each broker and login, and one for large messages.
+
+    Many brokers hang up on a message that is too large for them. Other
+    messages must not get lost with that connection.
+    """
 
     MAX_IDLE = 600.0
 
-    def __init__(self):
+    def __init__(self, report=None):
+        self._report = report
         self._lock = threading.Lock()
         self._publishers = {}
 
-    def publish(self, settings, *args, **kwargs):
-        self._get(settings).publish(*args, **kwargs)
+    def publish(self, settings, topic, payload, *args, **kwargs):
+        publisher = self._get(settings, len(payload) >= LARGE_MESSAGE)
+        publisher.publish(topic, payload, *args, **kwargs)
 
-    def _get(self, settings):
-        key = replace(settings, client_id="")
+    def _get(self, settings, large=False):
+        settings = replace(settings, client_id="")
+        key = (settings, large)
         with self._lock:
             limit = time.monotonic() - self.MAX_IDLE
             for other, publisher in list(self._publishers.items()):
@@ -300,7 +332,7 @@ class PublisherPool:
                     publisher.stop(wait=False)
             publisher = self._publishers.get(key)
             if publisher is None:
-                publisher = Publisher(key)
+                publisher = Publisher(settings, report=self._report)
                 publisher.start()
                 self._publishers[key] = publisher
             return publisher

@@ -265,3 +265,29 @@ def test_no_buffer_space_is_reported(monkeypatch):
     monkeypatch.setattr(p._client, "loop_start", fail)
     with pytest.raises(MqttError, match="buffer space"):
         p.start()
+
+
+def test_refused_picture_does_not_disturb_sensors(make_broker, subscribe):
+    s = BrokerSettings("127.0.0.1", make_broker(
+        "allow_anonymous true\nmax_packet_size 1000000\n").port)
+    messages, status, _ = subscribe(s, "t/#")
+    assert status.get(timeout=5) == (True, "Connected")
+    reports = queue.Queue()
+    pool = PublisherPool(reports.put)
+    try:
+        for i in range(3):
+            pool.publish(s, "t/sensor", "a%d" % i)
+            try:
+                pool.publish(s, "t/picture", b"x" * 2400000)
+            except MqttError:
+                pass  # depends on how much Windows or Linux buffers
+            pool.publish(s, "t/sensor", "b%d" % i)
+        pool.publish(s, "t/picture", b"x" * 500000)
+        got = [messages.get(timeout=5) for _ in range(7)]
+        assert [m[1] for m in got[:6]] == [
+            b"a0", b"b0", b"a1", b"b1", b"a2", b"b2"]
+        assert len(got[6][1]) == 500000
+        assert "2.4 MB" in reports.get(timeout=5)
+        assert reports.empty()
+    finally:
+        pool.stop()

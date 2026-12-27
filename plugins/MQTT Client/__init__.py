@@ -22,6 +22,8 @@
 #
 # Revision history:
 #
+# 2026-12-27  2.0.3: large messages have their own connection, so that sensors
+#               are not lost if the broker refuses a picture.
 # 2026-12-27  2.0.2: publishing keeps one connection for each broker and login
 #               instead of opening a new one for every message.
 # 2026-12-27  2.0.1: the settings window of a subscription opens again.
@@ -38,7 +40,7 @@ import eg
 eg.RegisterPlugin(
     name="MQTT Client",
     author="Walter Kraembring (krambriw)",
-    version="2.0.2",
+    version="2.0.3",
     canMultiLoad=False,
     kind="other",
     description=(
@@ -260,7 +262,9 @@ class MQTTthreads(eg.PluginClass):
         self.AddAction(publishBinaryMQTT)
         self.settings = {}     # subscriber name -> arguments, also if aborted
         self.subscribers = {}  # subscriber name -> running Subscriber
-        self.publishers = PublisherPool()
+        self.publishers = PublisherPool(
+            lambda text: eg.PrintError("MQTT Client: " + text)
+        )
 
     def __start__(self):
         print(self.text.started)
