@@ -38,7 +38,11 @@ jobs:
             plugins/RawInput/RawInputHook.dll
             plugins/MceRemote/MceIr.dll
           if-no-files-found: error
+      - name: Test the MQTT Client plugin
+        if: always()
+        run: python -m unittest discover -s _build/ci/mqtt_client -v
       - name: Start EventGhost from source
+        if: always()
         run: python _build/ci/smoke_test.py _build/output/smoke-source python EventGhost.pyw
       - name: Install Inno Setup
         if: always()

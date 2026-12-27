@@ -16,7 +16,8 @@ import time
 from os.path import abspath, dirname, exists, join
 
 HERE = dirname(abspath(__file__))
-WANTED = ("Task Monitor", "Winamp", "Speech", "Keyboard")
+WANTED = ("Task Monitor", "Winamp", "Speech", "MQTT Client", "Keyboard")
+NOTEPAD_32 = r"C:\Windows\SysWOW64\notepad.exe"
 
 
 def WindowTitles():
@@ -44,11 +45,13 @@ def ReadRecords(path):
 
 
 def Main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     out = abspath(sys.argv[1])
     os.makedirs(out, exist_ok=True)
     events = join(out, "events.jsonl")
     env = dict(
-        os.environ, EG_SMOKE_OUT=events, PYTHONPATH=HERE,
+        os.environ, EG_SMOKE_OUT=events,
+        EG_SMOKE_HOOK=join(HERE, "smoke_hook.py"),
         PYTHONIOENCODING="utf-8",
     )
     command = sys.argv[2:] + [
@@ -61,7 +64,9 @@ def Main():
         )
         time.sleep(25)
         other = subprocess.Popen(["charmap.exe"])
-        time.sleep(8)
+        time.sleep(5)
+        other32 = subprocess.Popen([NOTEPAD_32])
+        time.sleep(5)
         try:
             from PIL import ImageGrab
             ImageGrab.grab().save(join(out, "screenshot.png"))
@@ -70,22 +75,35 @@ def Main():
         titles = WindowTitles()
         running = eg.poll() is None
         other.kill()
+        other32.kill()
         time.sleep(2)
         subprocess.call(["taskkill", "/F", "/T", "/PID", str(eg.pid)])
 
+    with open(join(out, "eventghost.log"), encoding="utf-8", errors="replace") as f:
+        print("::group::EventGhost log")
+        print("".join(f.readlines()[-400:]))
+        print("::endgroup::")
     records = ReadRecords(events)
     names = [record["event"] for record in records]
     plugins = {}
     for record in records:
         for plugin in record["plugins"]:
             plugins[plugin["name"]] = plugin
+    for record in records:
+        if "speech" in record:
+            print("speech:", record["speech"])
     print("windows:", titles)
     print("events:", names)
     print("plugins:", json.dumps(plugins, indent=1))
     checks = {
         "still running": running,
         "window visible": any("EventGhost" in title for title in titles),
-        "task events": any("charmap" in name.lower() for name in names),
+        "task events, 64-bit program":
+            any("charmap" in name.lower() for name in names),
+        "task events, 32-bit program":
+            any("notepad" in name.lower() for name in names),
+        "speech finished":
+            any(name.startswith("Speech.SpeakingFinished") for name in names),
     }
     for name in WANTED:
         plugin = plugins.get(name, {})

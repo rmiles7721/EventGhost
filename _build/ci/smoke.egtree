@@ -10,6 +10,9 @@
         <Plugin File="Speech" Identifier="Speech">
             gAIpLg==
         </Plugin>
+        <Plugin File="MQTT Client" Identifier="MQTTthreads">
+            gAIpLg==
+        </Plugin>
         <Plugin File="Keyboard" Identifier="Keyboard">
             gAIpLg==
         </Plugin>
@@ -17,7 +20,7 @@
     <Macro Name="Record every event">
         <Event Name="*" />
         <Action>
-            EventGhost.PythonCommand(u'import smoke_hook; smoke_hook.Record(eg)')
+            EventGhost.PythonCommand(u'(lambda d: (exec(open(__import__("os").environ["EG_SMOKE_HOOK"]).read(), d), d["Record"](eg)))({})')
         </Action>
     </Macro>
 </EventGhost>
