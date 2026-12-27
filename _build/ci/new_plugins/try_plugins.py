@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import pickle
+import shutil
 import subprocess
 import sys
 import time
@@ -92,6 +93,10 @@ Chrome.GoForward('')
 Chrome.MuteTab('')
 Chrome.PlayPause('')
 Chrome.GetTabs()
+DeskScapes.ApplyWallpaper('{eg.plugins.DeskScapes.plugin.programs.folder}\\\\a.png')
+DeskScapes.RandomWallpaper('{eg.plugins.DeskScapes.plugin.programs.folder}')
+DeskScapes.MakePicture('A lake', '', '', '%TEMP%\\\\lake.png', True, False)
+DeskScapes.OpenSettings()
 """.strip().splitlines()
 
 WANTED_EVENTS = (
@@ -106,6 +111,7 @@ WANTED_EVENTS = (
     "Homeseer.Connected",
     "Tasker.Doorbell",
     "Chrome.Connected",
+    "DeskScapes.PictureFailed",
     "Chrome.PageLoaded.example.com",
     "SignalRGB.Connected",
     "SignalRGB.Effect.Rain",
@@ -165,6 +171,15 @@ def Main():
     os.makedirs(join(marqueeFolder, "themes", "Night"))
     with open(join(marqueeFolder, "config.yaml"), "w", encoding="utf-8") as f:
         f.write("theme: Day  # keep this\nfps: 30\n")
+    # harmless programs that end at once stand in for those of DeskScapes
+    deskScapes = join(out, "deskscapes")
+    os.makedirs(deskScapes)
+    for name in ("DreamTasks.exe", "DeskscapesConfig.exe"):
+        shutil.copy(
+            join(os.environ["SystemRoot"], "System32", "whoami.exe"),
+            join(deskScapes, name),
+        )
+    open(join(deskScapes, "a.png"), "wb").close()
     tree = join(out, "try_plugins.egtree")
     WriteTree(tree, (
         ("HomeAssistant", "HomeAssistant", (
@@ -181,6 +196,7 @@ def Main():
         )),
         ("Chrome", "Chrome", (18765, "key")),
         ("Marquee", "Marquee", (marquee.port, marqueeFolder)),
+        ("DeskScapes", "DeskScapes", (deskScapes,)),
     ))
     records = join(out, "records.jsonl")
     env = dict(
@@ -233,7 +249,7 @@ def Main():
             == len(ACTIONS),
         "all windows reported":
             sum(line.get("check", "").startswith("window ") for line in lines)
-            == len(ACTIONS) + 9,
+            == len(ACTIONS) + 10,
         "HomeSeer event started": ("runevent", {
             "group": "Lighting", "name": "Lights Off",
         }) in hs.log,
