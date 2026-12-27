@@ -34,8 +34,8 @@ class Broker:
 
     def start(self):
         self.proc = subprocess.Popen(
-            ["mosquitto", "-c", str(self.conf)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # pytest shows the output of the broker if a test fails.
+            ["mosquitto", "-c", str(self.conf)])
         for _ in range(100):
             try:
                 socket.create_connection(("127.0.0.1", self.port), 1).close()
