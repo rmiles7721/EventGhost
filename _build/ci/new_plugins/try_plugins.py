@@ -24,6 +24,10 @@ import conftest  # noqa: F401, E402  (stand-in for eg, needed by the tests)
 import test_ha  # noqa: E402
 import test_hs  # noqa: E402
 import test_wled  # noqa: E402
+from fake_http import (  # noqa: E402
+    FakeJoin, FakeLibreHardwareMonitor, FakeMarquee, FakeSignalRgb,
+    FakeTaskerPhone,
+)
 
 ACTIONS = """
 HomeAssistant.TurnOn('light.kitchen')
@@ -51,6 +55,34 @@ HomeseerPlugin.PressControl('Kitchen.Dimmer', 'On Last Level')
 HomeseerPlugin.GetValue('Kitchen.Dimmer', True)
 HomeseerPlugin.RunEvent('Lighting', 'Lights Off')
 HomeseerPlugin.Speak('Hello', '')
+Tasker.SendEvent('Pixel', 'Hello', '{"a": 1}')
+Join.Notify('Pixel', 'Title', 'Text', '')
+Join.SendCommand('Pixel', 'command=:=1')
+Join.Speak('Pixel', 'Hello', '')
+Join.SetClipboard('Pixel', '{eg.WinApi.Clipboard.GetClipboardText()}')
+Join.OpenUrl('Pixel', 'https://example.com')
+Join.OpenApp('Pixel', 'Maps')
+Join.Ring('Pixel')
+Join.SendSms('Pixel', '5550100', 'Hello')
+Join.Media('Pixel', 'next', '')
+Join.SetVolume('Pixel', 'ringVolume', '3')
+SignalRGB.ApplyEffect('Rain')
+SignalRGB.ApplyPreset('Neon Shift', 'Red')
+SignalRGB.NextEffect()
+SignalRGB.RandomEffect()
+SignalRGB.TurnOff()
+SignalRGB.TurnOn()
+SignalRGB.Toggle()
+SignalRGB.SetBrightness(80)
+SignalRGB.SetLayout('Desk')
+SignalRGB.GetState()
+HardwareMonitor.GetSensor('CPU Package')
+HardwareMonitor.GetAll()
+Marquee.ShowValue('door', 'open', 30)
+Marquee.SetTheme('Night')
+Marquee.SetOrientation('portrait')
+Marquee.SetRing('#3A7BFF')
+Marquee.GetTheme()
 """.strip().splitlines()
 
 WANTED_EVENTS = (
@@ -63,6 +95,12 @@ WANTED_EVENTS = (
     "WLED.Desk.Effect.Rainbow",
     "WLED.Desk.Preset.Movie",
     "Homeseer.Connected",
+    "Tasker.Doorbell",
+    "SignalRGB.Connected",
+    "SignalRGB.Effect.Rain",
+    "SignalRGB.Off",
+    "HardwareMonitor.Connected",
+    "HardwareMonitor.CPU hot",
     "Homeseer.Device.Kitchen.Dimmer.On",
     "Homeseer.Device.Kitchen.Dimmer.Off",
 )
@@ -106,6 +144,15 @@ def Main():
     out = abspath(sys.argv[1])
     os.makedirs(out, exist_ok=True)
     ha, wled, hs = test_ha.Fake(), test_wled.Fake(), test_hs.Fake()
+    phone, signalRgb, lhm = (
+        FakeTaskerPhone(), FakeSignalRgb(), FakeLibreHardwareMonitor()
+    )
+    lhm.temperature = 90
+    marquee, joinService = FakeMarquee(), FakeJoin()
+    marqueeFolder = join(out, "marquee")
+    os.makedirs(join(marqueeFolder, "themes", "Night"))
+    with open(join(marqueeFolder, "config.yaml"), "w", encoding="utf-8") as f:
+        f.write("theme: Day  # keep this\nfps: 30\n")
     tree = join(out, "try_plugins.egtree")
     WriteTree(tree, (
         ("HomeAssistant", "HomeAssistant", (
@@ -114,10 +161,17 @@ def Main():
         )),
         ("WLED", "WLED", ("Desk = " + wled.addr,)),
         ("Homeseer", "HomeseerPlugin", (hs.addr, "me", "pw", "kitchen.*", False, 0.2)),
+        ("Tasker", "Tasker", ("Pixel = " + phone.address, "pw", True, 18220)),
+        ("Join", "Join", ("",)),
+        ("SignalRGB", "SignalRGB", (signalRgb.port, 0.5)),
+        ("HardwareMonitor", "HardwareMonitor", (
+            lhm.address, "", "", "CPU hot = CPU Package > 85, 80", 1.0,
+        )),
+        ("Marquee", "Marquee", (marquee.port, marqueeFolder)),
     ))
     records = join(out, "records.jsonl")
     env = dict(
-        os.environ, EG_TRY_OUT=out, EG_TRY_RECORDS=records,
+        os.environ, EG_TRY_JOIN=joinService.url, EG_TRY_OUT=out, EG_TRY_RECORDS=records,
         EG_TRY_HOOK=join(HERE, "try_plugins_hook.py"),
         PYTHONIOENCODING="utf-8",
     )
@@ -129,7 +183,7 @@ def Main():
             command, stdout=log, stderr=subprocess.STDOUT, env=env
         )
         changed = False
-        end = time.time() + 240
+        end = time.time() + 420
         while time.time() < end and eg.poll() is None:
             if not changed and any(
                 message.get("service") == "turn_off" for message in ha.got
@@ -156,14 +210,17 @@ def Main():
         "still running": running,
         "finished": any("finished" in line for line in lines),
         "no errors in the log": log and not any(
-            line["isError"] for line in log
+            line["isError"]
+            # Join starts without a key, so that it calls nobody
+            and "Enter the API key in the Join" not in line["log"]
+            for line in log
         ),
         "all actions reported":
             sum(line.get("check", "").startswith("action ") for line in lines)
             == len(ACTIONS),
         "all windows reported":
             sum(line.get("check", "").startswith("window ") for line in lines)
-            == len(ACTIONS) + 3,
+            == len(ACTIONS) + 8,
         "HomeSeer event started": ("runevent", {
             "group": "Lighting", "name": "Lights Off",
         }) in hs.log,
@@ -172,6 +229,11 @@ def Main():
             message["type"] == "fire_event" for message in ha.got
         ),
     }
+    with open(join(marqueeFolder, "config.yaml"), encoding="utf-8") as f:
+        config = f.read()
+    checks["Marquee settings changed as expected"] = config.split() == (
+        "theme: Night # keep this fps: 30 orientation: portrait ring: '#3A7BFF'"
+    ).split()
     for name in WANTED_EVENTS:
         checks["event " + name] = name in events
     for line in lines:

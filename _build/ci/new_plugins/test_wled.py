@@ -1,8 +1,8 @@
-import asyncio, copy, json, threading, time
+import asyncio, json, threading, time
 import pytest
 from aiohttp import web
 import WLED as w
-from WLED.light import Light, CleanAddress, Changes
+from WLED.light import Light, CleanAddress
 
 class Fake:
     """Imitates a light, following wled00/ws.cpp and wled00/json.cpp."""

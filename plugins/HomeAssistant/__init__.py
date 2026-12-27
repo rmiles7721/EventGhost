@@ -104,6 +104,15 @@ def ParseData(text):
     return Replace(data)
 
 
+def AddRows(panel, *rows):
+    """Like panel.AddLine, which would make all rows as high as the highest."""
+    grid = wx.FlexGridSizer(cols=2, vgap=6, hgap=5)
+    for label, ctrl in rows:
+        grid.Add(panel.StaticText(label), 0, wx.ALIGN_CENTER_VERTICAL)
+        grid.Add(ctrl)
+    panel.sizer.Add(grid)
+
+
 class HomeAssistant(eg.PluginBase):
     text = Text
 
@@ -385,12 +394,15 @@ class CallService(eg.ActionBase):
         hint = panel.StaticText(text.dataHint)
         hint.Wrap(320)
         responseCtrl = panel.CheckBox(returnResponse, text.response)
-        panel.AddLine(text.service, serviceCtrl)
-        panel.AddLine("", text.serviceHint)
-        panel.AddLine(text.entity, entityCtrl)
-        panel.AddLine(text.data, dataCtrl)
-        panel.AddLine("", hint)
-        panel.AddLine("", responseCtrl)
+        AddRows(
+            panel,
+            (text.service, serviceCtrl),
+            ("", panel.StaticText(text.serviceHint)),
+            (text.entity, entityCtrl),
+            (text.data, dataCtrl),
+            ("", hint),
+            ("", responseCtrl),
+        )
         while panel.Affirmed():
             panel.SetResult(
                 serviceCtrl.GetValue(),
@@ -469,7 +481,10 @@ class FireEvent(eg.ActionBase):
         dataCtrl = panel.TextCtrl(
             data, size=(320, 90), style=wx.TE_MULTILINE
         )
-        panel.AddLine(self.text.eventType, eventTypeCtrl)
-        panel.AddLine(self.text.data, dataCtrl)
+        AddRows(
+            panel,
+            (self.text.eventType, eventTypeCtrl),
+            (self.text.data, dataCtrl),
+        )
         while panel.Affirmed():
             panel.SetResult(eventTypeCtrl.GetValue(), dataCtrl.GetValue())

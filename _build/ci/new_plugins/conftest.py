@@ -2,6 +2,7 @@
 import sys, types, pathlib, re
 root = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(root / "plugins"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 eg = types.ModuleType("eg")
 class EgException(Exception): pass
 eg.Exception = EgException

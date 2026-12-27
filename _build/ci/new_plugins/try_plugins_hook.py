@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.request
 
 OUT = os.environ["EG_TRY_OUT"]
 
@@ -79,12 +80,26 @@ def Try(eg):
                     light.connected and light.presets
                     for light in eg.plugins.WLED.plugin.lights.values()
                 )
-                and eg.plugins.Homeseer.plugin.client.devices
+                and eg.plugins.HomeseerPlugin.plugin.client.devices
+                and eg.plugins.SignalRGB.plugin.api.state
+                and eg.plugins.HardwareMonitor.plugin.monitor.sensors
             )
         except AttributeError:
             return False
 
     Check("connected", Wait, Connected, "connections", 40)
+
+    # Join must not use its real service here, so it gets the simulated one
+    eg.plugins.Join.plugin.client._apiKey = "key"
+    eg.plugins.Join.plugin.client.baseUrl = os.environ["EG_TRY_JOIN"]
+
+    def FromPhone():
+        request = urllib.request.Request(
+            "http://127.0.0.1:18220/Doorbell", b"ding", {"Password": "pw"}
+        )
+        urllib.request.urlopen(request, timeout=10).close()
+
+    Check("event from Tasker", FromPhone)
 
     macro = next(
         item for item in eg.document.root.childs if item.name == "Actions to try"
