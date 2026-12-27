@@ -21,6 +21,10 @@
 #
 # Changelog (in reverse chronological order):
 # -------------------------------------------
+# 2.7              2026-12-27
+#     - bugfix - speak with the default voice or output device if the saved
+#       one is missing
+#     - bugfix - the configuration dialog keeps a missing voice or device
 # 2.6 by K         2017-01-11 13:23 UTC-7
 #     - bugfix - text class not being utilized properly
 #     - bugfix - win32com com_error
@@ -46,7 +50,7 @@ eg.RegisterPlugin(
     name="Speech",
     author="MonsterMagnet",
     guid="{76A1638D-1D7D-4582-A726-A17B1A6FC723}",
-    version="2.6",
+    version="2.7",
     description=(
         "Uses the Text-To-Speech service of the Microsoft Speech API (SAPI)."
     ),
@@ -86,6 +90,10 @@ import wx
 class Text:
     suffix = "SpeakingFinished"
     ttsError = 'Speech: Unable to start the TTS engine'
+    voiceMissing = 'Speech: Voice "%s" not found, using the default voice'
+    deviceMissing = (
+        'Speech: Output device "%s" not found, using the default device'
+    )
 
     class TextToSpeech:
         name = "Text to speech"
@@ -240,15 +248,17 @@ class Speech(eg.PluginClass):
 
     @staticmethod
     def GetVoice(tts, voice):
-        voice = voice.split(' - ')[0]
-        return tts.GetVoices('Name=' + voice)[0]
+        """Returns the voice, or None if it is not installed."""
+        voices = tts.GetVoices('Name=' + voice.split(' - ')[0])
+        return voices[0] if voices.Count else None
 
     @staticmethod
     def GetAudio(tts, audio):
-        return list(
-            audioDev for audioDev in tts.GetAudioOutputs()
-            if audioDev.GetDescription() == audio
-        )[0]
+        """Returns the output device, or None if it is not available."""
+        for audioDev in tts.GetAudioOutputs():
+            if audioDev.GetDescription() == audio:
+                return audioDev
+        return None
 
     def AddThread(self, voice, rate, voiceText, suffix, volume, audio):
         pythoncom.CoInitialize()
@@ -261,9 +271,19 @@ class Speech(eg.PluginClass):
         tts = self.GetTTS()
         if not tts:
             return
-        tts.Voice = self.GetVoice(tts, voice)
+        # A new SpVoice already uses the default voice and output device.
+        if voice:
+            voiceToken = self.GetVoice(tts, voice)
+            if voiceToken:
+                tts.Voice = voiceToken
+            else:
+                eg.PrintError(self.text.voiceMissing % voice)
         if audio:
-            tts.AudioOutput = self.GetAudio(tts, audio)
+            audioToken = self.GetAudio(tts, audio)
+            if audioToken:
+                tts.AudioOutput = audioToken
+            else:
+                eg.PrintError(self.text.deviceMissing % audio)
         tts.Volume = volume
         tts.Rate = rate
         tts_id = pythoncom.CoMarshalInterThreadInterfaceInStream(
@@ -338,12 +358,17 @@ class TextToSpeech(eg.ActionClass):
         voices = self.plugin.GetVoices()
         devs = self.plugin.GetAudioOutputs()
 
-        voiceChoice = wx.Choice(panel, wx.ID_ANY, choices=voices)
-        voiceName = voiceName if voiceName else voices[0]
-        voiceChoice.SetStringSelection(voiceName)
-        devChoice = wx.Choice(panel, wx.ID_ANY, choices=devs)
-        devName = device if device else devs[0]
-        devChoice.SetStringSelection(devName)
+        def MakeChoice(names, name):
+            # Keep a saved name that is missing now, e.g. an unplugged device.
+            if name and name not in names:
+                names = names + [name]
+            choice = wx.Choice(panel, wx.ID_ANY, choices=names)
+            if names:
+                choice.SetStringSelection(name or names[0])
+            return choice
+
+        voiceChoice = MakeChoice(voices, voiceName)
+        devChoice = MakeChoice(devs, device)
 
         rateCtrl = CustomSlider(
             panel,
