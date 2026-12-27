@@ -1,5 +1,5 @@
 """
-Builds EventGhost's native Python extension modules (x64, CPython 3.15).
+Builds EventGhost's native Python extension modules (CPython 3.15).
 
 Usually invoked through BuildAll.bat / BuildAll.py, which copies the results
 to lib315/site-packages. Direct use:

@@ -1,0 +1,5 @@
+# Additional runtime dependencies of the 64-bit version. pip has no way to tell
+# 32-bit from 64-bit Python in requirements.txt.
+
+# previously vendored, kept for third-party plugins
+pycurl==7.49.0

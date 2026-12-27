@@ -1,7 +1,10 @@
-# Runtime dependencies of EventGhost (Python 3.15, 64-bit Windows).
+# Runtime dependencies of EventGhost (Python 3.15 on Windows).
 #
 # Install with:
 #     python -m pip install -r requirements.txt
+#
+# requirements-64bit.txt lists what only exists for 64-bit Python. greenlet has
+# no ready-made 32-bit package, so pip compiles it there (needs Visual Studio).
 #
 # These replace the packages that used to be vendored in lib27/site-packages.
 # Native EventGhost extensions (cFunctions, _dxJoystick, VistaVolEvents,
@@ -40,4 +43,3 @@ MarkupSafe==3.0.4
 # previously vendored, kept for third-party plugins
 requests==2.34.2
 tornado==6.6
-pycurl==7.49.0

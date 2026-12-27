@@ -33,6 +33,7 @@ from builder.Utils import (
 MIN_PYTHON = "3.15"
 SOURCE_DIR = os.path.abspath(join(os.path.dirname(__file__), "..", ".."))
 REQUIREMENTS = join(SOURCE_DIR, "requirements.txt")
+REQUIREMENTS_64BIT = join(SOURCE_DIR, "requirements-64bit.txt")
 BUILD_REQUIREMENTS = join(SOURCE_DIR, "_build", "requirements-build.txt")
 
 # Build requirements that are only needed for some command line tasks.
@@ -137,13 +138,11 @@ class PackageDependency(DependencyBase):
 
 
 class PythonDependency(DependencyBase):
-    name = "Python (64-bit)"
+    name = "Python"
     version = MIN_PYTHON
     url = "https://www.python.org/downloads/windows/"
 
     def Check(self):
-        if not Is64bitInterpreter():
-            raise WrongVersion
         actual = "%d.%d.%d" % sys.version_info[:3]
         if CompareVersion(actual, self.version) < 0:
             raise WrongVersion
@@ -151,29 +150,38 @@ class PythonDependency(DependencyBase):
 
 class VCRuntimeDependency(DependencyBase):
     """
-    The x64 Microsoft Visual C++ 2015-2022 runtime. wxPython needs
+    The Microsoft Visual C++ 2015-2022 runtime. wxPython needs
     msvcp140.dll, which isn't part of its wheel. PyInstaller copies the DLLs
     from the build machine into the frozen application, so they have to be
     installed here. (The old vcredist_x86.exe for VC 2008 is obsolete.)
     """
-    name = "Microsoft Visual C++ 2015-2022 Redistributable (x64)"
+    name = "Microsoft Visual C++ 2015-2022 Redistributable (%s)" % (
+        "x64" if Is64bitInterpreter() else "x86"
+    )
     version = "14.0"
     package = "vcredist140"
-    url = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+    url = "https://aka.ms/vs/17/release/vc_redist.%s.exe" % (
+        "x64" if Is64bitInterpreter() else "x86"
+    )
     neededFor = ("build", "package")
 
     def Check(self):
-        subkey = r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64"
+        dlls = ["msvcp140.dll", "vcruntime140.dll"]
+        if Is64bitInterpreter():
+            arch, view = "x64", winreg.KEY_WOW64_64KEY
+            dlls.append("vcruntime140_1.dll")  # exists only for x64
+        else:
+            arch, view = "x86", winreg.KEY_WOW64_32KEY
+        subkey = r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes" + "\\" + arch
         try:
             with winreg.OpenKey(
                 winreg.HKEY_LOCAL_MACHINE, subkey, 0,
-                winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+                winreg.KEY_READ | view
             ) as key:
                 installed = winreg.QueryValueEx(key, "Installed")[0]
         except OSError:
             installed = 0
         system32 = join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
-        dlls = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
         if not installed or not all(exists(join(system32, n)) for n in dlls):
             raise MissingDependency
 
@@ -213,6 +221,7 @@ def GetDependencies():
     for dep in (
         [PythonDependency()] +
         ReadRequirements(REQUIREMENTS) +
+        (ReadRequirements(REQUIREMENTS_64BIT) if Is64bitInterpreter() else []) +
         ReadRequirements(BUILD_REQUIREMENTS) +
         [
             #GitDependency(),
@@ -372,7 +381,7 @@ def CompareVersion(actualVersion, wantedVersion):
 
 def CreateVirtualEnv():
     """
-    Create a venv (based on the running Python 3.15 x64) for the build.
+    Create a venv (based on the running Python 3.15) for the build.
     """
     result = (StartProcess(
         sys.executable, "-m", "venv", VirtualEnv.PATH,
