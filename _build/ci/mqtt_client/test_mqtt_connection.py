@@ -10,7 +10,8 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "..", "plugins", "MQTT Client"))
 
 from mqtt_connection import (
-    BrokerSettings, MqttError, RepeatFilter, Subscription, publish,
+    BrokerSettings, MqttError, Publisher, PublisherPool, RepeatFilter,
+    Subscription,
 )
 
 pytestmark = pytest.mark.skipif(
@@ -22,6 +23,15 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def publish(settings, *args, **kwargs):
+    publisher = Publisher(settings)
+    publisher.start()
+    try:
+        publisher.publish(*args, **kwargs)
+    finally:
+        publisher.stop()
 
 
 class Broker:
@@ -195,3 +205,63 @@ def test_stop_is_quick_while_unreachable(subscribe):
     start = time.monotonic()
     sub.stop()
     assert time.monotonic() - start < 3
+
+
+def test_publisher_keeps_one_connection(make_broker, subscribe):
+    b = make_broker()
+    s = BrokerSettings("127.0.0.1", b.port, client_id="same")
+    messages, status, _ = subscribe(s, "t")
+    assert status.get(timeout=5)[0]
+    pool = PublisherPool()
+    for i in range(20):
+        # Every action has its own id; one is even that of the subscription.
+        other = BrokerSettings(
+            "127.0.0.1", b.port, client_id="same" if i % 2 else str(i))
+        pool.publish(other, "t", str(i))
+    assert [messages.get(timeout=5)[1] for _ in range(20)] == [
+        str(i).encode() for i in range(20)]
+    assert len(pool._publishers) == 1
+    assert status.empty()       # the subscription was never thrown out
+    pool.stop()
+
+
+def test_publisher_recovers(make_broker, subscribe):
+    b = make_broker()
+    s = BrokerSettings("127.0.0.1", b.port)
+    p = Publisher(s, max_retry=1)
+    p.start()
+    p.publish("t", "x")
+    b.stop()
+    end = time.monotonic() + 5
+    while True:
+        try:
+            p.publish("t", "x")
+        except MqttError as err:
+            if "Cannot connect" in str(err):
+                break
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    start = time.monotonic()
+    with pytest.raises(MqttError):
+        p.publish("t", "x")
+    assert time.monotonic() - start < 0.5   # does not hold up the macros
+    b.start()
+    end = time.monotonic() + 10
+    while True:
+        try:
+            p.publish("t", "x", qos=1)
+            break
+        except MqttError:
+            assert time.monotonic() < end
+            time.sleep(0.05)
+    p.stop()
+
+
+def test_no_buffer_space_is_reported(monkeypatch):
+    p = Publisher(BrokerSettings("127.0.0.1", 1))
+
+    def fail():
+        raise OSError(10055, "no buffer space")
+    monkeypatch.setattr(p._client, "loop_start", fail)
+    with pytest.raises(MqttError, match="buffer space"):
+        p.start()

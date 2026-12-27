@@ -22,6 +22,8 @@
 #
 # Revision history:
 #
+# 2026-12-27  2.0.2: publishing keeps one connection for each broker and login
+#               instead of opening a new one for every message.
 # 2026-12-27  2.0.1: the settings window of a subscription opens again.
 # 2026-12-27  2.0.0: ported to Python 3 and wxPython 4, with Paho 2.2.
 #             - Connection code rewritten (mqtt_connection.py). Problems are
@@ -36,7 +38,7 @@ import eg
 eg.RegisterPlugin(
     name="MQTT Client",
     author="Walter Kraembring (krambriw)",
-    version="2.0.1",
+    version="2.0.2",
     canMultiLoad=False,
     kind="other",
     description=(
@@ -59,7 +61,7 @@ if os.path.dirname(__file__) not in sys.path:
     sys.path.append(os.path.dirname(__file__))
 
 from .mqtt_connection import (
-    BrokerSettings, MqttError, RepeatFilter, Subscription, publish,
+    BrokerSettings, MqttError, PublisherPool, RepeatFilter, Subscription,
 )
 
 EVENT_PREFIX = "MQTT"
@@ -258,6 +260,7 @@ class MQTTthreads(eg.PluginClass):
         self.AddAction(publishBinaryMQTT)
         self.settings = {}     # subscriber name -> arguments, also if aborted
         self.subscribers = {}  # subscriber name -> running Subscriber
+        self.publishers = PublisherPool()
 
     def __start__(self):
         print(self.text.started)
@@ -265,9 +268,11 @@ class MQTTthreads(eg.PluginClass):
 
     def __stop__(self):
         self.AbortAll()
+        self.publishers.stop()
 
     def __close__(self):
         self.AbortAll()
+        self.publishers.stop()
 
     def StartSubscriber(self, name, *args):
         self.Abort(name)
@@ -526,7 +531,7 @@ class PublishBase(eg.ActionClass):
         username, password, utls, ca_cert, cc_cert, cc_key,
     ):
         try:
-            publish(
+            self.plugin.publishers.publish(
                 MakeSettings(
                     host, port, cid, ucred, username, password,
                     utls, ca_cert, cc_cert, cc_key,

@@ -13,9 +13,11 @@ Callbacks run on the MQTT network thread.
 """
 
 import ssl
+import sys
 import threading
 import time
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import dataclass, field, replace
 
 import paho.mqtt.client as mqtt
 
@@ -54,6 +56,13 @@ def create_client(settings, clean_session=True):
     if settings.use_tls:
         client.tls_set_context(create_tls_context(settings))
     return client
+
+
+def start_network_thread(client):
+    try:
+        client.loop_start()
+    except OSError as err:
+        raise MqttError("Cannot start a connection: %s" % err) from err
 
 
 def create_tls_context(settings):
@@ -134,7 +143,7 @@ class Subscription:
         self._client.connect_async(
             self.settings.host, self.settings.port, KEEPALIVE
         )
-        self._client.loop_start()
+        start_network_thread(self._client)
 
     def stop(self, wait=True):
         """Stop; without wait, the network thread ends in the background."""
@@ -179,41 +188,125 @@ class Subscription:
         self.on_message(message.topic, message.payload)
 
 
-def publish(settings, topic, payload, qos=0, retain=False, timeout=10.0):
-    """Publish one message (str or bytes) and wait until it has been sent.
+class Publisher:
+    """Publishes over one connection that stays open until stop() is called.
 
-    With qos 1 or 2 this waits for the broker to confirm it. Raises MqttError.
+    A connection for each message would use up several of Windows' network
+    ports and buffers every time, which are only freed minutes later.
     """
-    deadline = time.monotonic() + timeout
-    answered = threading.Event()
-    refusal = []
 
-    def on_connect(client, userdata, flags, reason_code, properties):
-        if reason_code.is_failure:
-            refusal.append(str(reason_code))
-        answered.set()
+    # Short, to notice soon that the connection died, e.g. in standby.
+    KEEPALIVE = 15
 
-    client = create_client(settings)
-    client.on_connect = on_connect
-    try:
-        client.connect(settings.host, settings.port, KEEPALIVE)
-    except (OSError, ValueError) as err:
-        raise MqttError(
-            "Cannot connect to %s:%s: %s" % (settings.host, settings.port, err)
-        ) from err
-    client.loop_start()
-    try:
-        if not answered.wait(max(0.0, deadline - time.monotonic())):
-            raise MqttError("The broker did not answer in time")
-        if refusal:
-            raise MqttError("Broker refused: %s" % refusal[0])
+    def __init__(self, settings, min_retry=1, max_retry=30):
+        # The connection stays open, so its id must not be used elsewhere. The
+        # broker would disconnect one of the two.
+        settings = replace(
+            settings, client_id="eventghost-" + uuid.uuid4().hex[:12]
+        )
+        self.settings = settings
+        self.last_used = time.monotonic()
+        self._changed = threading.Condition()
+        self._connected = False
+        self._problem = None  # why the last attempt to connect failed
+        self._client = client = create_client(settings)
+        client.reconnect_delay_set(min_retry, max_retry)
+        client.on_connect = self._on_connect
+        client.on_connect_fail = self._on_connect_fail
+        client.on_disconnect = self._on_disconnect
+
+    def start(self):
+        self._client.connect_async(
+            self.settings.host, self.settings.port, self.KEEPALIVE
+        )
+        start_network_thread(self._client)
+
+    def stop(self, wait=True):
+        """Stop; without wait, the network thread ends in the background."""
+        self._client.disconnect()
+        if wait:
+            self._client.loop_stop()
+
+    def publish(self, topic, payload, qos=0, retain=False, timeout=10.0):
+        """Publish a message (str or bytes) and wait until it has been sent.
+
+        With qos 1 or 2 this waits for the broker to confirm it. Raises
+        MqttError, at once if the broker is known to be unreachable.
+        """
+        self.last_used = time.monotonic()
+        deadline = self.last_used + timeout
+        with self._changed:
+            self._changed.wait_for(
+                lambda: self._connected or self._problem, timeout
+            )
+            if not self._connected:
+                raise MqttError(
+                    self._problem or "The broker did not answer in time"
+                )
         try:
-            info = client.publish(topic, payload, qos, retain)
+            info = self._client.publish(topic, payload, qos, retain)
             info.wait_for_publish(max(0.0, deadline - time.monotonic()))
         except (ValueError, RuntimeError) as err:
             raise MqttError("Cannot publish: %s" % err) from err
         if not info.is_published():
             raise MqttError("The broker did not confirm the message in time")
-    finally:
-        client.disconnect()
-        client.loop_stop()
+
+    def _set_state(self, connected, problem=None):
+        with self._changed:
+            self._connected = connected
+            self._problem = problem
+            self._changed.notify_all()
+
+    def _on_connect(self, client, userdata, flags, reason_code, properties):
+        if reason_code.is_failure:
+            self._set_state(False, "Broker refused: %s" % reason_code)
+        else:
+            self._set_state(True)
+
+    def _on_connect_fail(self, client, userdata):
+        # Paho calls this while it handles the exception.
+        self._set_state(False, "Cannot connect to %s:%s: %s" % (
+            self.settings.host, self.settings.port,
+            sys.exc_info()[1] or "unknown reason",
+        ))
+
+    def _on_disconnect(
+        self, client, userdata, flags, reason_code, properties
+    ):
+        # A refused login also ends here; its own message is the useful one.
+        if self._connected:
+            self._set_state(False)
+
+
+class PublisherPool:
+    """One Publisher for each broker and login."""
+
+    MAX_IDLE = 600.0
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._publishers = {}
+
+    def publish(self, settings, *args, **kwargs):
+        self._get(settings).publish(*args, **kwargs)
+
+    def _get(self, settings):
+        key = replace(settings, client_id="")
+        with self._lock:
+            limit = time.monotonic() - self.MAX_IDLE
+            for other, publisher in list(self._publishers.items()):
+                if other != key and publisher.last_used < limit:
+                    del self._publishers[other]
+                    publisher.stop(wait=False)
+            publisher = self._publishers.get(key)
+            if publisher is None:
+                publisher = Publisher(key)
+                publisher.start()
+                self._publishers[key] = publisher
+            return publisher
+
+    def stop(self):
+        with self._lock:
+            for publisher in self._publishers.values():
+                publisher.stop(wait=False)
+            self._publishers.clear()
