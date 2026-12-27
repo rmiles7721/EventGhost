@@ -25,6 +25,7 @@
 #     - bugfix - speak with the default voice or output device if the saved
 #       one is missing
 #     - bugfix - the configuration dialog keeps a missing voice or device
+#     - bugfix - log one line if the text cannot be spoken
 # 2.6 by K         2017-01-11 13:23 UTC-7
 #     - bugfix - text class not being utilized properly
 #     - bugfix - win32com com_error
@@ -90,6 +91,7 @@ import wx
 class Text:
     suffix = "SpeakingFinished"
     ttsError = 'Speech: Unable to start the TTS engine'
+    speakError = 'Speech: Unable to speak: %s'
     voiceMissing = 'Speech: Voice "%s" not found, using the default voice'
     deviceMissing = (
         'Speech: Output device "%s" not found, using the default device'
@@ -209,7 +211,12 @@ class Speaker(threading.Thread):
             )
         )
 
-        tts.Speak(self.voiceText, 0)
+        try:
+            tts.Speak(self.voiceText, 0)
+        except pythoncom.com_error as err:
+            # For example, there is no sound device at all.
+            eg.PrintError(self.plugin.text.speakError % (err,))
+            return
         self.plugin.TriggerEvent(self.suffix)
 
 

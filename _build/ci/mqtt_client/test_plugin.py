@@ -2,6 +2,7 @@
 import importlib
 import os
 import queue
+import shutil
 import sys
 import time
 import types
@@ -14,6 +15,9 @@ from test_mqtt_connection import Broker, make_broker, subscribe  # noqa: F401
 HERE = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..", "plugins"))
 app = wx.App()
+needs_broker = pytest.mark.skipif(
+    not shutil.which("mosquitto"), reason="needs mosquitto"
+)
 
 
 class Row:
@@ -113,6 +117,7 @@ def wait_connected(p, name="sub"):
         time.sleep(0.02)
 
 
+@needs_broker
 def test_saved_v1_settings_and_events(plugin, make_broker, tmp_path):
     port = make_broker().port
     plugin.actions["MQTTclient"](*old_args(port, "home/#", True))
@@ -131,6 +136,7 @@ def test_saved_v1_settings_and_events(plugin, make_broker, tmp_path):
     assert get() == ("MQTT", "home/f", b"\xff\x00")
 
 
+@needs_broker
 def test_plus_wildcard_triggers(plugin, make_broker):
     port = make_broker().port
     plugin.actions["MQTTclient"](*old_args(port, "+/state"))
@@ -177,6 +183,7 @@ def test_new_subscription_dialog(plugin):
     assert Panel.results.pop() == ()
 
 
+@needs_broker
 def test_abort_and_restart(plugin, make_broker):
     port = make_broker().port
     plugin.actions["MQTTclient"](*old_args(port, "t"))
