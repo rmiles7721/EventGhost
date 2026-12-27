@@ -22,6 +22,7 @@
 #
 # Revision history:
 #
+# 2026-12-27  2.0.1: the settings window of a subscription opens again.
 # 2026-12-27  2.0.0: ported to Python 3 and wxPython 4, with Paho 2.2.
 #             - Connection code rewritten (mqtt_connection.py). Problems are
 #               shown in the log, once each.
@@ -35,7 +36,7 @@ import eg
 eg.RegisterPlugin(
     name="MQTT Client",
     author="Walter Kraembring (krambriw)",
-    version="2.0.0",
+    version="2.0.1",
     canMultiLoad=False,
     kind="other",
     description=(
@@ -490,11 +491,12 @@ class MQTTclient(eg.ActionClass):
         tTopicCtrl = grid.AddCheck(text.tTopic, topicTrigger)
         pSessionCtrl = grid.AddCheck(text.pSession, persistentSession)
         repeatCtrl = grid.Add(
-            text.repeats, panel.SpinNumCtrl(shownTime, min=0, max=3600)
+            text.repeats,
+            panel.SpinNumCtrl(shownTime, min=0, max=3600, integerWidth=4),
         )
 
         def GetResult():
-            newTime = float(repeatCtrl.GetValue())
+            newTime = float(repeatCtrl.GetValue() or 0)
             if repeatTime is None and newTime == shownTime:
                 newTime = None
             return getBroker() + (

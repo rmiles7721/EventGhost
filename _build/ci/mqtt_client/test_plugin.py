@@ -1,5 +1,6 @@
 """Runs the plugin with a stand-in for eg, wxPython 4 and a real broker."""
 import importlib
+import importlib.util
 import os
 import queue
 import shutil
@@ -36,11 +37,11 @@ class Panel(wx.Panel):
         self.dialog = types.SimpleNamespace(buttonRow=Row(self.frame))
         self.asked = False
 
-    def SpinIntCtrl(self, value, min=0, max=100):
-        return wx.SpinCtrl(self, -1, min=min, max=max, initial=value)
+    def SpinIntCtrl(self, value, **kwargs):
+        return sys.modules["eg"].SpinIntCtrl(self, -1, value, **kwargs)
 
-    def SpinNumCtrl(self, value, min=0, max=100):
-        return wx.SpinCtrlDouble(self, -1, min=min, max=max, initial=value)
+    def SpinNumCtrl(self, value, **kwargs):
+        return sys.modules["eg"].SpinNumCtrl(self, -1, value, **kwargs)
 
     def Affirmed(self):
         if self.asked:
@@ -58,10 +59,23 @@ class Panel(wx.Panel):
         Panel.results.append(args)
 
 
-class FileButton(wx.TextCtrl):
-    def __init__(self, parent, size, toolTip, dialogTitle, buttonText,
-                 startDirectory):
-        wx.TextCtrl.__init__(self, parent, size=size)
+class Locale:
+    def GetInfo(self, kind):
+        return "," if kind == wx.LOCALE_THOUSANDS_SEP else "."
+
+
+def add_real_controls(eg):
+    """Load EventGhost's own controls, which check the values they get."""
+    eg.app = types.SimpleNamespace(locale=Locale())
+    icons = types.ModuleType("eg.Icons")
+    icons.GetInternalBitmap = lambda name: wx.Bitmap(16, 16)
+    sys.modules["eg.Icons"] = icons
+    for name in ("SpinNumCtrl", "SpinIntCtrl", "FileBrowseButton"):
+        path = os.path.join(HERE, "..", "eg", "Classes", name + ".py")
+        spec = importlib.util.spec_from_file_location("real_" + name, path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        setattr(eg, name, getattr(module, name))
 
 
 class PluginClass:
@@ -77,7 +91,7 @@ def plugin():
     eg.events, eg.errors = queue.Queue(), []
     eg.RegisterPlugin = lambda **kw: None
     eg.PluginClass, eg.ActionClass = PluginClass, object
-    eg.ConfigPanel, eg.FileBrowseButton = Panel, FileButton
+    eg.ConfigPanel = Panel
     eg.PrintError = eg.errors.append
     eg.ParseString = lambda s: s
     eg.configDir = HERE
@@ -88,6 +102,7 @@ def plugin():
     pkg = types.ModuleType("plugins_under_test")
     pkg.__path__ = [HERE]
     sys.modules.update({"eg": eg, "plugins_under_test": pkg})
+    add_real_controls(eg)
     sys.modules.pop("plugins_under_test.MQTT Client", None)
     mod = importlib.import_module("plugins_under_test.MQTT Client")
     p = mod.MQTTthreads()
@@ -168,6 +183,8 @@ def test_dialogs_keep_saved_settings(plugin):
     plugin.actions["MQTTclient"].Configure(*a)
     assert Panel.results.pop() == a + (None,)
     assert list(plugin.subscribers) == ["sub"]
+    plugin.actions["MQTTclient"].Configure(*a + (3600.0,))
+    assert Panel.results.pop() == a + (3600.0,)
     for name, body in (("publishMQTT", "msg"), ("publishBinaryMQTT", "f.bin")):
         b = ("pub", "h", 1883, "t", body, 2, True, "cid", True, "me", "a,b",
              True, "ca", "crt", "key", "TLSv1.1")
