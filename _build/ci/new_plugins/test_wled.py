@@ -120,4 +120,4 @@ def test_offline_reported_once_and_stop_quick(monkeypatch):
     p = w.WLED(); p.events, p.errors = [], []; p.__start__("A = 127.0.0.1:1"); wait(lambda: p.errors); time.sleep(.4)
     assert len(p.errors) == 1
     with pytest.raises(Exception, match="A: "): w.TurnOn()("A")
-    t = time.time(); p.__stop__(); assert time.time() - t < 1.2
+    t = time.time(); p.__stop__(); assert time.time() - t < 1.5

@@ -43,14 +43,14 @@ WLED.RunPreset('Desk', 'Movie')
 WLED.Nightlight('Desk', 10, 0)
 WLED.GetState('Desk')
 WLED.SendCommand('Desk', '{"np": true}')
-Homeseer.OnCommand('Kitchen.Dimmer')
-Homeseer.OffCommand('Kitchen.Dimmer')
-Homeseer.OnOffCommand('Kitchen.Dimmer')
-Homeseer.SetValue('Kitchen.Dimmer', '42')
-Homeseer.PressControl('Kitchen.Dimmer', 'On Last Level')
-Homeseer.GetValue('Kitchen.Dimmer', True)
-Homeseer.RunEvent('Lighting', 'Lights Off')
-Homeseer.Speak('Hello', '')
+HomeseerPlugin.OnCommand('Kitchen.Dimmer')
+HomeseerPlugin.OffCommand('Kitchen.Dimmer')
+HomeseerPlugin.OnOffCommand('Kitchen.Dimmer')
+HomeseerPlugin.SetValue('Kitchen.Dimmer', '42')
+HomeseerPlugin.PressControl('Kitchen.Dimmer', 'On Last Level')
+HomeseerPlugin.GetValue('Kitchen.Dimmer', True)
+HomeseerPlugin.RunEvent('Lighting', 'Lights Off')
+HomeseerPlugin.Speak('Hello', '')
 """.strip().splitlines()
 
 WANTED_EVENTS = (
@@ -75,11 +75,11 @@ def WriteTree(path, plugins):
         'Guid="{7AD4EBCE-2775-4417-B088-C62BBFEF3F01}" Time="1209908057.33">',
         '<Autostart Name="Autostart">',
     ]
-    for name, args in plugins:
+    for name, identifier, args in plugins:
         data = base64.b64encode(pickle.dumps(args, 2)).decode("ascii")
         lines.append(
             "<Plugin File=%s Identifier=%s>%s</Plugin>"
-            % (quoteattr(name), quoteattr(name), data)
+            % (quoteattr(name), quoteattr(identifier), data)
         )
     lines += [
         "</Autostart>",
@@ -108,12 +108,12 @@ def Main():
     ha, wled, hs = test_ha.Fake(), test_wled.Fake(), test_hs.Fake()
     tree = join(out, "try_plugins.egtree")
     WriteTree(tree, (
-        ("HomeAssistant", (
+        ("HomeAssistant", "HomeAssistant", (
             "http://127.0.0.1:%d" % ha.port, "good", True, "light.*", False,
             "zha_event",
         )),
-        ("WLED", ("Desk = " + wled.addr,)),
-        ("Homeseer", (hs.addr, "me", "pw", "kitchen.*", False, 0.2)),
+        ("WLED", "WLED", ("Desk = " + wled.addr,)),
+        ("Homeseer", "HomeseerPlugin", (hs.addr, "me", "pw", "kitchen.*", False, 0.2)),
     ))
     records = join(out, "records.jsonl")
     env = dict(
@@ -144,16 +144,20 @@ def Main():
         running = eg.poll() is None
         subprocess.call(["taskkill", "/F", "/T", "/PID", str(eg.pid)])
 
-    with open(join(out, "eventghost.log"), encoding="utf-8", errors="replace") as f:
-        print("::group::EventGhost log")
-        print("".join(f.readlines()[-300:]))
-        print("::endgroup::")
     lines = ReadLines(records)
+    log = [line for line in lines if "log" in line]
+    print("::group::EventGhost log")
+    for line in log:
+        print("ERROR" if line["isError"] else "     ", line["log"])
+    print("::endgroup::")
     events = [line["event"] for line in lines if "event" in line]
     print("events:", events)
     checks = {
         "still running": running,
         "finished": any("finished" in line for line in lines),
+        "no errors in the log": log and not any(
+            line["isError"] for line in log
+        ),
         "all actions reported":
             sum(line.get("check", "").startswith("action ") for line in lines)
             == len(ACTIONS),

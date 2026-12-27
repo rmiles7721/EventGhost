@@ -9,6 +9,7 @@ eg.globals = types.SimpleNamespace(result="42")
 eg.RegisterPlugin = lambda **k: None
 class PluginBase:
     Exception = EgException
+    info = types.SimpleNamespace()
     def AddAction(self, cls): cls.plugin = self
     def AddEvents(self, *a): pass
     def TriggerEvent(self, suffix, payload=None): self.events.append((suffix, payload))

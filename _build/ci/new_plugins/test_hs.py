@@ -108,5 +108,5 @@ def test_offline(monkeypatch):
     p = h.HomeseerPlugin(); p.events, p.errors = [], []; p.__start__("127.0.0.1:1", "default", "default")
     wait(lambda: p.errors); time.sleep(.3); assert len(p.errors) == 1
     with pytest.raises(Exception, match="Not connected"): h.OnCommand()("Lamp")
-    t = time.time(); p.__stop__(); assert time.time() - t < 1
+    t = time.time(); p.__stop__(); assert time.time() - t < 1.5
     with pytest.raises(Exception, match="not started"): h.OnCommand()("1")

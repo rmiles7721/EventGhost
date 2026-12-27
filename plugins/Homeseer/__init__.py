@@ -78,6 +78,9 @@ class HomeseerPlugin(eg.PluginBase):
     text = Text
 
     def __init__(self):
+        # The class name has to stay HomeseerPlugin for saved macros, but
+        # events should not start with it
+        self.info.eventPrefix = "Homeseer"
         self.client = None
         self.patterns = []
         self.repeats = False

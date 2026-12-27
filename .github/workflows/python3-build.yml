@@ -80,12 +80,15 @@ jobs:
           if-no-files-found: error
       - name: Start the portable copy
         run: python _build/ci/smoke_test.py _build/output/smoke-portable _build/output/portable/EventGhost.exe
+      - name: Test the new plugins without EventGhost
+        if: always()
+        run: python -m pip install -q pytest websockets aiohttp && python -m pytest -q _build/ci/new_plugins
       - name: Try the new plugins in the portable copy
         if: always()
-        run: |
-          python -m pip install -q pytest websockets aiohttp
-          python -m pytest -q _build/ci/new_plugins
-          python _build/ci/new_plugins/try_plugins.py _build/output/smoke-plugins _build/output/portable/EventGhost.exe
+        run: python _build/ci/new_plugins/try_plugins.py _build/output/smoke-plugins _build/output/portable/EventGhost.exe
+      - name: Show pictures of the plugin windows
+        if: always()
+        run: python _build/ci/new_plugins/show_pictures.py _build/output/smoke-plugins
       - uses: actions/upload-artifact@v4
         if: always()
         with:

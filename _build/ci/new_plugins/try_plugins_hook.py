@@ -45,6 +45,8 @@ def Run(eg):
         Try(eg)
     except BaseException:
         Write(check="run", error=traceback.format_exc())
+    for line, icon, *_ in list(eg.log.data):
+        Write(log=line, isError=icon is eg.Icons.ERROR_ICON)
     Write(finished=True)
 
 
