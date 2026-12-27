@@ -46,6 +46,8 @@ jobs:
         if: always()
         run: |
           python -m pip install -q pytest
+          choco install mosquitto --no-progress --limit-output
+          $Env:PATH += ";C:\Program Files\mosquitto"
           python -m pytest -q -rs _build/ci/mqtt_client
       - name: Start EventGhost from source
         if: always()

@@ -102,9 +102,13 @@ def Main():
             any("charmap" in name.lower() for name in names),
         "task events, 32-bit program":
             any("notepad" in name.lower() for name in names),
-        "speech finished":
-            any(name.startswith("Speech.SpeakingFinished") for name in names),
     }
+    if any(record.get("speech", {}).get("devices") for record in records):
+        checks["speech finished"] = any(
+            name.startswith("Speech.SpeakingFinished") for name in names
+        )
+    else:
+        print("SKIP speech finished (this machine has no sound output)")
     for name in WANTED:
         plugin = plugins.get(name, {})
         checks["plugin " + name] = (

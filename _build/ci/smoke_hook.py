@@ -14,7 +14,7 @@ def Record(eg):
             "started": bool(info.isStarted),
             "error": str(info.lastException or ""),
         }
-        for info in list(eg.pluginList)
+        for info in [plugin.info for plugin in list(eg.pluginList)]
     ]
     line = {"event": eg.event.string, "plugins": plugins}
     with open(OUT, "a", encoding="utf-8") as f:
