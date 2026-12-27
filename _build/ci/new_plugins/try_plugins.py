@@ -1,0 +1,184 @@
+"""
+Run the Home Assistant, WLED and Homeseer plugins inside a real EventGhost.
+
+    python try_plugins.py OUTPUT_DIR COMMAND [ARGS...]
+
+The devices are simulated on this machine by the Fake classes of the unit
+tests. try_plugins_hook.py runs inside EventGhost: it calls every action and
+opens every settings window, saves a picture of it and presses OK.
+"""
+import base64
+import json
+import os
+import pickle
+import subprocess
+import sys
+import time
+from os.path import abspath, dirname, exists, join
+from xml.sax.saxutils import escape, quoteattr
+
+HERE = dirname(abspath(__file__))
+sys.path.insert(0, HERE)
+
+import conftest  # noqa: F401, E402  (stand-in for eg, needed by the tests)
+import test_ha  # noqa: E402
+import test_hs  # noqa: E402
+import test_wled  # noqa: E402
+
+ACTIONS = """
+HomeAssistant.TurnOn('light.kitchen')
+HomeAssistant.TurnOff('light.kitchen')
+HomeAssistant.Toggle('light.kitchen')
+HomeAssistant.CallService('light.turn_on', 'light.kitchen', '{"brightness_pct": 50}', True)
+HomeAssistant.GetState('light.kitchen', '')
+HomeAssistant.FireEvent('eventghost', '{"a": 1}')
+WLED.TurnOn('Desk')
+WLED.TurnOff('Desk')
+WLED.Toggle('Desk')
+WLED.SetBrightness('Desk', 40)
+WLED.ChangeBrightness('Desk', -10)
+WLED.SetColour('Desk', (1, 2, 3))
+WLED.SetEffect('Desk', 'Rainbow', 'Lava', 50, 50)
+WLED.RunPreset('Desk', 'Movie')
+WLED.Nightlight('Desk', 10, 0)
+WLED.GetState('Desk')
+WLED.SendCommand('Desk', '{"np": true}')
+Homeseer.OnCommand('Kitchen.Dimmer')
+Homeseer.OffCommand('Kitchen.Dimmer')
+Homeseer.OnOffCommand('Kitchen.Dimmer')
+Homeseer.SetValue('Kitchen.Dimmer', '42')
+Homeseer.PressControl('Kitchen.Dimmer', 'On Last Level')
+Homeseer.GetValue('Kitchen.Dimmer', True)
+Homeseer.RunEvent('Lighting', 'Lights Off')
+Homeseer.Speak('Hello', '')
+""".strip().splitlines()
+
+WANTED_EVENTS = (
+    "HomeAssistant.Connected",
+    "HomeAssistant.State.light.kitchen.off",
+    "WLED.Desk.Connected",
+    "WLED.Desk.On",
+    "WLED.Desk.Off",
+    "WLED.Desk.Brightness",
+    "WLED.Desk.Effect.Rainbow",
+    "WLED.Desk.Preset.Movie",
+    "Homeseer.Connected",
+    "Homeseer.Device.Kitchen.Dimmer.On",
+    "Homeseer.Device.Kitchen.Dimmer.Off",
+)
+
+
+def WriteTree(path, plugins):
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8" ?>',
+        '<EventGhost Name="Configuration Tree" Version="1392" '
+        'Guid="{7AD4EBCE-2775-4417-B088-C62BBFEF3F01}" Time="1209908057.33">',
+        '<Autostart Name="Autostart">',
+    ]
+    for name, args in plugins:
+        data = base64.b64encode(pickle.dumps(args, 2)).decode("ascii")
+        lines.append(
+            "<Plugin File=%s Identifier=%s>%s</Plugin>"
+            % (quoteattr(name), quoteattr(name), data)
+        )
+    lines += [
+        "</Autostart>",
+        '<Macro Name="Record every event"><Event Name="*" /><Action>',
+        "EventGhost.PythonCommand(u'(lambda d: (exec(open(__import__(\"os\")"
+        ".environ[\"EG_TRY_HOOK\"]).read(), d), d[\"Record\"](eg)))({})')",
+        '</Action></Macro><Macro Name="Actions to try">',
+    ]
+    lines += ["<Action>%s</Action>" % escape(action) for action in ACTIONS]
+    lines.append("</Macro></EventGhost>")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
+def ReadLines(path):
+    if not exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def Main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    out = abspath(sys.argv[1])
+    os.makedirs(out, exist_ok=True)
+    ha, wled, hs = test_ha.Fake(), test_wled.Fake(), test_hs.Fake()
+    tree = join(out, "try_plugins.egtree")
+    WriteTree(tree, (
+        ("HomeAssistant", (
+            "http://127.0.0.1:%d" % ha.port, "good", True, "light.*", False,
+            "zha_event",
+        )),
+        ("WLED", ("Desk = " + wled.addr,)),
+        ("Homeseer", (hs.addr, "me", "pw", "kitchen.*", False, 0.2)),
+    ))
+    records = join(out, "records.jsonl")
+    env = dict(
+        os.environ, EG_TRY_OUT=out, EG_TRY_RECORDS=records,
+        EG_TRY_HOOK=join(HERE, "try_plugins_hook.py"),
+        PYTHONIOENCODING="utf-8",
+    )
+    command = sys.argv[2:] + [
+        "-debug", "-configdir", join(out, "config"), "-file", tree,
+    ]
+    with open(join(out, "eventghost.log"), "wb") as log:
+        eg = subprocess.Popen(
+            command, stdout=log, stderr=subprocess.STDOUT, env=env
+        )
+        changed = False
+        end = time.time() + 240
+        while time.time() < end and eg.poll() is None:
+            if not changed and any(
+                message.get("service") == "turn_off" for message in ha.got
+            ):
+                changed = True
+                ha.event(
+                    "state_changed", test_ha.change("light.kitchen", "on", "off")
+                )
+            if any("finished" in record for record in ReadLines(records)):
+                break
+            time.sleep(0.2)
+        running = eg.poll() is None
+        subprocess.call(["taskkill", "/F", "/T", "/PID", str(eg.pid)])
+
+    with open(join(out, "eventghost.log"), encoding="utf-8", errors="replace") as f:
+        print("::group::EventGhost log")
+        print("".join(f.readlines()[-300:]))
+        print("::endgroup::")
+    lines = ReadLines(records)
+    events = [line["event"] for line in lines if "event" in line]
+    print("events:", events)
+    checks = {
+        "still running": running,
+        "finished": any("finished" in line for line in lines),
+        "all actions reported":
+            sum(line.get("check", "").startswith("action ") for line in lines)
+            == len(ACTIONS),
+        "all windows reported":
+            sum(line.get("check", "").startswith("window ") for line in lines)
+            == len(ACTIONS) + 3,
+        "HomeSeer event started": ("runevent", {
+            "group": "Lighting", "name": "Lights Off",
+        }) in hs.log,
+        "WLED command arrived": {"np": True} in wled.posts,
+        "Home Assistant event arrived": any(
+            message["type"] == "fire_event" for message in ha.got
+        ),
+    }
+    for name in WANTED_EVENTS:
+        checks["event " + name] = name in events
+    for line in lines:
+        if "check" in line:
+            checks[line["check"]] = not line["error"]
+            if line["error"]:
+                print(line["check"], "->", line["error"])
+    for name, passed in checks.items():
+        print("PASS" if passed else "FAIL", name)
+    sys.exit(0 if all(checks.values()) else 1)
+
+
+if __name__ == "__main__":
+    Main()

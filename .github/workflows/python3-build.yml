@@ -2,7 +2,7 @@ name: Python 3 build
 
 on:
   push:
-    branches: [python3]
+    branches: [python3, "plugin-*"]
   workflow_dispatch:
 
 permissions:
@@ -80,6 +80,12 @@ jobs:
           if-no-files-found: error
       - name: Start the portable copy
         run: python _build/ci/smoke_test.py _build/output/smoke-portable _build/output/portable/EventGhost.exe
+      - name: Try the new plugins in the portable copy
+        if: always()
+        run: |
+          python -m pip install -q pytest websockets aiohttp
+          python -m pytest -q _build/ci/new_plugins
+          python _build/ci/new_plugins/try_plugins.py _build/output/smoke-plugins _build/output/portable/EventGhost.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
