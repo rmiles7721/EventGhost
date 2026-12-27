@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>EventGhost</title>
+<style>
+  body { font: 15px system-ui, sans-serif; max-width: 32em; margin: 2em auto; padding: 0 1em; }
+  label { display: block; margin: 1em 0; }
+  input { display: block; width: 100%; box-sizing: border-box; font: inherit; padding: .4em; margin-top: .3em; }
+  button { font: inherit; padding: .4em 1em; }
+</style>
+<h1>EventGhost</h1>
+<p>Copy the port and the key from the settings of the Chrome plugin in EventGhost.</p>
+<form id="form">
+  <label>Port <input id="port" type="number" min="1024" max="65535" required></label>
+  <label>Key <input id="key" type="password" autocomplete="off" required></label>
+  <button>Save</button>
+</form>
+<p id="status" role="status"></p>
+<h2>Play and pause</h2>
+<p>To pause videos and music, the extension needs access to the pages you visit. It uses this only when EventGhost asks for it.</p>
+<button id="media">Allow media control</button>
+<script src="options.js"></script>
+</html>

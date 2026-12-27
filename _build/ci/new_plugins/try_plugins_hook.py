@@ -81,6 +81,7 @@ def Try(eg):
                     for light in eg.plugins.WLED.plugin.lights.values()
                 )
                 and eg.plugins.HomeseerPlugin.plugin.client.devices
+                and eg.plugins.Chrome.plugin.bridge.connected
                 and eg.plugins.SignalRGB.plugin.api.state
                 and eg.plugins.HardwareMonitor.plugin.monitor.sensors
             )

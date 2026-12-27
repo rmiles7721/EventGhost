@@ -1,8 +1,12 @@
 """A small web server that answers with what a test tells it to."""
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, unquote, urlsplit
+
+from websockets.exceptions import WebSocketException
+from websockets.sync.client import connect
 
 
 class FakeHttp:
@@ -148,3 +152,35 @@ class FakeTaskerPhone(FakeHttp):
             lambda method, path, query, body:
             (200, {"battery": 80}) if path == "/eventghost" else (404, "")
         )
+
+
+class FakeChrome:
+    """Behaves like the extension: reconnects and answers every command."""
+
+    def __init__(self, port, key):
+        self.commands = []
+        self.url = "ws://127.0.0.1:%d/" % port
+        self.key = key
+        threading.Thread(target=self.Run, daemon=True).start()
+
+    def Run(self):
+        while True:
+            try:
+                with connect(self.url, origin="chrome-extension://abc") as ws:
+                    ws.send(json.dumps({"key": self.key}))
+                    for text in ws:
+                        message = json.loads(text)
+                        if message.get("accepted"):
+                            ws.send(json.dumps({
+                                "event": "PageLoaded.example.com",
+                                "data": {"title": "x"},
+                            }))
+                            continue
+                        self.commands.append(message)
+                        answer = {"id": message["id"], "result": [message["command"]]}
+                        if message.get("tab") == "zzz":
+                            answer = {"id": message["id"], "error": "No tab"}
+                        ws.send(json.dumps(answer))
+            except (OSError, WebSocketException):
+                pass
+            time.sleep(0.2)

@@ -4,15 +4,18 @@ import urllib.request
 
 import eg
 import pytest
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+from websockets.sync.client import connect
 
 import HardwareMonitor as hw
+import Chrome as cr
 import Join as jn
 import Marquee as mq
 import SignalRGB as sr
 import Tasker as tk
 from fake_http import (
-    FakeJoin, FakeLibreHardwareMonitor, FakeMarquee, FakeSignalRgb,
-    FakeTaskerPhone,
+    FakeChrome, FakeJoin, FakeLibreHardwareMonitor, FakeMarquee,
+    FakeSignalRgb, FakeTaskerPhone,
 )
 from HardwareMonitor.sensors import ParseAlarms
 from Marquee.settings import ChangeSetting, GetSetting, MarqueeError
@@ -250,3 +253,38 @@ def test_marquee_round_trip(value):
         assert GetSetting(new, "theme") == value
         before = yaml.safe_load(text) or {}
         assert yaml.safe_load(new) == dict(before, theme=value)
+
+
+# ---- Chrome
+
+def test_chrome():
+    plugin = start(cr.Chrome, 0, "key")
+    with fails("not connected"):
+        cr.GetTabs()()
+    url = "ws://127.0.0.1:%d/" % plugin.bridge.port
+    with pytest.raises(InvalidStatus):
+        connect(url, origin="https://example.com")
+    with connect(url, origin="chrome-extension://x") as ws:
+        ws.send('{"key": "wrong"}')
+        with pytest.raises(ConnectionClosed):
+            ws.recv(timeout=5)
+    assert plugin.events == []
+    fake = FakeChrome(plugin.bridge.port, "key")
+    wait(lambda: len(plugin.events) == 2)
+    assert plugin.events == [("Connected", None), ("PageLoaded.example.com", {"title": "x"})]
+    assert cr.GetTabs()() == ["list"]
+    cr.OpenPage()("example.com", True)
+    assert fake.commands[-1]["url"] == "https://example.com" and fake.commands[-1]["reuse"]
+    with fails("Not a web address"):
+        cr.OpenPage()("file:///c:/x")
+    with fails("No tab"):
+        cr.CloseTab()("zzz")
+    port = plugin.bridge.port
+    begin = time.time()
+    plugin.__stop__()
+    assert time.time() - begin < 2
+    again = start(cr.Chrome, port, "key")  # the port is free again
+    wait(lambda: again.bridge.connected)
+    again.__stop__()
+    with fails("create a key"):
+        start(cr.Chrome, 0, "")

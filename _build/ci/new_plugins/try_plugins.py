@@ -25,7 +25,7 @@ import test_ha  # noqa: E402
 import test_hs  # noqa: E402
 import test_wled  # noqa: E402
 from fake_http import (  # noqa: E402
-    FakeJoin, FakeLibreHardwareMonitor, FakeMarquee, FakeSignalRgb,
+    FakeChrome, FakeJoin, FakeLibreHardwareMonitor, FakeMarquee, FakeSignalRgb,
     FakeTaskerPhone,
 )
 
@@ -83,6 +83,15 @@ Marquee.SetTheme('Night')
 Marquee.SetOrientation('portrait')
 Marquee.SetRing('#3A7BFF')
 Marquee.GetTheme()
+Chrome.OpenPage('https://example.com', True)
+Chrome.ActivateTab('example')
+Chrome.CloseTab('example')
+Chrome.ReloadTab('')
+Chrome.GoBack('')
+Chrome.GoForward('')
+Chrome.MuteTab('')
+Chrome.PlayPause('')
+Chrome.GetTabs()
 """.strip().splitlines()
 
 WANTED_EVENTS = (
@@ -96,6 +105,8 @@ WANTED_EVENTS = (
     "WLED.Desk.Preset.Movie",
     "Homeseer.Connected",
     "Tasker.Doorbell",
+    "Chrome.Connected",
+    "Chrome.PageLoaded.example.com",
     "SignalRGB.Connected",
     "SignalRGB.Effect.Rain",
     "SignalRGB.Off",
@@ -148,6 +159,7 @@ def Main():
         FakeTaskerPhone(), FakeSignalRgb(), FakeLibreHardwareMonitor()
     )
     lhm.temperature = 90
+    FakeChrome(18765, "key")
     marquee, joinService = FakeMarquee(), FakeJoin()
     marqueeFolder = join(out, "marquee")
     os.makedirs(join(marqueeFolder, "themes", "Night"))
@@ -167,6 +179,7 @@ def Main():
         ("HardwareMonitor", "HardwareMonitor", (
             lhm.address, "", "", "CPU hot = CPU Package > 85, 80", 1.0,
         )),
+        ("Chrome", "Chrome", (18765, "key")),
         ("Marquee", "Marquee", (marquee.port, marqueeFolder)),
     ))
     records = join(out, "records.jsonl")
@@ -220,7 +233,7 @@ def Main():
             == len(ACTIONS),
         "all windows reported":
             sum(line.get("check", "").startswith("window ") for line in lines)
-            == len(ACTIONS) + 8,
+            == len(ACTIONS) + 9,
         "HomeSeer event started": ("runevent", {
             "group": "Lighting", "name": "Lights Off",
         }) in hs.log,
