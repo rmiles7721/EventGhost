@@ -95,7 +95,7 @@ class ShowValue(eg.ActionBase):
     )
 
     class text:
-        name = "Name:"
+        valueName = "Name:"
         value = "Value:"
         seconds = "Valid for (seconds, 0 = until Marquee restarts):"
 
@@ -123,7 +123,7 @@ class ShowValue(eg.ActionBase):
         nameCtrl = panel.TextCtrl(name, size=(240, -1))
         valueCtrl = panel.TextCtrl(value, size=(240, -1))
         secondsCtrl = panel.SpinIntCtrl(seconds, min=0, max=999999)
-        panel.AddLine(text.name, nameCtrl)
+        panel.AddLine(text.valueName, nameCtrl)
         panel.AddLine(text.value, valueCtrl)
         panel.AddLine(text.seconds, secondsCtrl)
         while panel.Affirmed():
