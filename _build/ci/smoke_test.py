@@ -1,11 +1,12 @@
 """
 Start EventGhost with a small tree and check that it really works.
 
-    python smoke_test.py OUTPUT_DIR COMMAND [ARGS...]
+    python smoke_test.py [--portable] OUTPUT_DIR COMMAND [ARGS...]
 
 COMMAND starts EventGhost, for example `python EventGhost.pyw`. The test
 passes if EventGhost stays running, shows its window, starts the plugins of
-smoke.egtree and Task Monitor reports a newly opened program.
+smoke.egtree and Task Monitor reports a newly opened program. With --portable
+it must also use the "config" folder next to COMMAND without being told to.
 """
 import ctypes
 import json
@@ -46,7 +47,11 @@ def ReadRecords(path):
 
 def Main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    out = abspath(sys.argv[1])
+    argv = sys.argv[1:]
+    portable = argv[0] == "--portable"
+    if portable:
+        argv.pop(0)
+    out = abspath(argv.pop(0))
     os.makedirs(out, exist_ok=True)
     events = join(out, "events.jsonl")
     env = dict(
@@ -54,8 +59,15 @@ def Main():
         EG_SMOKE_HOOK=join(HERE, "smoke_hook.py"),
         PYTHONIOENCODING="utf-8",
     )
-    command = sys.argv[2:] + [
-        "-debug", "-configdir", join(out, "config"),
+    if portable:
+        config = join(dirname(abspath(argv[0])), "config")
+        os.makedirs(config, exist_ok=True)
+        open(join(config, "config.py"), "a").close()
+        configArgs = []
+    else:
+        config = join(out, "config")
+        configArgs = ["-configdir", config]
+    command = argv + ["-debug"] + configArgs + [
         "-file", join(HERE, "smoke.egtree"),
     ]
     with open(join(out, "eventghost.log"), "wb") as log:
@@ -69,7 +81,7 @@ def Main():
         time.sleep(5)
         # A second instance hands its event to the running one and exits.
         second = subprocess.call(
-            sys.argv[2:] + ["-event", "Smoke.SecondInstance"],
+            argv + ["-event", "Smoke.SecondInstance"],
             stdout=log, stderr=subprocess.STDOUT, env=env, timeout=60,
         )
         time.sleep(2)
@@ -110,6 +122,7 @@ def Main():
             any("notepad" in name.lower() for name in names),
         "event from a second instance":
             second == 0 and "Smoke.SecondInstance" in names,
+        "settings folder": exists(join(config, "win32com_gen_py")),
     }
     if any(record.get("speech", {}).get("devices") for record in records):
         checks["speech finished"] = any(

@@ -82,7 +82,7 @@ jobs:
           path: _build/output/portable
           if-no-files-found: error
       - name: Start the portable copy
-        run: python _build/ci/smoke_test.py _build/output/smoke-portable _build/output/portable/EventGhost.exe
+        run: python _build/ci/smoke_test.py --portable _build/output/smoke-portable _build/output/portable/EventGhost.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

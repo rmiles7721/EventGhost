@@ -175,6 +175,13 @@ if args.isMain:
                 args.pluginFile = path
             elif ext in (".egtree", ".xml"):
                 args.startupFile = path
+    if args.configDir is None:
+        # A portable copy keeps its settings next to the program, however it
+        # is started.
+        portableConfigDir = join(mainDir, "config")
+        if os.path.isfile(join(portableConfigDir, "config.py")):
+            args.configDir = portableConfigDir
+
     if (
         not args.allowMultiLoad and
         not args.translate and
