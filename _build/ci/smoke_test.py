@@ -67,6 +67,12 @@ def Main():
         time.sleep(5)
         other32 = subprocess.Popen([NOTEPAD_32])
         time.sleep(5)
+        # A second instance hands its event to the running one and exits.
+        second = subprocess.call(
+            sys.argv[2:] + ["-event", "Smoke.SecondInstance"],
+            stdout=log, stderr=subprocess.STDOUT, env=env, timeout=60,
+        )
+        time.sleep(2)
         try:
             from PIL import ImageGrab
             ImageGrab.grab().save(join(out, "screenshot.png"))
@@ -102,6 +108,8 @@ def Main():
             any("charmap" in name.lower() for name in names),
         "task events, 32-bit program":
             any("notepad" in name.lower() for name in names),
+        "event from a second instance":
+            second == 0 and "Smoke.SecondInstance" in names,
     }
     if any(record.get("speech", {}).get("devices") for record in records):
         checks["speech finished"] = any(
