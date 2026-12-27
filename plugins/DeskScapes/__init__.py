@@ -34,8 +34,6 @@ eg.RegisterPlugin(
 import os
 import threading
 
-import wx
-
 from .program import FILE_TYPES, DeskScapesError, DeskScapesPrograms
 
 
@@ -204,8 +202,8 @@ class MakePicture(eg.ActionBase):
             (text.source, sourceCtrl), (text.target, targetCtrl),
         ):
             panel.AddLine(label, ctrl)
-        panel.sizer.Add(applyCtrl, 0, wx.TOP, 10)
-        panel.sizer.Add(downloadCtrl, 0, wx.TOP, 5)
+        panel.AddLine(applyCtrl)
+        panel.AddLine(downloadCtrl)
         while panel.Affirmed():
             panel.SetResult(
                 promptCtrl.GetValue(), styleCtrl.GetValue(),
