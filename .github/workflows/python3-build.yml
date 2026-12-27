@@ -94,7 +94,7 @@ jobs:
           $Dest = "_build/output/portable"
           New-Item $Dest -ItemType Directory | Out-Null
           Copy-Item eg, images, languages, lib315, plugins -Destination $Dest -Recurse
-          Copy-Item EventGhost.exe, py.exe, pyw.exe, LICENSE.TXT, CHANGELOG.md, Example.egtree, "_build/ci/Start test copy.bat" -Destination $Dest
+          Copy-Item EventGhost.exe, py.exe, pyw.exe, LICENSE.TXT, CHANGELOG.md, Example.egtree, "_build/ci/Start test copy.bat", _build/portable/Install.ps1 -Destination $Dest
           Get-ChildItem $Dest -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse
       - uses: actions/upload-artifact@v4
         with:
@@ -103,6 +103,9 @@ jobs:
           if-no-files-found: error
       - name: Start the portable copy
         run: python _build/ci/smoke_test.py --portable _build/output/smoke-portable _build/output/portable/EventGhost.exe
+      - name: Install and update a copy
+        shell: powershell
+        run: _build/ci/test_install.ps1 -Portable _build/output/portable -Work "$env:RUNNER_TEMP\install test"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -31,20 +31,13 @@ REQUIRED_PYTHON = (3, 15)
 
 def _CheckInterpreter():
     # The native extensions in lib315/site-packages are built for exactly
-    # this Python version and for 64-bit, so fail early with a clear message.
-    problems = []
-    if sys.version_info[:2] != REQUIRED_PYTHON:
-        problems.append(
-            "EventGhost requires Python %d.%d, but it was started with "
-            "Python %d.%d." % (REQUIRED_PYTHON + sys.version_info[:2])
-        )
-    if sys.maxsize <= 2 ** 32:
-        problems.append("EventGhost requires a 64-bit Python.")
-    if not problems:
+    # this Python version, so fail early with a clear message.
+    if sys.version_info[:2] == REQUIRED_PYTHON:
         return
     message = (
-        "\n".join(problems) +
-        "\n\nInterpreter: %s\n\nInstall Python %d.%d (64-bit), then run:\n"
+        "EventGhost requires Python %d.%d, but it was started with "
+        "Python %d.%d." % (REQUIRED_PYTHON + sys.version_info[:2]) +
+        "\n\nInterpreter: %s\n\nInstall Python %d.%d, then run:\n"
         "    py -%d.%d -m pip install -r requirements.txt\n"
         "    py -%d.%d EventGhost.pyw"
         % ((sys.executable,) + REQUIRED_PYTHON * 3)
