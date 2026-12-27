@@ -1,0 +1,59 @@
+name: Python 3 build
+
+on:
+  push:
+    branches: [python3]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+          architecture: x64
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            _build/requirements-build.txt
+      - name: Install packages
+        run: python -m pip install setuptools -r requirements.txt -r _build/requirements-build.txt
+      - name: Rebuild native components from source
+        shell: cmd
+        run: _build\extensions\BuildAll.bat python
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-binaries
+          path: |
+            lib315/site-packages/*
+            plugins/Task/TaskHook.dll
+            plugins/RawInput/RawInputHook.dll
+            plugins/MceRemote/MceIr.dll
+          if-no-files-found: error
+      - name: Start EventGhost from source
+        run: python _build/ci/smoke_test.py _build/output/smoke-source python EventGhost.pyw
+      - name: Install Inno Setup
+        if: always()
+        run: choco install innosetup --no-progress --limit-output
+      - name: Build the installer
+        if: always()
+        run: python _build/Build.py --build --package --version 0.6.0
+      - name: Start the frozen EventGhost
+        if: always()
+        run: python _build/ci/smoke_test.py _build/output/smoke-frozen ./EventGhost.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-and-logs
+          path: |
+            _build/output/*Setup.exe
+            _build/output/Build.log
+            _build/output/smoke-*/*

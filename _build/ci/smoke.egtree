@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<EventGhost Name="Configuration Tree" Version="1392" Guid="{7AD4EBCE-2775-4417-B088-C62BBFEF3F01}" Time="1209908057.33">
+    <Autostart Name="Autostart">
+        <Plugin File="Task" Identifier="Task">
+            gAIpLg==
+        </Plugin>
+        <Plugin File="Winamp" Identifier="Winamp">
+            gAIpLg==
+        </Plugin>
+        <Plugin File="Speech" Identifier="Speech">
+            gAIpLg==
+        </Plugin>
+        <Plugin File="Keyboard" Identifier="Keyboard">
+            gAIpLg==
+        </Plugin>
+    </Autostart>
+    <Macro Name="Record every event">
+        <Event Name="*" />
+        <Action>
+            EventGhost.PythonCommand(u'import smoke_hook; smoke_hook.Record(eg)')
+        </Action>
+    </Macro>
+</EventGhost>
