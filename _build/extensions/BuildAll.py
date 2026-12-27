@@ -1,8 +1,9 @@
 """
-Builds all native components of EventGhost for 64-bit Windows.
+Builds all native components of EventGhost for 64-bit or 32-bit Windows.
 
-Run from an "x64 Native Tools Command Prompt" (or via BuildAll.bat, which
-sets one up) with a Python 3.15 x64 interpreter that has setuptools:
+Run via BuildAll.bat, or from the Visual Studio command prompt that matches
+the Python interpreter ("x64 Native Tools" or "x64_x86 Cross Tools"). It needs
+Python 3.15 with setuptools:
 
     python BuildAll.py
 
@@ -72,8 +73,8 @@ DLLS = {
 
 
 def BuildExtensions():
-    if sys.version_info[:2] < (3, 15) or sys.maxsize <= 2 ** 32:
-        sys.exit("Python 3.15 64-bit is required to build the extensions.")
+    if sys.version_info[:2] < (3, 15):
+        sys.exit("Python 3.15 is required to build the extensions.")
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.check_call(
             [
@@ -93,7 +94,7 @@ def BuildExtensions():
 
 def BuildDll(name, sources, cflags, libraries, defFile, destination):
     if shutil.which("cl") is None:
-        sys.exit("cl.exe not found; run from an x64 Native Tools prompt.")
+        sys.exit("cl.exe not found; run BuildAll.bat instead.")
     with tempfile.TemporaryDirectory() as tmp:
         cmd = (
             ["cl"] + COMMON_CFLAGS + cflags +

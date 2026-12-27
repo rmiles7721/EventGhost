@@ -2,7 +2,7 @@ name: Python 3 build
 
 on:
   push:
-    branches: [python3]
+    branches: [python3, "claude/**"]
   workflow_dispatch:
 
 permissions:
@@ -32,7 +32,20 @@ jobs:
       - run: python -m pytest -q -rs _build/ci/mqtt_client/test_mqtt_connection.py
 
   build:
-    runs-on: windows-latest
+    # The 32-bit version is for PCs with 32-bit Windows 10.
+    name: build (${{ matrix.architecture }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x64
+            runner: windows-latest
+            suffix: ""
+          - architecture: x86
+            # the closest to Windows 10 that GitHub offers
+            runner: windows-2022
+            suffix: "-32bit"
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -41,19 +54,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.15"
-          architecture: x64
+          architecture: ${{ matrix.architecture }}
           cache: pip
           cache-dependency-path: |
-            requirements.txt
+            requirements*.txt
             _build/requirements-build.txt
       - name: Install packages
-        run: python -m pip install setuptools -r requirements.txt -r _build/requirements-build.txt
+        # paramiko only uploads the website, and has no 32-bit packages
+        run: |
+          $BuildTools = "$env:RUNNER_TEMP/requirements-build.txt"
+          Get-Content _build/requirements-build.txt | Where-Object { $_ -notmatch "^paramiko" } | Set-Content $BuildTools
+          python -m pip install setuptools -r requirements.txt -r $BuildTools
+      - name: Install packages for the 64-bit version
+        if: matrix.architecture == 'x64'
+        run: python -m pip install -r requirements-64bit.txt
       - name: Rebuild native components from source
         shell: cmd
         run: _build\extensions\BuildAll.bat python
       - uses: actions/upload-artifact@v4
         with:
-          name: native-binaries
+          name: native-binaries${{ matrix.suffix }}
           path: |
             lib315/site-packages/*
             plugins/Task/TaskHook.dll
@@ -78,7 +98,7 @@ jobs:
           Get-ChildItem $Dest -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse
       - uses: actions/upload-artifact@v4
         with:
-          name: EventGhost-python3-portable
+          name: EventGhost-python3-portable${{ matrix.suffix }}
           path: _build/output/portable
           if-no-files-found: error
       - name: Start the portable copy
@@ -86,7 +106,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: installer-and-logs
+          name: installer-and-logs${{ matrix.suffix }}
           path: |
             _build/output/*Setup.exe
             _build/output/Build.log

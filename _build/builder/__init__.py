@@ -33,7 +33,7 @@ from builder.Utils import (
 
 logger = logging.getLogger()
 
-# Oldest Python version EventGhost can be built with (64-bit only).
+# Oldest Python version EventGhost can be built with (64-bit or 32-bit).
 MIN_PYTHON = (3, 15)
 
 
@@ -80,13 +80,18 @@ class Builder:
         self.outputDir = join(self.buildDir, "output")
         self.websiteDir = join(self.outputDir, "website")
 
-        if not Is64bitInterpreter():
-            print(
-                "ERROR: Sorry, EventGhost must be built with the 64-bit "
-                "version of Python!"
-            )
-            sys.exit(1)
-        elif (
+        # Values for InnoSetup.template. The 32-bit version is only meant for
+        # 32-bit Windows, which can't run the normal one.
+        if Is64bitInterpreter():
+            self.innoArchitecture = "x64compatible"
+            self.innoArchitecture64 = "x64compatible"
+            self.setupSuffix = ""
+        else:
+            self.innoArchitecture = "x86os"
+            self.innoArchitecture64 = ""
+            self.setupSuffix = "_32-bit"
+
+        if (
             sys.version_info[:2] < MIN_PYTHON or
             not exists(self.pyVersionDir)
         ):

@@ -12,9 +12,9 @@ AppSupportURL=http://www.eventghost.net/
 AppUpdatesURL=http://www.eventghost.net/
 AppVerName=EventGhost %(appVersion)s
 AppVersion=%(appVersion)s
-; EventGhost runs on 64-bit Python 3.15 (needs Windows 10 or newer)
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+; EventGhost runs on Python 3.15 (needs Windows 10 or newer)
+ArchitecturesAllowed=%(innoArchitecture)s
+ArchitecturesInstallIn64BitMode=%(innoArchitecture64)s
 ChangesAssociations=yes
 Compression=lzma/ultra
 DefaultDirName={autopf}\EventGhost
@@ -23,7 +23,7 @@ DisableReadyPage=yes
 InfoBeforeFile=%(dataDir)s\LICENSE.RTF
 InternalCompressLevel=ultra
 MinVersion=10.0
-OutputBaseFilename=%(appName)s_%(appVersion)s_Setup
+OutputBaseFilename=%(appName)s_%(appVersion)s%(setupSuffix)s_Setup
 OutputDir=%(outputDir)s
 SetupIconFile=%(docsDir)s\_static\arrow.ico
 ShowLanguageDialog=auto
